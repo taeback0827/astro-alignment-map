@@ -1,4 +1,4 @@
-import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
+import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
@@ -233,7 +233,8 @@ export function showForecast(settings) {
       clock.value = i;
       ranges = day.ranges;
       for (const d of days) d.button.setAttribute("aria-pressed", d === day);
-      el("summary").textContent = `${detail.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
+      const limits = centerLimits(plan);
+      el("summary").textContent = `${detail.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
       draw(i);
     }
@@ -758,7 +759,10 @@ export function showForecast(settings) {
         const area = item===detail ? ring : item.model.region(row.sky,row.c).map(display);
         const origin = display([item.plan.latitude,item.plan.longitude]);
         L.polyline([origin,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
-        if (area.length) L.polygon(area,{className:"forecast-area",color,weight:2,dashArray,
+        const limits = centerLimits(item.plan);
+        if (area.length && (!limits.x || !limits.y)) {
+          L.polyline(area,{className:"forecast-area",color,weight:2,dashArray,interactive:false,smoothFactor:0}).addTo(view);
+        } else if (area.length) L.polygon(area,{className:"forecast-area",color,weight:2,dashArray,
           fillColor:compare ? color : "url(#estimated)",fillOpacity:compare ? 0.23 : 1,
           interactive:false,smoothFactor:0}).addTo(view);
         L.circleMarker(point,{color:"#92390c",radius:8,fillColor:"#ff9b34",fillOpacity:1,

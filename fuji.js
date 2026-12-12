@@ -1,7 +1,7 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
-import { framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
+import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
@@ -13,7 +13,7 @@ import { shapeMap } from "./shape-map.js";
 import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
-import { placementEditor } from "./placement.js";
+import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
 
@@ -138,6 +138,7 @@ async function load() {
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
   const framing = plan.target === "moon" ? `화각 검사: ${mode}` : `${mode} 판정`;
   function describePlan() {
+    const limits = centerLimits(plan);
     const shape = plan.shape;
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
       : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
@@ -146,7 +147,7 @@ async function load() {
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
     summary.textContent = (option ? `${pointLabel(option)} · ` : "") +
       `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
-      `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
+      `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (좌우 ±${limits.x}° · 상하 ±${limits.y}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
     if (plan.target === "custom" && plan.mode === "outline")
@@ -742,6 +743,16 @@ async function load() {
     photo.style.setProperty("--frame-x", `${plan.frameX ?? 50}%`);
     photo.style.setProperty("--frame-y", `${plan.frameY ?? 50}%`);
     canvas.hidden = !a.observer;
+    if (!canvas.closest(".plane")) {
+      let box = canvas.parentElement.querySelector(".tolerance");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "tolerance";
+        canvas.after(box);
+      }
+      if (canvas.hidden) box.hidden = true;
+      else drawTolerance(box, plan, r.target ?? { x: plan.offsetXDeg, y: plan.offsetYDeg });
+    }
     if (canvas.hidden) return r.state === "반경 밖" ? "반경 밖 · 윤곽 미검사" : "카메라 또는 기준점 자료 부족 · 윤곽 미확인";
     const scale = 960 / Math.max(width, heightMm);
     canvas.width = Math.max(1, Math.round(width * scale));
@@ -860,7 +871,7 @@ async function load() {
         angle === null ? "밝은 방향 없음" : "사진 방향 밖") +
       (r.phaseExcluded ? " · 달 모양 조건 밖" : "") +
       (r.brightContact === undefined ? "" : r.brightContact ? " · 밝은 호" : " · 어두운 가장자리") +
-      ` · ${criterion.selectedOptions[0].text} 기준 · ${axes} (중심 ${r.centerMatch ? "통과" : "벗어남"}) · ` +
+      ` · ${criterion.selectedOptions[0].text} 기준 · ${axes} (중심${plan.moonCriterion === "lower" ? " 참고" : ""} ${r.centerMatch ? "통과" : "벗어남"}) · ` +
       `중심 각거리 ${r.separationDeg.toFixed(4)}° / 각반지름 ${r.radiusDeg.toFixed(4)}° · ` +
       `원반 ${r.overlap ? "포함" : "분리"} · 아래 끝까지 ${r.lowerErrorDeg.toFixed(4)}°` +
       (plan.moonCriterion === "lower" ? ` · 목표 간격 ${r.target.gap.toFixed(4)}° · 오차 ${r.contactErrorDeg.toFixed(4)}° (허용 ${plan.contactToleranceDeg}°)` : "") +
