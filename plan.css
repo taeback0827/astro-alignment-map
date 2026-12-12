@@ -264,6 +264,10 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #compareRows strong { min-width: 7em; color: #274951; }
 #pinText { margin: 14px 0 4px; }
 #forecast { overflow-wrap: anywhere; }
+#accessPanel { margin: 12px 0; line-height: 1.6; }
+#accessPanel summary { cursor: pointer; font-weight: 600; }
+#accessPanel input { max-width: 100%; }
+#accessPaths button { display: block; width: 100%; text-align: left; white-space: normal; margin-top: 6px; }
 @media (max-width: 760px) {
   #plan { grid-template-columns: minmax(0, 1fr); gap: 0; }
   fieldset { padding: 12px; gap: 10px; }
