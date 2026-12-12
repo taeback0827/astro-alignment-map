@@ -62,7 +62,8 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (!Number.isFinite(h)) {
       trace.missing = true;
       if (trace.state === "통과") Object.assign(trace, { state: "자료 부족", lastM: m, reason: "표고 누락" });
-      break;
+      // 뒤쪽의 확실한 가림은 앞의 결측과 별도로 판정한다.
+      continue;
     }
     // 시선과 표본의 지구 중심 방향 직선이 만나는 해발에서 지형 해발을 뺀다.
     const scale = Math.cos(a) - slope * Math.sin(a);
@@ -72,7 +73,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
     if (gap <= 0 && trace.state !== "가림") {
-      if (!same) Object.assign(trace, { state: "가림", lastM: m, reason: "첫 가림 표본" });
+      if (!same) Object.assign(trace, { state: "가림", lastM: m, reason: "확인된 가림 표본" });
       else if (trace.state === "통과") {
         Object.assign(trace, { state: "자료 부족", lastM: m, reason: "전경과 같은 표고 셀" });
         trace.missing = true;

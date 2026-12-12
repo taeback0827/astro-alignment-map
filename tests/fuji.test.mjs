@@ -30,6 +30,18 @@ test("300 m 앞 1.6 m 능선: 지상 높이와 장애물 표고 오차를 분리
   }
 });
 
+test("표고 누락 뒤에도 시선을 확실히 막는 능선은 가림으로 남긴다", () => {
+  const site = viewpoint(plan, 0, 0, lat => {
+    const distance = Math.round(lat / metre);
+    return distance === 300 ? NaN : distance === 450 ? 3 : 0;
+  });
+  const trace = sight(site, 0, 0, 600, false, 0.5);
+  assert.equal(trace.state, "가림");
+  assert.equal(trace.range, "가림");
+  assert.equal(trace.lastM, 450);
+  assert.equal(trace.missing, true);
+});
+
 test("첫 가림 뒤 더 높은 능선이나 결측이 있으면 경계로 단정하지 않는다", () => {
   for (const [next, expected] of [[3, "가림"], [NaN, "미확인"]]) {
     const site = viewpoint(plan, 0, 0, lat => {

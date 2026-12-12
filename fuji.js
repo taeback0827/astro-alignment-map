@@ -46,6 +46,13 @@ async function load() {
   const criterion = form.elements.moonCriterion;
   const { tripodM, errorM } = form.elements;
   const tolerance = form.elements.contactToleranceDeg;
+  for (const field of [tripodM, errorM, tolerance]) {
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      field.blur();
+    });
+  }
   const moon = plan.target === "moon";
   $("#moon-rule").hidden = criterion.disabled = !moon;
   for (const field of form.querySelectorAll("[name]")) {
