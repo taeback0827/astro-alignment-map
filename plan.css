@@ -102,6 +102,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #survey label { display: flex; align-items: center; gap: 6px; }
 #survey input { width: 8em; padding: 6px; }
 #survey p { margin: 10px 0 5px; }
+#survey p, #sampleInfo { word-break: keep-all; line-height: 1.6; }
 #sampleInfo { font-weight: 600; }
 #geo .sample {
   display: grid;
@@ -112,10 +113,11 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   color: #415560;
   font: bold 15px/1 sans-serif;
 }
-#geo .passed { color: white; background: #00645e; }
-#geo .blocked { color: white; background: #ad3114; }
-#geo .missing { color: #703900; background: #ffdf92; }
-#geo .sample:focus { outline: 3px solid #6a2ead; }
+#geo [data-state="passed"] { color: white; background: #00645e; }
+#geo [data-state="blocked"] { color: white; background: #ad3114; }
+#geo [data-state="missing"] { color: #703900; background: #ffdf92; }
+#geo .sample[aria-pressed=true] { box-shadow: 0 0 0 1px white, 0 0 0 4px #6a2ead; }
+#geo .sample:focus-visible { outline: 2px solid #172f37; outline-offset: 4px; }
 #key span[hidden] { display: none; }
 #summary, #candidate, #pinText { font-variant-numeric: tabular-nums; font-weight: 600; }
 #summary, #pinText { color: #274951; }
@@ -153,7 +155,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #pinText { margin: 14px 0 4px; }
 #forecast { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
-  form { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #plan { grid-template-columns: minmax(0, 1fr); gap: 0; }
   fieldset { padding: 12px; gap: 10px; }
   label { font-size: 13px; }
   button { padding: 7px 10px; font-size: 14px; }
