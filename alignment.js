@@ -45,6 +45,12 @@ function elevation(angle, height, eye) {
 
 // 전경 자체는 제외하되 마지막 30 m 미만 구간도 검사한다.
 export function sight(site, az, alt, limit, checkTargetCell, errorM = site.errorM, previous) {
+  if (site.buildingTrace) {
+    const ray = site.buildingTrace(az, alt, limit, checkTargetCell);
+    if (!previous) return ray;
+    if (ray.state === "가림" || previous.state === "통과") Object.assign(previous, ray);
+    return previous;
+  }
   const phi = site.lat * rad;
   const bearing = az * rad;
   const end = limit - 0.01;
@@ -72,6 +78,11 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
+    if (same && site.sampled) {
+      site.uncertain = true;
+      trace.estimated = true;
+      continue;
+    }
     if (gap <= 0 && trace.state !== "가림") {
       if (!same) Object.assign(trace, { state: "가림", lastM: m, reason: "확인된 가림 표본" });
       else if (trace.state === "통과") {
@@ -102,7 +113,9 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
   const az = (Math.atan2(east, north) / rad + 360) % 360;
   const alt = elevation(arc, plan.elevationM, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
-  const site = { lat, lon, height, ground, tripodM, eye, errorM, distance, az, alt, targetCell };
+  // DEM 윤곽을 추정할 때만 해당 표고 셀을 전경 자체로 취급한다.
+  const sampled = plan.shape?.source === "dem" && plan.shape.rule !== "fixed";
+  const site = { lat, lon, height, ground, tripodM, eye, errorM, distance, az, alt, targetCell, sampled };
   if (distance > plan.radiusKm * 1000) site.foreground = "반경 밖";
   else if (![eye, distance, az, alt].every(Number.isFinite) || distance < 1 ||
       (targetCell != null && height.cellAt(lat, lon) === targetCell)) site.foreground = "자료 부족";
@@ -115,7 +128,7 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
 }
 
 // M31 광학 타원 190′ × 60′, 천구 북쪽에서 동쪽으로 38° (README 출처).
-function m31Outline(plan, site, azimuth, h, da, f, limit) {
+function m31Axes(site, azimuth, h) {
   const lat = site.lat * rad;
   const az = azimuth * rad;
   // 천구 북극을 중심의 접평면에 투영한다. 화면 오른쪽은 방위각 증가 방향이다.
@@ -126,6 +139,25 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
   const b = Math.tan(30 / 60 * rad);
   const ax = a * Math.sin(angle), ay = a * Math.cos(angle);
   const bx = b * Math.cos(angle), by = -b * Math.sin(angle);
+  return { a, ax, ay, bx, by };
+}
+
+export function skyEdge(site, result, t) {
+  const h = result.altitude * rad;
+  const r = Math.tan(result.radiusDeg * rad);
+  const { ax, ay, bx, by } = result.radiusDeg ? { ax: r, ay: 0, bx: 0, by: r }
+    : m31Axes(site, result.azimuth, h);
+  const right = ax * Math.cos(t) + bx * Math.sin(t);
+  const up = ay * Math.cos(t) + by * Math.sin(t);
+  const horizontal = Math.cos(h) - up * Math.sin(h);
+  return {
+    az: result.azimuth + Math.atan2(right, horizontal) / rad,
+    alt: Math.atan2(Math.sin(h) + up * Math.cos(h), Math.hypot(horizontal, right)) / rad,
+  };
+}
+
+function m31Outline(plan, site, azimuth, h, da, f, limit) {
+  const { a, ax, ay, bx, by } = m31Axes(site, azimuth, h);
 
   // 중심 + 장축 cos(t) + 단축 sin(t). 네 프레임 경계까지의 여유 최솟값은
   // 중심 여유에서 두 축의 경계 법선 성분의 빗변 길이를 뺀 값이다.
@@ -163,12 +195,17 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
   return { trace };
 }
 
-export function alignment(plan, site, date) {
-  if (!site.observer) return { state: site.foreground };
-  const moon = plan.target === "moon";
-  const body = moon ? Astronomy.Body.Moon : Astronomy.Body.Star1;
+export function skyPosition(plan, site, date) {
+  const body = plan.target === "moon" ? Astronomy.Body.Moon : Astronomy.Body.Star1;
   const eq = Astronomy.Equator(body, date, site.observer, true, true);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
+  return { azimuth, altitude, dist: eq.dist };
+}
+
+export function alignment(plan, site, date, position) {
+  if (!site.observer) return { state: site.foreground };
+  const moon = plan.target === "moon";
+  const { azimuth, altitude, dist } = position ?? skyPosition(plan, site, date);
   const da = (azimuth - site.az) * rad;
   const h = altitude * rad;
   const f = site.alt * rad;
@@ -182,7 +219,7 @@ export function alignment(plan, site, date) {
   const dy = Math.abs(y - plan.offsetYDeg);
   const result = { azimuth, altitude, x, y, state: "불일치" };
   const outline = plan.mode === "outline";
-  const radius = moon ? Math.asin(1737.4 / (eq.dist * Astronomy.KM_PER_AU)) / rad : 0;
+  const radius = moon ? Math.asin(1737.4 / (dist * Astronomy.KM_PER_AU)) / rad : 0;
   let error = Math.hypot(dx, dy);
   let matches = dx <= plan.toleranceDeg && dy <= plan.toleranceDeg;
   if (moon) {
