@@ -1092,6 +1092,9 @@ class MapTests(unittest.TestCase):
         self.q("#grid button").nth(17).click()
         expect(self.q("#location")).to_contain_text("일치")
         expect(self.q("#detail")).to_contain_text("전경 방향 마지막 검사")
+        expect(self.q("#fixedPhoto")).to_be_visible()
+        expect(self.q("#fixedPhoto i")).to_be_visible()
+        expect(self.q("#fixedCaption")).to_contain_text("달 중심 시선 통과")
         expect(self.q("#windows button").first).to_be_visible()
         window = re.findall(r"\d\d:\d\d", self.q("#windows button").first.inner_text())
         self.q("#add-site").click()
@@ -1101,7 +1104,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#views .direction").first).to_contain_text("해발 860.59 m")
         expect(self.q("#views .direction").first).to_contain_text("달 방위 276.018°")
         expect(self.q("#views button").first).to_contain_text(f"최적 {window[1]}")
-        expect(self.q(".photo i").first).to_be_visible()
+        expect(self.q("#views .photo i").first).to_be_visible()
         # 평탄한 시험 지면은 화각 아래에 있다. 두 사진에서 달 원반의
         # 중심은 노란 점과 같고, 지름은 약 0.53°를 센서에 투영한 값이다.
         for photo in self.q("#views .photo").all():

@@ -16,11 +16,12 @@ export function project(site, { az, alt }, focal) {
 export function centerSight(site, result, contact) {
   if (site.buildingTrace) return roofBlocker(site, result.azimuth, result.altitude);
   const [, sky] = sightSections(site, result, contact);
-  if (!sky.first) return sky.gaps.length ? "표고 미확인" : "통과";
-  const { m } = sky.first;
+  const entry = sky.blocks[0]?.entry;
+  if (!entry) return sky.gaps.length ? "표고 미확인" : "통과";
+  const { m } = entry;
   const where = Math.abs(m - site.distance) <= 30 ? "전경 부근" :
     m < site.distance ? "중간 지형" : "전경 뒤 지형";
-  return `${where} 가림 · ${Math.round(m)} m`;
+  return (sky.first ? "" : "최초 위치 미확인 · ") + `${where} 가림 · ${Math.round(m)} m`;
 }
 
 // 기울어진 사진에서는 같은 방위도 행마다 x가 다르다. 각 화소를 역투영해
@@ -53,8 +54,10 @@ export function silhouette(site, width, height, focal) {
       const index = ray.edges.findIndex(edge => edge >= alt);
       const offset = 4 * (row * width + col);
       if (index >= 0) {
-        const edge = (ray.edges[index] - alt) * rad * focal < 3;
+        const edge = (!ray.missing || origin) && (ray.edges[index] - alt) * rad * focal < 3;
         image.data.set(edge ? line : index ? rear : face, offset);
+      } else if (ray.missing && alt <= ray.blockedBelow) {
+        image.data.set((col + row) % 18 < 3 ? line : face, offset);
       } else if (ray.missing && (col + row) % 18 < 3) {
         image.data.set(unknown, offset);
       }

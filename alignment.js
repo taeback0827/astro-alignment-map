@@ -135,12 +135,12 @@ const skyLimit = site => Math.max(15000, site.distance + 2000);
 export function ridge(site, az) {
   const samples = [];
   const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
-  if (trace.missing) return { missing: true, edges: [] };
   let alt = -90;
   for (const sample of samples) {
+    if (!Number.isFinite(sample.height)) continue;
     alt = Math.max(alt, elevation(sample.m / earth, sample.height, site.eye));
   }
-  return { edges: [alt] };
+  return { missing: !!trace.missing, edges: alt > -90 ? [alt] : [] };
 }
 
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.

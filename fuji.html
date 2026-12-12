@@ -127,9 +127,12 @@
             <label>가로 % <input id="percent" type="number" min="0" max="100" step="any"></label>
           </div>
           <p id="delta" role="status"></p>
-          <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
-          <p>십자는 기준점, 흰 점은 보이는 윤곽, 노란색은 천체입니다. 사선은 표고 셀이나 높이 오차의 영향이며 빈 구간은 연결하지 않습니다. 가로 위치가 끊기면 다른 위치를 선택하세요.</p>
         </section>
+        <div id="fixedPhoto" class="photo" hidden>
+          <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
+          <i hidden></i>
+        </div>
+        <p id="fixedCaption" hidden></p>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>

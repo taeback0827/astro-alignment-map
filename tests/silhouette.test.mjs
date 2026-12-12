@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { ridge, viewpoint } from "../alignment.js";
-import { roofEdges } from "../roof.js";
+import { buildings, latLon, roofEdges } from "../roof.js";
 import { centerSight, project } from "../silhouette.js";
 
 globalThis.Astronomy = Astronomy;
@@ -32,9 +32,30 @@ test("전경 앞 300 m와 천체 중심 앞 900 m 장애물을 독립적으로 �
 
 test("표고가 누락된 방위만 비우고 양옆의 경계는 남긴다", () => {
   const site = viewpoint(basin, 0, 0, (lat, lon) =>
-    lat > 100 * metre && Math.abs(lon) < metre ? NaN : 0);
+    lat > 0 && Math.abs(lon) < metre ? NaN : 0);
   assert.deepEqual(ridge(site, 0), { missing: true, edges: [] });
   for (const az of [-2, 2]) assert.equal(ridge(site, az).edges.length, 1);
+});
+
+test("능선 앞뒤의 결측은 확인된 천체 가림을 지우지 않는다", () => {
+  for (const missing of [150, 900]) {
+    const height = lat => ({ 300: 20, [missing]: NaN }[Math.round(lat / metre)] ?? 0);
+    const site = viewpoint(basin, 0, 0, height);
+    const ray = ridge(site, 0);
+    assert.equal(ray.missing, true);
+    assert.ok(ray.edges[0] > 1);
+    const label = centerSight(site, { azimuth: 0, altitude: 1 });
+    assert.match(label, /중간 지형 가림 · 300 m/);
+    assert.equal(label.includes("최초 위치 미확인"), missing === 150);
+  }
+});
+
+test("높이가 없는 외곽 뒤의 확정된 건물 가림을 표시한다", () => {
+  const [lat, lon] = latLon([-20, 100]);
+  const [latitude, longitude] = latLon(buildings[0].ring[0]);
+  const point = { latitude, longitude, z: buildings[0].ring[0][2] };
+  const label = centerSight({ lat, lon, eye: 1.65, point, buildingTrace: true }, { azimuth: 180, altitude: 2 });
+  assert.match(label, /최초 위치 미확인.*가림 · 33689/);
 });
 
 test("앞 처마에 가린 첨탑이 옆자리에서는 드러나고 높이 결측 뒤에는 남지 않는다", () => {
@@ -48,7 +69,10 @@ test("앞 처마에 가린 첨탑이 옆자리에서는 드러나고 높이 결�
   assert.equal(side.edges.length, 1);
   assert.ok(side.edges[0] > 24 && side.edges[0] < 25);
   eave.ring = eave.ring.map(([x, y]) => [x, y]);
-  assert.deepEqual(roofEdges([0, 0], 1.6, -0.8, blocks), { missing: true, edges: [] });
+  const unknown = roofEdges([0, 0], 1.6, -0.8, blocks);
+  assert.equal(unknown.missing, true);
+  assert.deepEqual(unknown.edges, []);
+  assert.ok(unknown.blockedBelow > 24);
 });
 
 test("렌즈 초점거리를 두 배로 바꾸면 지붕과 천체의 센서 간격도 두 배가 된다", () => {

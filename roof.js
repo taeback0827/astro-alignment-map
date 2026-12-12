@@ -184,11 +184,12 @@ export function roofBlocker(site, azimuth, altitude) {
   const contact = [...localPoint(latitude, longitude), z];
   const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), Infinity, buildings, contact)];
   const slope = Math.tan(altitude * rad);
-  const hit = hits.sort((a, b) => a.distance - b.distance)
-    .find(w => w.top === undefined || site.eye + w.distance * slope <= w.top + eps);
-  if (!hit) return "표본 건물 통과";
-  if (hit.top === undefined) return `${hit.id} 높이 미확인`;
-  return `${hit.selected ? "선택한 전경" : "다른 벽"} 가림 · ${hit.id}`;
+  hits.sort((a, b) => a.distance - b.distance);
+  const gap = hits.find(w => w.top === undefined);
+  const hit = hits.find(w => w.top !== undefined && site.eye + w.distance * slope <= w.top + eps);
+  if (!hit) return gap ? `${gap.id} 높이 미확인` : "표본 건물 통과";
+  const prefix = gap?.distance < hit.distance ? "최초 위치 미확인 · " : "";
+  return prefix + `${hit.selected ? "선택한 전경" : "다른 벽"} 가림 · ${hit.id}`;
 }
 
 // 가까운 처마보다 높은 부분만 뒤에서 드러난다. 높이 없는 벽 너머는 그리지 않는다.
@@ -197,10 +198,15 @@ export function roofEdges([x, y], eye, azimuth, blocks = buildings) {
   const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), Infinity, blocks)];
   hits.sort((a, b) => a.distance - b.distance);
   const edges = [];
+  let missing = false, blockedBelow = -90;
   for (const { distance, top } of hits) {
-    if (top === undefined) return { edges, missing: true };
+    if (top === undefined) {
+      missing = true;
+      continue;
+    }
     const alt = Math.atan2(top - eye, distance) / rad;
-    if (!edges.length || alt > edges.at(-1)) edges.push(alt);
+    if (missing) blockedBelow = Math.max(blockedBelow, alt);
+    else if (!edges.length || alt > edges.at(-1)) edges.push(alt);
   }
-  return { edges };
+  return missing ? { edges, missing, blockedBelow } : { edges };
 }
