@@ -1,9 +1,9 @@
-import { currentPlan } from "./plan.js";
+import { currentPlan, saveOptions } from "./plan.js";
 import { setupArea } from "./area-editor.js";
 import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
 import { buildingCheck, buildingText } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
+import { buildings, delftScene, latLon, loadDelftGrid, localPoint, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
@@ -149,6 +149,19 @@ view.onclick = event => {
 };
 
 function setup() {
+  const pin = currentPlan?.roofPin;
+  if (pin && cameras[pin.index] && Array.isArray(pin.offset) && pin.offset.length === 2 &&
+      pin.offset.every(v => Number.isInteger(v) && Math.abs(v) <= 5) &&
+      ["latitude","longitude","elevationM"].every(key => pin[key] === currentPlan[key])) {
+    selected = pin.index;
+    offset = pin.offset;
+  }
+  $("#clearRoof").onclick = () => {
+    delete currentPlan.roofPin;
+    const saved = saveOptions(currentPlan);
+    update();
+    if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 해제 상태를 저장하지 못했습니다.";
+  };
   const saved = roofSettings();
   mode.value = saved.mode;
   tripod.value = saved.tripod;
@@ -181,6 +194,12 @@ function setup() {
   });
   $("#streets").onchange = event => event.target.checked ? streets.addTo(map) : streets.remove();
   const area = setupArea(map, corners, () => {
+    const pin = currentPlan?.roofPin;
+    if (pin && pin.id === currentPlan.options.editing &&
+        [pin.latitude, pin.longitude, pin.elevationM].every(Number.isFinite)) {
+      return { position: localPoint(...pin.ll), mode: "direct", height: pin.cameraM, plan: currentPlan,
+        fixed: [...localPoint(pin.latitude, pin.longitude), pin.elevationM] };
+    }
     const position = cameras[selected].map((n, i) => n + offset[i]);
     const height = mode.value === "direct" ? fields.cameraM.valueAsNumber : tripod.valueAsNumber;
     return { position, mode: mode.value, height, plan: currentPlan, fixed: editedRoof()?.point };
@@ -281,6 +300,19 @@ function draw(plan, target) {
     return { ll, result, status, unknown, matched, color, eye, ground, point };
   }
   function describe({ ll, status, result, eye, ground, point }) {
+    const pin = plan.roofPin;
+    $("#clearRoof").hidden = !pin;
+    $("#roofPin").textContent = pin ? `저장한 촬영지 ${pin.index + 1}번 · NAP ${pin.cameraM} m` :
+      "번호 선택은 미리보기입니다.";
+    $("#pinRoof").disabled = !Number.isFinite(eye);
+    $("#pinRoof").onclick = () => {
+      const { latitude, longitude, elevationM } = plan;
+      plan.roofPin = { ll, cameraM:eye, index:selected, offset, latitude, longitude, elevationM,
+        id:plan.options?.editing };
+      const saved = saveOptions(plan);
+      update();
+      if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 이번 화면에서만 고정합니다.";
+    };
     const visible = preview(plan, result ?? {});
     const site = mode.value === "flat" ? "평지 가정" :
       Number.isFinite(ground) ? `지면 NAP ${ground} m` : "지면 미확인";
