@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
+import { skyConditions } from "../m31-sky.js";
 import { alignment } from "../alignment.js";
 import { createSearch, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
 
@@ -20,9 +21,14 @@ test("직접 입력한 J2000 방향은 다른 계획과 번갈아 계산해도 �
   const first = createSearch(manual);
   const other = createSearch({...manual,raUnit:"degrees",ra:"150",dec:"−00:30"});
   const decimal = createSearch({...manual,ra:"10",dec:"-0.5"});
+  const site = {observer:new Astronomy.Observer(plan.latitude,plan.longitude,plan.elevationM)};
+  first.sky(sample);
+  const separation = skyConditions(site,sample).separation;
   for (const model of [first, createSearch(JSON.parse(JSON.stringify(manual)))]) {
     const second = other.sky(sample);
     assert.deepEqual(second,decimal.sky(sample));
+    assert.equal(skyConditions(site,sample).separation,separation);
+    assert.deepEqual(other.sky(sample),second);
     const sky = model.sky(sample);
     assert.ok(Math.abs(sky.azimuth-309.335361)<0.001);
     assert.ok(Math.abs(sky.altitude-16.723032)<0.001);

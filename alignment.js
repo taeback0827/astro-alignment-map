@@ -505,10 +505,14 @@ function ellipseOutline(plan, site, azimuth, h, da, f, limit, ellipse) {
   return { trace };
 }
 
-export function skyPosition(plan, site, date) {
-  const eq = equatorial(plan, date, site.observer);
+export function bodyPosition(body, site, date, plan = { target: "M31" }) {
+  const eq = equatorial(plan, date, site.observer, body);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
   return { azimuth, altitude, dist: eq.dist };
+}
+
+export function skyPosition(plan, site, date) {
+  return bodyPosition(plan.target === "moon" ? Astronomy.Body.Moon : Astronomy.Body.Star1, site, date, plan);
 }
 
 export function moonTarget(plan, radius) {
