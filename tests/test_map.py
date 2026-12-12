@@ -1100,9 +1100,14 @@ class MapTests(unittest.TestCase):
         self.q("#sample").click()
         shape = "JSON.parse(localStorage.shootingPlan).shape"
         self.q("#vertex").select_option("0")
-        self.q("#z").fill("11")
-        self.q("#z").press("Tab")
-        self.assertEqual(self.page.evaluate(shape)["source"], "3dbag")
+        # Firefox에서 포커스를 얻는 중 첫 입력이 누락되지 않도록 먼저 클릭한다.
+        height = self.q("#z")
+        height.click()
+        height.fill("11")
+        height.press("Tab")
+        edited = self.page.evaluate(shape)
+        self.assertEqual(edited["source"], "3dbag")
+        self.assertEqual(edited["vertices"][0][2], 11)
         self.page.evaluate("""() => {
             const plan = JSON.parse(localStorage.shootingPlan);
             const [a, b] = plan.shape.vertices;
