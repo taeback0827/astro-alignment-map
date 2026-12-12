@@ -1,0 +1,149 @@
+const el = id => document.getElementById(id);
+const numbers = "①②③④";
+const keys = ["foreground", "latitude", "longitude", "elevationM"];
+
+export function pointLabel(point) {
+  return `${numbers[point.number - 1]} ${point.name || "전경"}`;
+}
+
+export function editPoints(form, saved, update) {
+  const fields = form.elements;
+  const values = () => Object.fromEntries(keys.map(key =>
+    [key, key === "foreground" ? fields[key].value : fields[key].valueAsNumber]));
+  let state = saved?.options ?? {
+    mode: "single", editing: 1, nextId: 2,
+    points: [{ id: 1, number: 1, name: "", ...values(), active: true,
+      manual: false, source: saved ? "기존 계획" : "후지산 예시" }],
+  };
+  const current = () => state.points.find(point => point.id === state.editing);
+  let previous, editingField;
+
+  function remember(field) {
+    if (!field || field !== editingField) previous = structuredClone(state);
+    editingField = field;
+    el("undoPoint").disabled = false;
+  }
+  function render() {
+    const { points, mode } = state;
+    const point = current();
+    el("searchMode").value = mode;
+    el("addPoint").disabled = points.length === 4;
+    el("pointTools").hidden = !point;
+    if (point) {
+      el("editing").textContent = numbers[point.number - 1];
+      el("pointName").value = point.name;
+      el("earlier").disabled = point === points[0];
+      el("later").disabled = point === points.at(-1);
+      el("confirmPoint").disabled = point.manual;
+    }
+    const active = points.filter(p => p.active);
+    el("selection").textContent = active.length
+      ? `계산할 전경: ${active.map(pointLabel).join(" · ")}`
+      : "계산할 전경을 하나 이상 체크하세요.";
+    el("pointList").replaceChildren(...points.map(p => {
+      const row = document.createElement("div");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = p.active;
+      check.setAttribute("aria-label", `${pointLabel(p)} 계산`);
+      check.onchange = () => {
+        remember();
+        if (mode === "single") for (const other of points) other.active = false;
+        p.active = check.checked;
+        refresh();
+        el("pointList").querySelectorAll("input")[points.indexOf(p)].focus();
+      };
+      const wrap = document.createElement("label");
+      wrap.append(check);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", p === point);
+      button.textContent = pointLabel(p);
+      const detail = document.createElement("small");
+      detail.textContent = `${p.elevationM} m · ${p.source} · ${p.manual ? "직접 지정" : "미확정"}`;
+      button.append(detail);
+      button.onclick = () => {
+        state.editing = p.id;
+        refresh();
+        el("pointName").focus();
+      };
+      row.append(wrap, button);
+      return row;
+    }));
+  }
+  function loadPoint() {
+    const point = current();
+    for (const key of keys) {
+      fields[key].disabled = !point;
+      if (point) fields[key].value = point[key];
+    }
+    render();
+  }
+  function refresh() {
+    loadPoint();
+    update();
+  }
+  el("options").hidden = false;
+  el("searchMode").onchange = event => {
+    remember();
+    state.mode = event.target.value;
+    if (state.mode === "single" && state.points.filter(p => p.active).length > 1) {
+      for (const p of state.points) p.active = false;
+    }
+    refresh();
+  };
+  el("addPoint").onclick = () => {
+    remember();
+    const number = [1, 2, 3, 4].find(n => !state.points.some(p => p.number === n));
+    const id = state.nextId++;
+    state.points.push({ ...(current() ?? values()), id, number, name: "", active: false,
+      manual: false, source: current()?.source ?? "이전 입력" });
+    state.editing = id;
+    refresh();
+    el("pointName").focus();
+  };
+  el("pointName").oninput = event => {
+    remember(event.target);
+    current().name = event.target.value;
+    render();
+    update();
+  };
+  el("confirmPoint").onclick = () => {
+    remember();
+    current().manual = true;
+    refresh();
+  };
+  for (const [id, step] of [["earlier", -1], ["later", 1], ["removePoint", 0]]) {
+    el(id).onclick = () => {
+      remember();
+      const index = state.points.indexOf(current());
+      const [point] = state.points.splice(index, 1);
+      if (step) state.points.splice(index + step, 0, point);
+      else state.editing = (state.points[index] ?? state.points.at(-1))?.id ?? null;
+      refresh();
+    };
+  }
+  el("undoPoint").onclick = () => {
+    state = previous;
+    previous = null;
+    editingField = null;
+    el("undoPoint").disabled = true;
+    refresh();
+  };
+  document.addEventListener("focusout", () => { editingField = null; });
+  loadPoint();
+  return {
+    get state() { return state; },
+    sync(event) {
+      const point = current();
+      if (!point || !event || !keys.every(key => fields[key].validity.valid)) return;
+      const next = values();
+      if (keys.every(key => next[key] === point[key])) return;
+      remember(event.target === form ? null : event.target);
+      if (event.target === form) point.source = "3DBAG";
+      else if (point.elevationM !== next.elevationM) point.source = "직접 입력";
+      Object.assign(point, next, { manual: true });
+      render();
+    },
+  };
+}

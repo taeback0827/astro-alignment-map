@@ -371,6 +371,77 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
 
+    def test_foreground_choices_survive_reorder_and_calculate_separately(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#searchMode").select_option("each")
+        checks = self.q("#pointList input")
+        checks.first.uncheck()
+        for number in (2, 3, 4):
+            self.q("#addPoint").click()
+            self.q("#pointName").fill(f"사면 {number}")
+            self.q('[name="latitude"]').fill(str(35.36 + number / 1000))
+            self.q('[name="elevationM"]').fill(str(3776 + number))
+            if number != 3:
+                checks.last.check()
+        expect(self.q("#addPoint")).to_be_disabled()
+        self.q("#pointList button").first.click()
+        options = "JSON.parse(localStorage.shootingPlan).options"
+        before = self.page.evaluate(options)
+        self.q("#removePoint").click()
+        self.q("#undoPoint").click()
+        self.assertEqual(self.page.evaluate(options), before)
+        self.q("#removePoint").click()
+        self.q("#pointList button").last.click()
+        self.q("#earlier").click()
+        self.q("#earlier").click()
+        self.page.reload()
+        restored = self.page.evaluate(options)
+        self.assertEqual(restored["points"], [before["points"][i] for i in (3, 1, 2)])
+        self.assertEqual(restored["mode"], "each")
+        self.assertEqual([p["active"] for p in restored["points"]], [True, True, False])
+        self.assertTrue(all(p["manual"] and p["source"] == "직접 입력" for p in restored["points"]))
+        self.q("#calculate").click()
+        choices = self.q("#forecasts button")
+        expect(choices).to_have_text(["④ 사면 4", "② 사면 2"])
+        fourth = self.q("#candidate").inner_text()
+        self.q("#fixCandidate").click()
+        choices.last.click()
+        expect(self.q("#unfix")).to_be_hidden()
+        second = self.q("#candidate").inner_text()
+        self.assertNotEqual(fourth, second)
+        self.q("#edit").click()
+        self.q("#searchMode").select_option("single")
+        self.page.reload()
+        self.q("#calculate").click()
+        expect(self.q("#forecast")).to_be_hidden()
+        expect(self.q("#problem")).to_contain_text("체크")
+        checks.nth(1).check()
+        self.page.reload()
+        self.q("#calculate").click()
+        expect(choices).to_have_text(["② 사면 2"])
+        expect(self.q("#candidate")).to_have_text(second)
+
+    def test_legacy_point_and_deleted_last_choice(self):
+        self.settings()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            delete plan.options;
+            plan.latitude = 35.357;
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        expect(self.q("#searchMode")).to_have_value("single")
+        expect(self.q("#pointList input")).to_be_checked()
+        expect(self.q('[name="latitude"]')).to_have_value("35.357")
+        self.q("#removePoint").click()
+        self.page.reload()
+        expect(self.q("#pointList input")).to_have_count(0)
+        self.q("#calculate").click()
+        expect(self.q("#problem")).to_contain_text("체크")
+        self.q("#addPoint").click()
+        expect(self.q("#pointList input")).not_to_be_checked()
+
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()

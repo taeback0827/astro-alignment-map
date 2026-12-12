@@ -1,4 +1,5 @@
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
+import { pointLabel } from "./points.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -46,23 +47,36 @@ function drawGrid(L, map, grid) {
   ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([42,0]).lng],lat));
 }
 
-export function showForecast(plan) {
+export function showForecast(settings) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
-  const model = createSearch(plan);
-  const rows = localMinutes(plan.date,plan.timeZone);
-  const start = minuteIndex(rows,plan);
-  for (const row of rows) {
-    row.sky = model.sky(row.time);
-    row.c = model.candidate(row.sky);
-  }
-  const anchor = [plan.latitude,plan.longitude];
+  const selected = settings.options ? settings.options.points.filter(p => p.active) : [{ number: 1 }];
+  if (!selected.length) throw new Error("계산할 전경을 체크하세요.");
+  const minutes = localMinutes(settings.date,settings.timeZone);
+  const start = minuteIndex(minutes,settings);
+  const results = selected.map(point => {
+    const plan = { ...settings, ...point };
+    const label = pointLabel(point);
+    try {
+      const model = createSearch(plan);
+      const rows = minutes.map(minute => {
+        const sky = model.sky(minute.time);
+        return { ...minute, sky, c: model.candidate(sky) };
+      });
+      return { plan, label, model, rows };
+    } catch (error) {
+      return { label, error: error.message };
+    }
+  });
+  const first = results.find(r => r.model);
+  if (!first) throw new Error(results.map(r => `${r.label}: ${r.error}`).join(" "));
+  let { plan, model, rows } = first;
+  let anchor = [plan.latitude,plan.longitude];
   const display = ([lat,lon]) => [lat,plan.longitude+world(lon-plan.longitude)];
-  const name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
+  let name;
   const body = plan.target==="moon" ? "달" : "M31";
   const mode = plan.offsetXDeg===0 && plan.offsetYDeg===0 ? "중심 겹침" :
     `좌우 ${plan.offsetXDeg}° · 상하 ${plan.offsetYDeg}°`;
-  el("summary").textContent = `${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
@@ -227,10 +241,26 @@ export function showForecast(plan) {
         if (index()===rows.length-1) pause();
       },1000);
     };
-    follow(true);
+    function select(result) {
+      ({ plan, model, rows } = result);
+      anchor = [plan.latitude,plan.longitude];
+      name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
+      el("summary").textContent = `${result.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
+      for (const item of results) item.button.setAttribute("aria-pressed",item === result);
+      follow(true);
+      pick(null);
+      near();
+    }
+    el("forecasts").replaceChildren(...results.map(result => {
+      const button = document.createElement("button");
+      button.textContent = result.error ? `${result.label}: ${result.error}` : result.label;
+      button.disabled = !result.model;
+      button.onclick = () => select(result);
+      result.button = button;
+      return button;
+    }));
     clock.value = start;
-    pick(null);
-    near();
+    select(first);
     refresh();
     el("title").focus({preventScroll:true});
     window.scrollTo(0,0);

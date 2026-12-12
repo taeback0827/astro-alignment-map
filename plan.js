@@ -1,4 +1,5 @@
 import { showForecast } from "./forecast.js";
+import { editPoints } from "./points.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -13,10 +14,35 @@ export function storePlan(plan) {
 }
 
 export function readPlan() {
+  const plan = readStored();
+  if (!plan?.options || plan.shape) return plan;
+  const active = plan.options.points.filter(p => p.active);
+  if (active.length !== 1) return null;
+  const { latitude, longitude, elevationM, foreground } = active[0];
+  return { ...plan, latitude, longitude, elevationM, foreground };
+}
+
+function readStored() {
   try {
     const plan = JSON.parse(localStorage.getItem(key));
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    if (plan.options) {
+      const { points, mode, editing, nextId } = plan.options;
+      if (!Array.isArray(points) || points.length > 4 || !["single", "each"].includes(mode)
+        || !Number.isSafeInteger(nextId) || nextId < 1
+        || points.some(p => !Number.isSafeInteger(p.id) || p.id < 1 || p.id >= nextId
+          || ![1, 2, 3, 4].includes(p.number) || typeof p.name !== "string"
+          || typeof p.source !== "string" || typeof p.manual !== "boolean" || typeof p.active !== "boolean"
+          || !["building", "mountain"].includes(p.foreground)
+          || !Number.isFinite(p.latitude) || Math.abs(p.latitude) > 90
+          || !Number.isFinite(p.longitude) || Math.abs(p.longitude) > 180
+          || !Number.isFinite(p.elevationM) || p.elevationM < -500 || p.elevationM > 10000)
+        || new Set(points.map(p => p.id)).size !== points.length
+        || new Set(points.map(p => p.number)).size !== points.length
+        || (points.length && !points.some(p => p.id === editing))
+        || (mode === "single" && points.filter(p => p.active).length > 1)) return null;
+    }
     return plan;
   } catch {
     return null;
@@ -34,9 +60,10 @@ if (form) {
   const problem = document.querySelector("#problem");
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
-  const saved = readPlan();
+  const saved = readStored();
   const shape = saved?.shape;
   let stored = false;
+  let points;
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
@@ -81,10 +108,16 @@ if (form) {
       }
       const single = { ...currentPlan, latitude, longitude, elevationM };
       delete single.shape;
+      const pointOption = single.options?.points.find(p => p.active);
+      if (pointOption) {
+        Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
+        single.options.editing = pointOption.id;
+      }
       if (storePlan(single)) location.reload();
       else document.querySelector("#pointInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
     };
   } else {
+    points = editPoints(form, saved, update);
     // 델프트의 단일 지점 예제는 선·면을 다른 지점으로 바꾸지 않도록 분리.
     import("./roof-map.js").catch(() => {
       document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
@@ -95,6 +128,7 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update(event) {
+    points?.sync(event);
     if (["date", "timeZone", "startTime"].includes(event?.target?.name)) {
       form.elements.startOccurrence.value = "";
     }
@@ -141,8 +175,12 @@ if (form) {
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
-      if (shape) plan.shape = shape;
+      if (shape) {
+        plan.shape = shape;
+        plan.options = saved.options;
+      }
     }
+    if (points) plan.options = points.state;
     currentPlan = plan;
     stored = storePlan(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
@@ -235,7 +273,7 @@ if (form) {
   });
   form.addEventListener("input", update);
   window.addEventListener("pageshow", event => {
-    if (event.persisted && JSON.stringify(readPlan()?.shape) !== JSON.stringify(shape)) location.reload();
+    if (event.persisted && JSON.stringify(readStored()?.shape) !== JSON.stringify(shape)) location.reload();
   });
   update();
 }

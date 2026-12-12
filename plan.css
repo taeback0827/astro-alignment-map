@@ -95,6 +95,17 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   background: #c7e6df;
 }
 #calculate { width: 100%; min-height: 50px; }
+#options { background: white; padding: 16px; border-radius: 12px; margin-bottom: 18px; }
+#options > :first-child { margin-top: 0; }
+#searchMode, #pointName { width: auto; max-width: 100%; margin: 0; }
+#pointList { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 8px; margin-top: 14px; }
+#pointList > div { display: flex; align-items: center; border: 1px solid #97afaf; border-radius: 8px; }
+#pointList label { display: grid; place-items: center; width: 44px; min-height: 44px; flex: none; cursor: pointer; }
+#pointList input { width: 20px; height: 20px; margin: 0; accent-color: #00645e; }
+#pointList button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; padding: 10px; }
+#pointList button[aria-pressed=false] { background: transparent; color: #153a40; }
+#pointList small { display: block; margin-top: 4px; font-weight: normal; }
+#pointTools[hidden] { display: none; }
 #problem { color: #96330f; font-weight: 600; }
 .hint { font-size: 14px; line-height: 1.55; margin: 10px 0 16px; }
 #title { margin: 0; outline: 0; }
