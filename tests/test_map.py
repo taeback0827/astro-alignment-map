@@ -13,6 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "examples/lakeside.json"
 BROWSER = os.environ.get("BROWSER", "chromium")
+READY_MS = 20000
 if BROWSER not in {"chromium", "firefox", "webkit"}:
     raise ValueError("BROWSER는 chromium, firefox, webkit 중 하나여야 함")
 
@@ -83,17 +84,43 @@ class MapTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
+    def map_ready(self, timeout=READY_MS):
+        # 호숫가는 JSON 적용 후, 정렬 지도는 표고와 천문 계산이 끝난 뒤 시각을 바꿀 수 있다.
+        expect(self.q("#minute")).to_be_enabled(timeout=timeout)
+
+    def open_map(self, path, timeout=READY_MS):
+        self.page.goto(self.root + path, wait_until="commit")
+        self.map_ready(timeout)
+
     def lake(self):
-        self.page.goto(self.root)
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("")
 
     def settings(self):
-        self.page.goto(self.root + "plan.html")
-        expect(self.q("#angles")).to_contain_text("10.29°")
+        self.page.goto(self.root + "plan.html", wait_until="commit")
+        expect(self.q("#angles")).to_contain_text("10.29°", timeout=READY_MS)
 
     def minute(self, value):
         self.q("#minute").fill(str(value))
         expect(self.q("output[for=minute]")).to_have_text(f"20:{value}")
+
+    def test_lake_ready_before_unrelated_image(self):
+        pending = []
+        self.page.route("**/pending.png", lambda route: pending.append(route))
+        self.page.add_init_script("""
+            document.addEventListener("DOMContentLoaded", () => {
+                const image = document.createElement("img");
+                image.src = "pending.png";
+                document.body.append(image);
+            });
+        """)
+        try:
+            self.lake()
+            self.assertEqual(self.page.evaluate("document.readyState"), "interactive")
+            self.minute(15)
+            expect(self.q("#status")).to_have_text("후보 범위")
+        finally:
+            for route in pending:
+                route.abort()
 
     def test_lake_polygons_and_recommendations(self):
         self.lake()
@@ -284,7 +311,7 @@ class MapTests(unittest.TestCase):
     def test_waiting_scene_invalid_front(self):
         self.data["waitingScene"]["front"]["ring"] = [None]
         self.page.route("**/examples/lakeside.json", lambda route: route.fulfill(json=self.data))
-        self.page.goto(self.root + "?scene=wait")
+        self.open_map("?scene=wait")
         expect(self.q("#verdicts span").first).to_have_text("① 자료 오류")
         expect(self.q("#preview")).to_contain_text("자료 오류")
         expect(self.q("#choices button").nth(1)).to_contain_text("최적 18:20")
@@ -882,8 +909,7 @@ class MapTests(unittest.TestCase):
         self.q("#tripod").fill("2")
         self.page.reload()
         expect(self.q("#sightline")).to_contain_text("카메라 NAP 2.1785 m")
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html")
         self.q("#grid button").nth(38).click()
         expect(self.q("#clearance")).to_contain_text("카메라 NAP 2.1785 m")
         expect(self.q("#clearance")).to_contain_text("지형 미확인")
@@ -897,8 +923,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#sightline")).to_contain_text("카메라 NAP 2.1785 m")
         self.q("[name=cameraM]").fill("2.3")
         expect(self.q("#roofMode")).to_have_value("direct")
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html")
         self.q("#grid button").nth(38).click()
         expect(self.q("#clearance")).to_contain_text("카메라 해발 2.3 m 직접 입력")
         expect(self.q("#clearance")).to_contain_text("지형 미확인")
@@ -907,7 +932,7 @@ class MapTests(unittest.TestCase):
         self.settings()
         self.q("[name=foreground]").select_option("building")
         self.q("#corners button").first.click()
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#grid button").nth(38).click()
         self.q("#low summary").click()
         compare = self.q("#low-form button")
@@ -1228,8 +1253,7 @@ class MapTests(unittest.TestCase):
         self.q('[name="toleranceDeg"]').fill("0.25")
         for focal, state in [("330", "윤곽 잘림"), ("150", "일치")]:
             self.q('[name="focalLengthMm"]').fill(focal)
-            self.page.goto(self.root + "fuji.html?lat=35.2958&lon=138.8255")
-            expect(self.q("#minute")).to_be_enabled()
+            self.open_map("fuji.html?lat=35.2958&lon=138.8255")
             self.q("#minute").fill("77")
             self.q("#grid button").nth(38).click()
             expect(self.q("#location")).to_contain_text(state)
@@ -1240,11 +1264,11 @@ class MapTests(unittest.TestCase):
             expect(self.q("#views strong")).to_have_text("01:17 · " + state)
             expect(self.q("#views .direction")).to_contain_text("태양 고도")
             self.q("#comparison header button").click()
-            self.page.goto(self.root + "plan.html")
+            self.page.goto(self.root + "plan.html", wait_until="domcontentloaded")
             expect(self.q("[name=target]")).to_have_value("M31")
 
     def test_basin_distinguishes_first_block_and_earlier_gap(self):
-        self.page.goto(self.root + "fuji.html")
+        self.page.goto(self.root + "fuji.html", wait_until="domcontentloaded")
         self.q("#basin summary").click()
         view = self.q("#basin")
         expect(view.locator("svg")).to_have_count(2)
@@ -1276,8 +1300,7 @@ class MapTests(unittest.TestCase):
                 [35.359,138.73,3700],[35.36,138.73,3300],[35.36,138.732,3750],[35.362,138.732,3500]]};
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.goto(self.root + "fuji.html?lat=35.36&lon=138.85")
-        expect(self.q("#minute")).to_be_enabled(timeout=20000)
+        self.open_map("fuji.html?lat=35.36&lon=138.85")
         rows = self.q("#suggestions > div")
         original = rows.all_text_contents()
         self.assertEqual(sum("동점" in text for text in original), 2)
@@ -1311,8 +1334,7 @@ class MapTests(unittest.TestCase):
                           tie:"left", errorM:0, vertices:[[35.361,138.73,3776],[35.36,138.73,3650]]};
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled(timeout=20000)
+        self.open_map("fuji.html")
         self.q("#grid button").nth(17).click()
         panel = self.q("#inspection")
         panel.locator("summary").click()
@@ -1405,7 +1427,7 @@ class MapTests(unittest.TestCase):
         self.q('[name="foreground"]').select_option("building")
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         expect(self.q("#geometry")).to_have_value("point")
         self.q("#sample").click()
         self.q("#period").select_option("840")
@@ -1450,8 +1472,8 @@ class MapTests(unittest.TestCase):
         self.q("[name=moonCriterion]").select_option("lower")
         self.q("[name=contactToleranceDeg]").fill("0.04")
         self.q("[name=contactToleranceDeg]").press("Tab")
-        self.page.goto(self.root + "plan.html")
-        self.page.goto(self.root + "fuji.html")
+        self.page.goto(self.root + "plan.html", wait_until="domcontentloaded")
+        self.open_map("fuji.html")
         expect(self.q("#rule")).to_have_value("position")
         expect(self.q("#source")).to_have_value("3dbag")
         expect(self.q("#percent")).to_have_value("50")
@@ -1463,7 +1485,7 @@ class MapTests(unittest.TestCase):
         self.q('[name="foreground"]').select_option("building")
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#sample").click()
         shape = "JSON.parse(localStorage.shootingPlan).shape"
         self.q("#vertex").select_option("0")
@@ -1529,7 +1551,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=foreground]").select_option("building")
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#sample").click()
         expect(self.q("#minute")).to_be_enabled()
         expect(self.q("#anchor")).to_have_value("")
@@ -1544,9 +1566,9 @@ class MapTests(unittest.TestCase):
         expect(self.q("#roofs")).to_be_hidden()
         self.q("[name=focalLengthMm]").fill("180")
         self.q("#calculate").click()
+        self.map_ready()
         expect(self.q("#anchor")).to_have_value("2")
         expect(self.q("#summary")).to_contain_text("180 mm")
-        expect(self.q("#minute")).to_be_enabled()
         self.q("#grid button").nth(38).click()
         expect(self.q("#location")).to_contain_text("전경 가림")
         expect(self.q("#detail")).to_contain_text("51.998184, 4.367776 / 10.771 m")
@@ -1555,7 +1577,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#detail")).to_contain_text("51.998184, 4.367776 / 10.771 m")
         expect(self.q("#anchor")).to_have_value("2")
         self.assertEqual(self.page.evaluate(plan)["shape"], shape)
-        self.page.goto(self.root + "plan.html")
+        self.page.goto(self.root + "plan.html", wait_until="domcontentloaded")
         self.q("#pointSwitch summary").click()
         self.q("#usePoint").click()
         expect(self.q("#shapeNotice")).to_be_hidden()
@@ -1569,7 +1591,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=foreground]").select_option("building")
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#sample").click()
         expect(self.q("#minute")).to_be_enabled()
         self.q("#grid button").nth(38).click()
@@ -1592,7 +1614,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=foreground]").select_option("building")
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         saved = "JSON.parse(localStorage.shootingPlan).shape"
         self.q("#geometry").select_option("area")
         self.assertIsNone(self.page.evaluate(saved))
@@ -1608,7 +1630,8 @@ class MapTests(unittest.TestCase):
         ])
         self.q("#vertex").select_option("2")
         self.q("#deleteVertex").click()
-        self.page.reload()
+        self.page.reload(wait_until="commit")
+        self.map_ready()
         expect(self.q("#anchor")).to_have_value("2")
         edited = self.page.evaluate(saved)
         self.assertEqual(edited["vertices"][2:], original["vertices"][2:])
@@ -1654,8 +1677,7 @@ class MapTests(unittest.TestCase):
                           [51.998,4.368,13],[51.999,4.367,14]]};
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html")
         before = self.page.evaluate("localStorage.shootingPlan")
         self.q("#geometry").select_option("area")
         expect(self.q("#drawingHint")).to_contain_text("교차")
@@ -1676,7 +1698,7 @@ class MapTests(unittest.TestCase):
         self.q("#addPoint").click()
         checks.last.check()
         self.q("#editShape").click()
-        expect(self.q("#minute")).to_be_enabled()
+        self.map_ready()
         self.q("#geometry").select_option("line")
         self.q("#source").select_option("manual")
         for x in (250, 500):
@@ -1691,6 +1713,7 @@ class MapTests(unittest.TestCase):
         self.q("#corners button").first.click()
         checks.last.check()
         self.q("#editShape").click()
+        self.map_ready()
         self.q("#sample").click()
         self.q("#anchor").select_option("1")
         saved = "JSON.parse(localStorage.shootingPlan).options.points"
@@ -1699,6 +1722,7 @@ class MapTests(unittest.TestCase):
         self.settings()
         self.q("#pointList button").nth(1).click()
         self.q("#editShape").click()
+        self.map_ready()
         self.q("#percent").fill("30")
         self.q("#percent").press("Tab")
         expect(self.q("#summary")).to_contain_text("30%", timeout=15000)
@@ -1718,6 +1742,7 @@ class MapTests(unittest.TestCase):
         links = self.q("#shapeResults a")
         expect(links).to_have_count(2)
         links.first.click()
+        self.map_ready()
         expect(self.q("#anchor")).to_have_value("1")
         expect(self.q("#summary")).to_contain_text("2번 꼭짓점 고정")
         self.settings()
@@ -1728,8 +1753,9 @@ class MapTests(unittest.TestCase):
         after = self.page.evaluate(saved)
         self.assertEqual(after[:3], before)
         self.assertNotIn("shape", after[3])
-        self.page.goto(self.root + "fuji.html?point=1")
-        expect(self.q("#summary")).to_contain_text("체크하지 않은")
+        # 선택하지 않은 전경은 지도를 만들지 않고 안내 문구로 로딩이 끝난다.
+        self.page.goto(self.root + "fuji.html?point=1", wait_until="commit")
+        expect(self.q("#summary")).to_contain_text("체크하지 않은", timeout=READY_MS)
 
     def test_ridge_edit_and_restore(self):
         tile = FLAT_DEM
@@ -1737,8 +1763,7 @@ class MapTests(unittest.TestCase):
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html")
         self.q("#geometry").select_option("line")
         self.q("#source").select_option("manual")
         area = self.q("#shapeMap")
@@ -1774,8 +1799,7 @@ class MapTests(unittest.TestCase):
                           tie:"left", errorM:0, vertices:[[35.36,138.73,3776],[35.361,138.73,858.99]]};
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled(timeout=20000)
+        self.open_map("fuji.html")
         self.q("#geometry").select_option("point")
         self.q("#minute").fill("41")
         self.q("#grid button").nth(17).click()
@@ -1790,7 +1814,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=offsetXDeg]").fill("0.0865")
         self.q("[name=offsetYDeg]").fill("1.961")
         self.q("[name=toleranceDeg]").fill("0.02")
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#grid button").nth(17).click()
         self.q("#checkDates").click()
         result = self.q("#dateWindows")
@@ -1810,7 +1834,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=offsetXDeg]").fill("0.0865")
         self.q("[name=offsetYDeg]").fill("1.961")
         self.q("[name=toleranceDeg]").fill("0.02")
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#minute").fill("41")
         self.q("#grid button").nth(17).click()
         self.q("#add-site").click()
@@ -1880,7 +1904,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=offsetXDeg]").fill("11.11651")
         self.q("[name=offsetYDeg]").fill("-13.02100")
         self.q("[name=toleranceDeg]").fill("0.025")
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         self.q("#grid button").nth(17).click()
         self.q("#scan").click()
         result = self.q("#precision")
@@ -1899,8 +1923,7 @@ class MapTests(unittest.TestCase):
         self.settings()
         self.q("[name=offsetYDeg]").fill("0")
         self.q("[name=toleranceDeg]").fill("4")
-        self.page.goto(self.root + "fuji.html?lat=35.349496605&lon=138.852756342&contactToleranceDeg=3")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html?lat=35.349496605&lon=138.852756342&contactToleranceDeg=3")
         self.q("#minute").fill("41")
         point = self.q("#grid button").nth(38)
         point.click()
@@ -1984,8 +2007,7 @@ class MapTests(unittest.TestCase):
                                                    headers={"Access-Control-Allow-Origin": "*"}))
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.settings()
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html")
         self.q("#minute").fill("41")
         for i in (17, 18):
             self.q("#grid button").nth(i).click()
@@ -2151,8 +2173,7 @@ class MapTests(unittest.TestCase):
         # WGS84에서 00:36 동쪽 150 m 표본(상하 1.872°)과 00:37 상한(1.833°)을 구분한다.
         self.q("[name=offsetXDeg]").fill("0.027")
         self.q("[name=offsetYDeg]").fill("2.04")
-        self.page.goto(self.root + "fuji.html")
-        expect(self.q("#minute")).to_be_enabled()
+        self.open_map("fuji.html")
         self.q("#minute").fill("36")
         self.q("#grid button").nth(2).click()
         expect(self.q("#coarse")).to_contain_text("검사 완료 4곳 · 일치 0곳")
@@ -2192,9 +2213,8 @@ class MapTests(unittest.TestCase):
                           percent: 50, tie: "left", errorM: 0};
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html", timeout=30000)
         minute = self.q("#minute")
-        expect(minute).to_be_enabled(timeout=30000)
         minute.fill("41")
         self.q("#anchor").select_option("1")
         expect(minute).to_be_enabled(timeout=30000)
@@ -2258,7 +2278,7 @@ class MapTests(unittest.TestCase):
             Object.assign(plan.options.points.find(p => p.active), point);
             return localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.goto(self.root + "fuji.html")
+        self.open_map("fuji.html")
         expect(self.q("#location")).to_contain_text("고정하세요")
         pin = self.q("#grid button").nth(38)
         pin.click()
@@ -2367,7 +2387,7 @@ class MapTests(unittest.TestCase):
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
         self.settings()
         self.q('a[href="fuji.html"]').click()
-        expect(self.q("#minute")).to_be_enabled()
+        self.map_ready()
         expect(self.q("#grid button")).to_have_count(77)
         self.q("#minute").fill("41")
         self.q("#grid button").nth(17).click()
