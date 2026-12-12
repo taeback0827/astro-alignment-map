@@ -172,6 +172,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #clock { flex: 1 1 200px; margin: 0; cursor: pointer; }
 #candidate { margin-top: 16px; line-height: 1.7; color: #00544f; word-break: keep-all; }
 #ranges { font-variant-numeric: tabular-nums; }
+#pinCompare { margin-top: 14px; padding: 1px 16px; background: white; border-radius: 12px; }
+#compareRows > div { border-top: 1px solid #deebe8; padding-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; word-break: keep-all; }
+#compareRows strong { min-width: 7em; color: #274951; }
 #pinText { margin: 14px 0 4px; }
 #forecast { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
