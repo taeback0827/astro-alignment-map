@@ -21,6 +21,16 @@ function ecef(lat, lon, h) {
   return [up[0]*(n+h),up[1]*(n+h),up[2]*(n*b*b/(a*a)+h)];
 }
 
+// 고정점에서 대표 후보까지의 WGS84 직선거리와 진북 기준 방위각
+export function displacement(from, to) {
+  const delta = add(ecef(...to,0),ecef(...from,0),-1);
+  const {east,north} = basis(...from);
+  return {
+    metres: Math.hypot(...delta),
+    bearing: (360+deg(Math.atan2(dot(delta,east),dot(delta,north))))%360,
+  };
+}
+
 function latLon(p) {
   const radius = Math.hypot(p[0],p[1]), e2 = 1-b*b/(a*a);
   let lat = Math.atan2(p[2],radius*(1-e2));
