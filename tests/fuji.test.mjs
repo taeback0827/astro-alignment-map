@@ -397,6 +397,33 @@ test("후지산 지형 표본에서 달의 방향과 중심 겹침을 구별", (
   assert.equal(centered.error, undefined);
 });
 
+const wide = { ...plan, elevationM: 1.68, focalLengthMm: 18, offsetXDeg: 44.72,
+  offsetYDeg: 31, toleranceDeg: 0.01, mode: "outline" };
+const dist = 0.0024700232794489492;
+
+test("광각 사진 모서리에서 달 중심은 들어와도 오른쪽 끝은 45.012926°로 잘린다", () => {
+  const site = viewpoint(wide, 0, 0, () => 0);
+  const position = { azimuth: 44.7200261521912, altitude: 23.119823221311183, dist };
+  assert.equal(alignment({ ...wide, mode: "center" }, site, sample, position).state, "일치");
+  assert.equal(alignment(wide, site, sample, position).state, "불일치");
+});
+
+test("광각 사진 네 변에서 달 원반이 접하는 위치 바로 안팎을 구분한다", () => {
+  // 아래쪽 경계도 지평선 위에 두고, 원반이 닿는 중심 투영각에서 0.0001°씩 옮긴다.
+  const site = { ...viewpoint(wide, 0, 0, () => 0), alt: 50 };
+  const rad = Math.PI / 180;
+  for (const sign of [-1, 1]) {
+    for (const delta of [-0.0001, 0.0001]) {
+      for (const [x, y] of [[sign * (44.707064 + delta), 31], [40, sign * (33.361093 + delta)]]) {
+        const { az, alt } = photoDirection(site, Math.tan(x * rad), -Math.tan(y * rad), 1);
+        const frame = { ...wide, offsetXDeg: x, offsetYDeg: y };
+        const result = alignment(frame, site, sample, { azimuth: az, altitude: alt, dist });
+        assert.equal(result.state, delta < 0 ? "일치" : "불일치", `(${x}°, ${y}°)`);
+      }
+    }
+  }
+});
+
 const moon = { ...m31, target: "moon", focalLengthMm: 200, offsetYDeg: 0, toleranceDeg: 4 };
 const point = viewpoint(moon, 35.349496605, 138.852756342, () => 860.59);
 
