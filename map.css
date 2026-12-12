@@ -1,0 +1,77 @@
+body {
+  margin: 0;
+  background: #f7f9f8;
+  color: #153a40;
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  width: min(94%, 1000px, max(680px, 115vh));
+  margin: 3vh auto;
+}
+
+header, .legend, .controls, .ticks {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+header, .ticks { justify-content: space-between; }
+h1 { margin: 0 0 12px; font-size: clamp(21px, 3vw, 28px); }
+header span, p, .ticks { color: #54696d; font-size: 14px; }
+
+#map {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  border-radius: 14px 14px 0 0;
+}
+
+text {
+  text-anchor: middle;
+  font-size: 34px;
+  font-weight: 700;
+}
+
+#deck text {
+  fill: #183a40;
+  stroke: white;
+  stroke-width: 8;
+  paint-order: stroke;
+}
+
+.legend, .controls { background: white; padding: 16px 24px; }
+.legend { font-size: 14px; flex-wrap: wrap; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend span::before { content: ""; width: 22px; }
+.walk::before { border-top: 2px dashed #475f66; }
+.segment::before { border-top: 5px solid #00534e; }
+.legend .deck::before { width: 9px; height: 9px; border: 3px solid #c34c0f; border-radius: 50%; }
+#status { color: #00645e; font-weight: bold; }
+#status::before { display: none; }
+#status.active::before { display: block; height: 12px; background: #91e4da; border: 1px solid #007d75; }
+
+.controls { border-top: 1px solid #dee7e6; border-radius: 0 0 14px 14px; }
+output { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+button {
+  width: 102px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: #00655f;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { background: #004d48; }
+.timeline { flex: 1; }
+input { width: 100%; height: 32px; margin: 0; accent-color: #007870; cursor: pointer; }
+p { text-align: center; word-break: keep-all; }
+
+@media (max-width: 600px) {
+  .legend, .controls { gap: 10px; padding: 14px 10px; }
+  .legend, header span, p { font-size: 12px; }
+  .legend span::before { width: 14px; }
+  .controls { flex-wrap: wrap; justify-content: space-between; }
+  .timeline { flex-basis: 100%; }
+}
