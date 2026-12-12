@@ -20,10 +20,10 @@ header, .ticks { justify-content: space-between; }
 header { flex-wrap: wrap; }
 .find { color: #00655f; font-weight: 700; text-underline-offset: 4px; }
 .example-note { text-align: left; margin: 4px 0 14px; color: #405b60; }
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #b84b16; outline-offset: 3px; }
-button:disabled { opacity: .55; cursor: default; }
+button:disabled { cursor: default; }
 h1 { margin: 0 0 12px; font-size: clamp(21px, 3vw, 28px); }
-header span, p, .ticks { color: #54696d; font-size: 14px; }
+header span, .ticks { color: #405b60; font-size: .875rem; }
+p { color: #405b60; font-size: 1rem; line-height: 1.55; }
 
 #map {
   cursor: crosshair;
@@ -80,7 +80,7 @@ text {
 #basis { text-align: left; border-bottom: 1px solid #dee7e6; padding-bottom: 12px; }
 #alternatives .focused { fill: #592980; }
 #verdicts { background: #153a40; color: white; padding: 12px 16px; font-size: 15px; }
-#verdicts span { white-space: nowrap; }
+#verdicts span { overflow-wrap: anywhere; }
 .blocked::before { height: 12px; background: #73504a; }
 .uncertain::before { height: 12px; background: repeating-linear-gradient(135deg, #475f66 0 2px, transparent 2px 6px); }
 
@@ -182,7 +182,6 @@ p { text-align: center; word-break: keep-all; }
   #fixed, #access { padding: 10px; font-size: 14px; }
   #windows span { display: grid; gap: 2px; padding: 6px; }
   .legend, .controls { gap: 10px; padding: 14px 10px; }
-  .legend, header span, p { font-size: 12px; }
   .legend span::before { width: 14px; }
   .controls { flex-wrap: wrap; justify-content: space-between; }
   .timeline { flex-basis: 100%; }
@@ -196,7 +195,6 @@ p { text-align: center; word-break: keep-all; }
 #access li { padding: 2px 0; }
 #access button { font-variant-numeric: tabular-nums; }
 #candidates strong { display: inline-block; }
-#access button:focus-visible { outline: 3px solid #183a40; }
 
 #compare, #saved-sites { display: flex; flex-wrap: wrap; gap: 8px; }
 #compare { margin-top: 12px; border-top: 1px solid #dee7e6; padding-top: 12px; }
