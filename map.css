@@ -40,12 +40,28 @@ text {
 }
 
 #places { cursor: pointer; }
-#places text {
+#places text, #alternatives text {
   fill: #183a40;
   stroke: white;
   stroke-width: 8;
   paint-order: stroke;
 }
+
+#layers, #layers label, #verdicts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+#layers { margin: 0 0 8px; padding: 0; border: 0; min-width: 0; }
+#layers legend { font-weight: bold; padding: 0; }
+#layers label { gap: 6px; min-height: 44px; font-size: 14px; cursor: pointer; }
+#layers input { width: 18px; height: 18px; }
+#layers svg { width: 32px; height: 6px; }
+#verdicts { background: #153a40; color: white; padding: 12px 16px; font-size: 15px; }
+#verdicts span { white-space: nowrap; }
+.blocked::before { height: 12px; background: #73504a; }
+.uncertain::before { height: 12px; background: repeating-linear-gradient(135deg, #475f66 0 2px, transparent 2px 6px); }
 
 .legend, .controls { background: white; padding: 16px 24px; }
 .legend { font-size: 14px; flex-wrap: wrap; }

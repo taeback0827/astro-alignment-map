@@ -144,6 +144,68 @@ class MapTests(unittest.TestCase):
         expect(deck).to_contain_text("시간 여유 미확인")
         expect(deck).not_to_contain_text("1분 부족")
 
+    def test_foreground_layers_at_one_pin(self):
+        self.lake()
+        self.minute(15)
+        self.q("#all-layers").check()
+        box = self.q("#map").bounding_box()
+
+        def pin(x, y):
+            self.page.mouse.click(box["x"] + x * box["width"] / 1000,
+                                  box["y"] + (600 - y) * box["height"] / 600)
+
+        pin(600, 250)
+        expect(self.q("#location")).to_contain_text("고정 위치")
+        results = self.q("#verdicts span")
+        expect(results).to_have_text(["① 일치", "② 일치", "③ 범위 밖", "④ 범위 밖"])
+        fixed = self.q("#pin").get_attribute("transform")
+        first = self.q("#area").get_attribute("points")
+        self.q("#layers input").nth(2).uncheck()
+        expect(results).to_have_text(["① 일치", "③ 범위 밖", "④ 범위 밖"])
+        expect(self.q("#area")).to_have_attribute("points", first)
+        self.q("#all-layers").check()
+        expect(results.nth(1)).to_have_text("② 일치")
+        expect(self.q("#pin")).to_have_attribute("transform", fixed)
+        expect(self.q("#minute")).to_have_value("15")
+        self.q("#layers input").nth(1).uncheck()
+        expect(results).to_have_text(["② 일치", "③ 범위 밖", "④ 범위 밖"])
+        expect(self.q("#area")).to_have_attribute("points", "")
+        self.minute(10)
+        expect(results.first).to_have_text("② 가림")
+        expect(self.q("#status")).to_have_text("후보 범위")
+        expect(self.q("#candidates")).to_have_text("추천 지점 없음")
+        expect(self.q("#path-info")).to_be_hidden()
+        self.minute(15)
+        self.q("#all-layers").check()
+        pin(500, 500)
+        expect(results).to_have_text([f"{n} 범위 밖" for n in "①②③④"])
+        pin(750, 260)
+        expect(results.nth(1)).to_have_text("② 가림")
+        pin(200, 500)
+        expect(results.nth(2)).to_have_text("③ 미확인")
+        self.q("#all-layers").uncheck()
+        expect(results).to_have_count(0)
+        expect(self.q("#area")).to_have_attribute("points", "")
+        expect(self.q("#pin")).to_have_attribute("visibility", "visible")
+
+    def test_bad_foreground_does_not_disable_other_layers(self):
+        self.page.route("**/examples/lakeside.json", lambda route: route.fulfill(json=self.data))
+        options = self.data.pop("alternatives")
+        self.lake()
+        self.minute(15)
+        expect(self.q("#verdicts span")).to_have_text("① 일치")
+        self.data["alternatives"] = options
+        options[0]["regions"] = []
+        options[1]["regions"][0]["ring"] = [None]
+        self.lake()
+        self.minute(15)
+        self.q("#all-layers").check()
+        expect(self.q("#verdicts span")).to_have_text(["① 일치", "② 자료 오류", "③ 자료 오류", "④ 범위 밖"])
+        expect(self.q("#alternatives polygon")).to_have_count(1)
+        self.q("#layers input").nth(1).uncheck()
+        expect(self.q("#candidates button")).to_have_count(2)
+        expect(self.q("#path-info")).to_be_hidden()
+
     def test_compare_shared_time_without_moving_map(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.lake()
@@ -377,6 +439,34 @@ class MapTests(unittest.TestCase):
             self.q("#comparison header button").click()
             self.page.goto(self.root + "plan.html")
             expect(self.q("[name=target]")).to_have_value("M31")
+
+    def test_fuji_moon_criteria(self):
+        tile = ",".join(["860.59"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("0")
+        self.q("[name=toleranceDeg]").fill("4")
+        self.page.goto(self.root + "fuji.html?lat=35.349496605&lon=138.852756342&contactToleranceDeg=3")
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#minute").fill("41")
+        point = self.q("#grid button").nth(38)
+        point.click()
+        self.q("#add-site").click()
+        for criterion in ("center", "disk", "lower"):
+            self.q("[name=moonCriterion]").select_option(criterion)
+            state = "일치" if criterion == "center" else "불일치"
+            expect(point).to_have_attribute("class", "match" if criterion == "center" else "")
+            expect(self.q("#location")).to_contain_text(" · " + state)
+            expect(self.q("#detail")).to_contain_text("원반 분리")
+            expect(self.q("#windows button")).to_have_count(1 if criterion == "center" else 0)
+            self.q("#open-compare").click()
+            expect(self.q("#views strong")).to_have_text("00:41 · " + state)
+            expect(self.q("#views .error")).to_contain_text("중심 각거리 2.0386°")
+            self.q("#comparison header button").click()
+        expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
+        expect(self.q("#minute")).to_have_value("41")
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
