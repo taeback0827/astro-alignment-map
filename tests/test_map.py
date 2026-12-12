@@ -563,6 +563,34 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
 
+    def test_fuji_refine_empty_cell(self):
+        tile = "\n".join([",".join(["858.99"] * 256)] * 256)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                     headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#minute").fill("36")
+        self.q("#grid button").nth(2).click()
+        expect(self.q("#coarse")).to_contain_text("검사 완료 4곳 · 일치 0곳")
+        self.q("#refine").click()
+        expect(self.q("#counts")).to_contain_text("검사 완료 676곳")
+        expect(self.q("#plot div").first.locator("i").nth(15)).to_have_class("match")
+        expect(self.q("#section")).to_contain_text("150")
+        self.page.evaluate("""() => {
+            document.querySelector('#refine').click();
+            const minute = document.querySelector('#minute');
+            minute.value = 37;
+            minute.dispatchEvent(new Event('input'));
+        }""")
+        expect(self.q("#extent")).to_contain_text("00:37")
+        expect(self.q("#grid button").nth(2)).to_have_attribute("aria-pressed", "true")
+        self.q("#refine").click()
+        expect(self.q("#fine")).to_be_visible()
+        expect(self.q("#plot i")).to_have_count(676)
+        expect(self.q("#plot .match")).to_have_count(0)
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False
@@ -619,6 +647,9 @@ class MapTests(unittest.TestCase):
         expect(self.q("#grid .match")).to_have_count(0)
         expect(self.q("#windows button")).to_have_count(0)
         self.q("#grid button").nth(17).click()
+        self.q("#refine").click()
+        expect(self.q("#counts")).to_contain_text("검사 완료 0곳 · 일치 0곳 · 미검사 676곳")
+        expect(self.q("#plot .unknown")).to_have_count(676)
         self.q("#add-site").click()
         self.q("#open-compare").click()
         expect(self.q("#views")).to_contain_text("지형 미확인")

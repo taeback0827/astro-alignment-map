@@ -1,6 +1,6 @@
 import { readPlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
-import { terrain, viewpoint, alignment } from "./alignment.js";
+import { terrain, viewpoint, alignment, refineRow } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 
@@ -85,10 +85,11 @@ async function load() {
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const survey = () => Array.from({ length: 77 }, (_, i) => viewpoint(plan,
-    lat + (3 - Math.floor(i / 11)) * 250 / 111195,
-    lon + (i % 11 - 5) * 250 / (111195 * Math.cos(lat * Math.PI / 180)), height,
-    tripodM.valueAsNumber, errorM.valueAsNumber));
+  const metresPerDegree = 111195 * Math.cos(lat * Math.PI / 180);
+  const sample = (east, south) => viewpoint(plan, lat - south / 111195,
+    lon + east / metresPerDegree, height, tripodM.valueAsNumber, errorM.valueAsNumber);
+  const survey = () => Array.from({ length: 77 }, (_, i) =>
+    sample((i % 11 - 5) * 250, (Math.floor(i / 11) - 3) * 250));
   let sites = survey();
   function heights(site) {
     return Number.isFinite(site.eye)
@@ -105,6 +106,93 @@ async function load() {
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames;
+  const refine = $("#refine");
+  const south = $("#south");
+  const plot = $("#plot");
+  const refineLabel = refine.textContent;
+  let pendingCell;
+  function clearCell() {
+    pendingCell = undefined;
+    refine.textContent = refineLabel;
+    $("#counts").textContent = "";
+    $("#fine").hidden = true;
+    south.onchange = null;
+    plot.replaceChildren();
+    $("#section").textContent = "";
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === "shootingPlan" || event.key === null) {
+      clearCell();
+      location.reload();
+    }
+  });
+  function showCell(frame, minute) {
+    clearCell();
+    for (const dot of grid.querySelectorAll("[data-corner]")) dot.removeAttribute("data-corner");
+    $("#cell").hidden = selected === undefined;
+    if (selected === undefined) return;
+    const col = Math.min(selected % 11, 9);
+    const row = Math.min(Math.floor(selected / 11), 5);
+    const nw = row * 11 + col;
+    const corners = [nw, nw + 1, nw + 11, nw + 12];
+    for (const i of corners) grid.children[i].setAttribute("data-corner", "");
+    $("#extent").textContent = `${label(minute)} · 250 × 250 m · 북서 ${coordinates(sites[nw])} → 남동 ${coordinates(sites[nw + 12])}`;
+    const matches = corners.filter(i => frame[i].error !== undefined).length;
+    const unchecked = corners.filter(i => ["자료 부족", "반경 밖"].includes(frame[i].state)).length;
+    $("#coarse").textContent = `최초 250 m 간격 · 표본 4곳 · 검사 완료 ${4 - unchecked}곳 · 일치 ${matches}곳 · ` +
+      `미검사 ${unchecked}곳 · 원본 DEM 간격 약 ${resolution} m`;
+    refine.onclick = async () => {
+      if (pendingCell) return clearCell();
+      pause();
+      clearCell();
+      const rows = [];
+      pendingCell = rows;
+      try {
+        for (let y = 0; y <= 250; y += 10) {
+          refine.textContent = `재탐색 중 ${rows.length} / 26행 · 취소`;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (pendingCell !== rows) return;
+          rows.push(refineRow(x => alignment(plan,
+            sample((col - 5) * 250 + x, (row - 3) * 250 + y), day[minute].time)));
+        }
+        const total = rows.flatMap(r => r.matches).length;
+        const missing = rows.flatMap(r => r.unchecked).length;
+        $("#counts").textContent = `재탐색 10 m 간격 · 표본 676곳 · 검사 완료 ${676 - missing}곳 · 일치 ${total}곳 · 미검사 ${missing}곳`;
+        south.replaceChildren();
+        for (const [i, r] of rows.entries()) {
+          south.add(new Option(`${i * 10} m · 일치 ${r.matches.length}곳`, i));
+          const line = document.createElement("div");
+          for (const p of r.points) {
+            const dot = document.createElement("i");
+            dot.className = p.match ? "match" : p.unknown ? "unknown" : "";
+            dot.title = `동 ${p.east} m · 남 ${i * 10} m · ${p.state}`;
+            line.append(dot);
+          }
+          plot.append(line);
+        }
+        south.selectedIndex = Math.max(0, rows.findIndex(r => r.matches.length));
+        south.onchange = () => {
+          const i = south.selectedIndex;
+          const r = rows[i];
+          plot.querySelector(".current")?.classList.remove("current");
+          plot.children[i].classList.add("current");
+          const distances = values => values.length ? values.join(", ") + " m" : "없음";
+          $("#section").textContent = `서쪽 끝에서 동쪽으로\n확인된 일치: ${distances(r.matches)}\n` +
+            `경계 오차 구간: ${distances(r.boundaries.map(pair => pair.join("~")))}\n` +
+            `미검사(자료 부족·반경 밖): ${distances(r.unchecked)}`;
+        };
+        south.onchange();
+        $("#fine").hidden = false;
+      } catch (error) {
+        reportError(error);
+      } finally {
+        if (pendingCell === rows) {
+          pendingCell = undefined;
+          refine.textContent = refineLabel;
+        }
+      }
+    };
+  }
   let seconds = [];
   const scan = $("#scan");
   const precision = $("#precision");
@@ -234,6 +322,8 @@ async function load() {
   };
   let generation = 0;
   async function calculate(minute = Number(period.value)) {
+    clearCell();
+    $("#cell").hidden = true;
     cancelScan();
     const job = ++generation;
     pause();
@@ -291,6 +381,7 @@ async function load() {
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
+    showCell(frame, m);
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");

@@ -57,6 +57,20 @@
         </div>
       </div>
       <p id="light" hidden></p>
+      <section id="cell" hidden aria-label="선택 구역 재탐색">
+        <strong id="extent"></strong>
+        <div id="coarse"></div>
+        <button id="refine">이 구역 다시 탐색 (10 m 간격)</button>
+        <div id="counts" role="status"></div>
+        <div id="fine" hidden>
+          <div id="plot" role="img" aria-label="북쪽이 위인 재탐색 표본 지도"></div>
+          <div>
+            <label>북서쪽 모서리에서 남쪽으로 <select id="south"></select></label>
+            <div id="section" aria-live="polite"></div>
+            <p>청록색은 일치, 사선은 미검사, 회색은 불일치·가림입니다. 점 사이는 검사하지 않았습니다.</p>
+          </div>
+        </div>
+      </section>
       <section id="fixed" aria-label="고정 위치의 촬영 시간">
         <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
         <div id="clearance"></div>
@@ -66,7 +80,7 @@
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
         <div id="precision" role="status"></div>
       </section>
-      <p>사이에 있는 땅은 미검사입니다. 1분 간격 · 대기 굴절 제외 · 건물과 현장 접근, 밝기 및 날씨 미확인</p>
+      <p>후보가 없어도 표본을 누르면 네 모서리 안쪽을 다시 탐색할 수 있습니다. 1분 간격 · 대기 굴절 제외 · 건물과 현장 접근, 밝기 및 날씨 미확인</p>
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
         <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
     </section>

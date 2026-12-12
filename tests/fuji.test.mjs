@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment, sight, viewpoint } from "../alignment.js";
+import { alignment, refineRow, sight, viewpoint } from "../alignment.js";
 import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
@@ -13,6 +13,26 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+test("250 m 양끝이 놓친 112~138 m 구간에서 확인한 위치와 경계 오차를 나눈다", () => {
+  const section = east => east >= 112 && east <= 138 ? { state: "일치", error: 0 } : { state: "불일치" };
+  assert.deepEqual([0, 250].map(x => section(x).state), ["불일치", "불일치"]);
+  const row = refineRow(section);
+  assert.equal(row.points.length, 26);
+  assert.deepEqual(row.matches, [120, 130]);
+  assert.deepEqual(row.boundaries, [[110, 120], [130, 140]]);
+});
+
+test("결측과 반경 밖은 불일치 경계가 아니며 양쪽 일치점을 연결하지 않는다", () => {
+  const row = refineRow(east => {
+    if (east === 120) return { state: "자료 부족" };
+    if (east > 130) return { state: "반경 밖" };
+    return east >= 110 ? { state: "전경 겹침", error: 0.1 } : { state: "전경 가림" };
+  });
+  assert.deepEqual(row.matches, [110, 130]);
+  assert.deepEqual(row.boundaries, [[100, 110]]);
+  assert.deepEqual(row.unchecked, [120, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250]);
+});
 
 test("300 m 앞 1.6 m 능선: 지상 높이와 장애물 표고 오차를 분리한다", () => {
   const profile = lat => Math.abs(lat / metre - 300) < 1 ? 1.6 : 0;
