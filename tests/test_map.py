@@ -1502,9 +1502,13 @@ class MapTests(unittest.TestCase):
         passed.press("Space")
         expect(passed).to_be_focused()
         expect(self.q('#geo .sample[aria-pressed=true]')).to_have_count(1)
+        # 클릭 준비 중 브라우저가 잘린 버튼을 스크롤하기 전에 측정하지 않는다.
+        self.q("#estimate").scroll_into_view_if_needed()
+        scroll = self.page.evaluate("window.scrollY")
         before = passed.bounding_box()
         self.q("#estimate").click()
         expect(self.q('#geo path[fill="url(#estimated)"]')).to_have_count(0)
+        self.assertEqual(self.page.evaluate("window.scrollY"), scroll)
         self.assertEqual(passed.bounding_box(), before)
         expect(info).to_contain_text("통과")
         other = samples.nth(18).bounding_box()

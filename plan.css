@@ -86,7 +86,6 @@ main { width: min(94%, 1060px); }
 button { width: auto; padding: 8px 15px; font-weight: 600; }
 .tools, #key, .scrub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .tools { margin-top: 12px; }
-.tools button[aria-pressed=true] { border: 1px solid transparent; }
 .tools button:not([aria-pressed=true]), #edit, #previous, #forward {
   color: #00524e;
   background: #e1f2ef;
