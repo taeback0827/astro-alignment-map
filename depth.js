@@ -168,7 +168,7 @@ export function depthPicker(plan, pause, confirm) {
       const b = button(i);
       b.append(` ${hit.m.toFixed(1)} m · 해발 ${hit.height.toFixed(1)} m · ${hit.state} · ${hit.missing ? "앞쪽 결측" : "DEM"}`);
       list.append(b);
-      const icon = L.divIcon({ html: button(i), className: "depth-pin", iconSize: [32, 32] });
+      const icon = L.divIcon({ html: button(i), className: "depth-pin", iconSize: [44, 44] });
       L.marker([hit.lat, hit.lon], { icon, keyboard: false }).addTo(marks);
     });
     choose(point ? hits.findIndex(h => h.m === point.m) : 0);
@@ -189,7 +189,13 @@ export function depthPicker(plan, pause, confirm) {
       ((e.clientY - box.top) / box.height - 0.5) * height, focal, lens));
   };
   $("centerRay").onclick = () => inspect(site);
-  $("cancelDepth").onclick = () => reset("기존 전경을 유지했습니다.");
+  $("cancelDepth").onclick = () => {
+    reset("기존 전경을 유지했습니다.");
+    $("centerRay").focus();
+  };
+  $("depth").onkeydown = event => {
+    if (event.key === "Escape" && !plot.hidden) $("cancelDepth").click();
+  };
   $("useDepth").onclick = () => {
     const hit = profile.hits[selected];
     confirm({ latitude: hit.lat, longitude: hit.lon, elevationM: hit.height });
