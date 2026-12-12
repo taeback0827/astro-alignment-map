@@ -206,11 +206,18 @@ export function alignment(plan, site, date) {
   const overlap = moon && result.overlap;
   const limit = Math.max(15000, site.distance + 2000);
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
-  const rays = !outline ? [0] : moon ? [-1, -0.5, 0, 0.5, 1] : [];
+  const contact = moon && plan.moonCriterion === "lower";
+  const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
+  if (!outline || moon) {
+    const center = sight(site, azimuth, altitude, limit, overlap || contact);
+    if (center.state !== "통과") {
+      return { ...result, state: center.state === "가림" ? "천체 가림" : center.state, trace: center };
+    }
+  }
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
-    const alt = altitude - edge * Math.sqrt(1 - t * t);
-    const line = sight(site, az, alt, limit, overlap || (moon && plan.moonCriterion === "lower"));
+    const alt = altitude - radius * Math.sqrt(1 - t * t);
+    const line = sight(site, az, alt, limit, overlap || contact);
     if (line.state !== "통과") {
       return { ...result, state: line.state === "가림" ? "천체 가림" : line.state, trace: line };
     }
@@ -219,6 +226,5 @@ export function alignment(plan, site, date) {
     const failure = m31Outline(plan, site, azimuth, h, da, f, limit);
     if (failure) return { ...result, ...failure };
   }
-  const contact = moon && plan.moonCriterion === "lower";
   return { ...result, state: contact ? "아래 접촉" : overlap ? "전경 겹침" : "일치", error };
 }

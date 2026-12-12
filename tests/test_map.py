@@ -347,7 +347,7 @@ class MapTests(unittest.TestCase):
         self.settings()
         self.q("[name=offsetYDeg]").fill("0")
         self.q("[name=toleranceDeg]").fill("4")
-        self.page.goto(self.root + "fuji.html?lat=35.349496605&lon=138.852756342")
+        self.page.goto(self.root + "fuji.html?lat=35.349496605&lon=138.852756342&contactToleranceDeg=3")
         expect(self.q("#minute")).to_be_enabled()
         self.q("#minute").fill("41")
         point = self.q("#grid button").nth(38)
@@ -364,6 +364,8 @@ class MapTests(unittest.TestCase):
             expect(self.q("#views strong")).to_have_text("00:41 · " + state)
             expect(self.q("#views .error")).to_contain_text("중심 각거리 2.0386°")
             self.q("#comparison header button").click()
+        expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
+        expect(self.q("#minute")).to_have_value("41")
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)

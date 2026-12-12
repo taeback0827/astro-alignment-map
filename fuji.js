@@ -53,7 +53,8 @@ async function load() {
   if (!criterion.value) criterion.value = "center";
   function readCriterion() {
     $("#contact").hidden = tolerance.disabled = !moon || criterion.value !== "lower";
-    if (!tolerance.reportValidity()) {
+    const value = tolerance.valueAsNumber;
+    if (!Number.isFinite(value) || value < Number(tolerance.min) || value > Number(tolerance.max)) {
       tolerance.value = plan.contactToleranceDeg ?? tolerance.defaultValue;
     }
     plan.moonCriterion = criterion.value;

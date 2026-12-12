@@ -134,6 +134,23 @@ test("달 아래쪽 접촉은 위쪽 경계와 접촉 오차 밖을 제외하고
   }
 });
 
+test("달 중심이 보여도 하단을 가리는 먼 능선이 있으면 접촉에서 제외", () => {
+  const contact = { ...moon, latitude: 35.35794257180249, longitude: 138.75405903438167,
+    elevationM: 3503.0027386164293, moonCriterion: "lower", contactToleranceDeg: 0.02 };
+  const site = viewpoint(contact, point.lat, point.lon, (lat, lon) => {
+    const distance = Math.hypot(lat - point.lat, (lon - point.lon) * Math.cos(point.lat * Math.PI / 180)) / metre;
+    return Math.abs(distance - 12000) < 20 ? 4416.9661 : 860.59;
+  });
+  assert.equal(site.foreground, "통과");
+  assert.equal(alignment({ ...contact, moonCriterion: "center" }, site, sample).state, "전경 겹침");
+  for (const mode of ["center", "outline"]) {
+    const result = alignment({ ...contact, mode }, site, sample);
+    assert.equal(result.state, "천체 가림");
+    assert.equal(result.trace.lastM, 12000);
+    assert.equal(result.error, undefined);
+  }
+});
+
 test("전경과 다른 방향의 장애물은 천체 가림으로 판정", () => {
   const fuji = { ...plan, latitude: 35.36, longitude: 138.73, elevationM: 3776 };
   const site = viewpoint(fuji, 35.349496605, 138.852756342,
