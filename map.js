@@ -85,7 +85,12 @@ async function loadMap() {
   }
   const frames = new Map();
   if (scene) {
+    const valid = Number.isFinite(scene.front?.eastPerMinute) && validRing(scene.front.ring);
     for (let m = +slider.min; m <= +slider.max; m++) {
+      if (!valid) {
+        frames.set(m, { ring: [], invalid: true });
+        continue;
+      }
       const dx = scene.front.eastPerMinute * (m - 15);
       frames.set(m, { ring: scene.front.ring.map(([x, y]) => [x + dx, y]) });
     }
@@ -193,6 +198,10 @@ async function loadMap() {
     return shapes.findLast(shape => contains(shape.ring, xy));
   }
 
+  function frameState(frame) {
+    return !frame ? "미계산" : frame.invalid ? "자료 오류" : frame.ring.length ? "후보 범위" : "후보 없음";
+  }
+
   // 가상 자료의 일치 영역 중심을 대표 표본으로 쓰되 실제 판정도 다시 확인한다.
   function destination(shapes) {
     let nearest;
@@ -215,6 +224,7 @@ async function loadMap() {
     focusLayer.textContent = focused ? `${focused.number} ${focused.name}` : "";
     const basis = document.querySelector("#basis");
     basis.textContent = !focused ? "비교할 전경을 선택하세요." : !pinned ? "지도에서 출발점을 고르세요."
+      : restriction ? `추천 제외 · ${restriction} · 다른 출발점을 선택하세요.`
       : fixedTime ? "보라색 원은 일치 영역의 중심 표본입니다. 주황색 출발점부터 직선거리이며 통행 여부는 미확인입니다."
       : "주황색 위치에서 최적 시각까지 남은 시간입니다. 전경을 눌러도 시각은 그대로입니다.";
     for (const layer of layers) {
@@ -225,11 +235,6 @@ async function loadMap() {
         choice.removeAttribute("aria-pressed");
         continue;
       }
-      const shapes = shapesAt(layer, minute);
-      const xy = fixedTime ? destination(shapes) : pinned;
-      const shape = xy && regionAt(shapes, xy);
-      const state = !shapes.length ? "미확인" : shape?.state ??
-        (fixedTime ? shapes.find(s => s.state !== "일치")?.state ?? "일치 없음" : "범위 밖");
       choice.setAttribute("aria-pressed", String(layer === focused));
       choice.textContent = `${number} ${name}`;
       const detail = text => {
@@ -237,22 +242,32 @@ async function loadMap() {
         line.textContent = text;
         choice.append(line);
       };
-      if (fixedTime) {
-        detail(xy ? `직선 · ${displacement(pinned, xy)}` : state);
-      } else if (restriction) {
+      if (restriction) {
         detail(`추천 제외 · ${restriction}`);
+        continue;
+      }
+      const shapes = shapesAt(layer, minute);
+      const xy = fixedTime ? destination(shapes) : pinned;
+      const shape = xy && regionAt(shapes, xy);
+      const state = layer.invalid ? "자료 오류" : !layer.regions && !shapes[0]?.ring.length
+        ? frameState(frames.get(minute)) : shape?.state ??
+        (fixedTime ? shapes.find(s => s.state !== "일치")?.state ?? "일치 없음" : "범위 밖");
+      if (fixedTime || layer.invalid) {
+        detail(xy && !layer.invalid ? `직선 · ${displacement(pinned, xy)}` : state);
       } else {
         const reasons = new Set();
+        const unknown = new Set();
         const intervals = rangesBetween(+slider.min, +slider.max, m => {
           const regions = shapesAt(layer, m);
           const match = regionAt(regions, pinned);
           if (match?.state === "일치") return Math.abs(offset(match.ring, pinned));
-          if (!regions.length || match) reasons.add(match?.state ?? "미확인");
+          if (!regions.length || match?.state === "미확인") unknown.add(m);
+          if (!regions.length || match) reasons.add(match?.state ?? frameState(frames.get(m)));
         });
         for (const { start, best, end } of intervals) {
           const wait = best < minute ? `${minute - best}분 전` : best === minute ? "지금" : `${best - minute}분 대기`;
-          const from = start === +slider.min || !shapesAt(layer, start - 1).length ? "첫 확인" : "시작";
-          const until = end === +slider.max || !shapesAt(layer, end + 1).length ? "마지막 확인" : "종료";
+          const from = start === +slider.min || unknown.has(start - 1) ? "첫 확인" : "시작";
+          const until = end === +slider.max || unknown.has(end + 1) ? "마지막 확인" : "종료";
           detail(`${from} ${label(start)} · 최적 ${label(best)} · ${until} ${label(end)} (${wait})`);
         }
         if (reasons.size) detail([...reasons].join(" · ") + " 구간 있음");
@@ -288,6 +303,7 @@ async function loadMap() {
     verdicts.textContent = !active.length ? "표시할 전경을 선택하세요." : pinned ? "고정 위치" : "지도를 눌러 전경별 판정을 확인하세요.";
     area.setAttribute("points", layers[0].input.checked ? points(ring) : "");
     let hasRange = false;
+    let hasUnknown = false;
     const errors = [];
     for (const layer of active) {
       const { number, dash, regions, invalid } = layer;
@@ -297,6 +313,7 @@ async function loadMap() {
       if (invalid || (!regions && ["자료 오류", "미계산"].includes(state))) errors.push(number + " " + result);
       for (const shape of shapes) {
         if (shape.state === "일치" && shape.ring.length) hasRange = true;
+        if (shape.state === "미확인") hasUnknown = true;
         if (!regions) continue;
         const polygon = document.createElementNS(map.namespaceURI, "polygon");
         polygon.setAttribute("points", points(shape.ring));
@@ -323,7 +340,7 @@ async function loadMap() {
       }
     }
     status.classList.toggle("active", hasRange);
-    const summary = hasRange ? "후보 범위" : active.length ? "후보 없음" : "전경 숨김";
+    const summary = hasRange ? "후보 범위" : hasUnknown ? "미확인" : active.length ? "후보 없음" : "전경 숨김";
     status.textContent = active.length === 1 && active[0] === layers[0] ? state
       : [hasRange || !errors.length ? summary : "", ...errors].filter(Boolean).join(" · ");
   }
@@ -475,6 +492,7 @@ async function loadMap() {
   let ranges = [];
 
   function select(xy, place) {
+    pause();
     pinned = xy;
     selectedSite = place;
     restriction = xy ? reasonFor(xy, place) : "";
@@ -544,7 +562,7 @@ async function loadMap() {
     const ring = frame?.ring ?? [];
     time.value = selected;
     slider.setAttribute("aria-valuetext", selected);
-    const state = !frame ? "미계산" : frame.invalid ? "자료 오류" : ring.length ? "후보 범위" : "후보 없음";
+    const state = frameState(frame);
     const minute = slider.valueAsNumber;
     map.setAttribute("aria-label", `가상 호숫가 · ${focused?.number ?? "전경 숨김"} ${selected} · 보행로와 촬영 지점, 후보 범위`);
     showLayers(minute, ring, state);
