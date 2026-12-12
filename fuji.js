@@ -114,6 +114,10 @@ async function load() {
       $("#detail").textContent = `지면 ${(site.eye - 1.6).toFixed(2)} m · 전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
+      const trace = r.trace ?? site.trace;
+      const direction = r.trace ? "천체" : "전경";
+      $("#detail").textContent += ` · ${direction} 방향 ${trace.reason ?? "마지막 검사"} ${Math.round(trace.lastM)} m`;
+      if (trace.state === "자료 부족") $("#detail").textContent += " (미확인)";
     }
     const ranges = rangesBetween(+slider.min, +slider.max, minute => {
       const results = frames.get(minute);
