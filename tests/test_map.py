@@ -637,6 +637,21 @@ class MapTests(unittest.TestCase):
         self.q("#openPlan").click()
         expect(lens).to_have_value("200")
 
+    def test_place_keyboard_without_tiles(self):
+        self.settings()
+        self.page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        self.q("#findPlace").click()
+        expect(self.q("#placeTiles")).to_contain_text("배경 지도")
+        self.q("#placeMap").press("Enter")
+        expect(self.q("#placePicked")).to_contain_text("35.360000, 138.730000 · 해발 미확인")
+        self.q("#placeHeight").fill("3776")
+        self.q("#placeMap").press("Space")
+        expect(self.q("#placeHeight")).to_have_value("")
+        self.page.keyboard.press("Escape")
+        expect(self.q("#findPlace")).to_be_focused()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+
     def test_place_preview_cancel_and_adjust(self):
         self.settings()
         features = [{"properties": {"name": "백산", "city": city, "osm_value": "peak"},
@@ -1558,6 +1573,29 @@ class MapTests(unittest.TestCase):
         expect(self.q("#areaPoints [aria-pressed=true]")).to_contain_text("③")
         expect(self.q("#areaApply")).to_be_disabled()
         self.q("#areaCancel").click()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+
+    def test_phone_area_section_keeps_decision_visible(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        self.q("#openArea").click()
+        expect(self.q("#areaApply")).to_be_enabled()
+        self.q("#areaPoints button").last.press("Space")
+        self.q("#areaYaw").fill("180")
+        self.q("#areaCut").check()
+        expect(self.q("#areaSelection")).to_contain_text("북동 끝 · 해발 10.771 m")
+        expect(self.q("#areaPosition")).not_to_be_visible()
+        self.q("#areaDetails summary").click()
+        expect(self.q("#areaPosition")).to_contain_text("NAP 10.771 m")
+        for target in ("#areaData", "#areaTitle"):
+            self.q(target).scroll_into_view_if_needed()
+            for control in ("#areaSelection", "#areaCancel", "#areaApply"):
+                expect(self.q(control)).to_be_in_viewport(ratio=1)
+        self.page.keyboard.press("Escape")
+        expect(self.q("#openArea")).to_be_focused()
         self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
 
     def test_area_invalid_terrain(self):

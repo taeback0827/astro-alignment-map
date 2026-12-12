@@ -101,6 +101,12 @@ export function placePicker(current, apply) {
       const { lat, lng } = latlng.wrap();
       pick([lat, lng]);
     });
+    el("placeMap").onkeydown = event => {
+      if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      const { lat, lng } = map.getCenter().wrap();
+      pick([lat, lng]);
+    };
   };
   dialog.onclose = () => {
     request?.abort();
