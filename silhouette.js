@@ -74,13 +74,15 @@ export function silhouette(site, width, height, focal, lens) {
   layer.height = height;
   const ctx = layer.getContext("2d");
   const image = ctx.createImageData(width, height);
-  const { pitch = 0, c = 1, s = 0 } = lens ?? {};
+  const { pitch = 0, c = 1, s = 0, cr = 1, sr = 0 } = lens ?? {};
   const sin = Math.sin(site.alt * rad + pitch), cos = Math.cos(site.alt * rad + pitch);
-  const near = focal * c * cos - height / 2 * Math.abs(sin) - width / 2 * Math.abs(s * cos);
-  const half = near <= 0 ? Math.PI : Math.atan2(width / 2 * c + focal * Math.abs(s), near);
+  const span = Math.abs(cr) * width + Math.abs(sr) * height;
+  const rise = Math.abs(sr) * width + Math.abs(cr) * height;
+  const near = focal * c * cos - rise / 2 * Math.abs(sin) - span / 2 * Math.abs(s * cos);
+  const half = near <= 0 ? Math.PI : Math.atan2(span / 2 * c + focal * Math.abs(s), near);
   const origin = site.scene?.origin ?? (site.buildingTrace && localPoint(site.lat, site.lon));
   // 지형은 사진 한 열당 두 구간으로 방위를 나눈다. 이웃한 능선의 높이는 섞지 않는다.
-  const count = origin ? width : 2 * width;
+  const count = Math.ceil(span) * (origin ? 1 : 2);
   const rays = Array.from({ length: count + 1 }, (_, i) => {
     const az = site.az + (2 * i / count - 1) * half / rad;
     const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);
@@ -89,9 +91,10 @@ export function silhouette(site, width, height, focal, lens) {
   const line = [159, 224, 213, 255], face = [39, 93, 99, 255], rear = [65, 119, 123, 255];
   const unknown = [231, 202, 153, 145];
   for (let row = 0; row < height; row++) {
-    const y = row + 0.5 - height / 2;
+    const v = row + 0.5 - height / 2;
     for (let col = 0; col < width; col++) {
-      const u = col + 0.5 - width / 2;
+      const dx = col + 0.5 - width / 2;
+      const u = cr * dx - sr * v, y = sr * dx + cr * v;
       const x = c * u - s * focal, depth = c * focal + s * u;
       const forward = depth * cos + y * sin;
       const up = depth * sin - y * cos;
