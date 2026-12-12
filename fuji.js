@@ -29,7 +29,7 @@ async function load() {
   summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${mode} · ${plan.focalLengthMm} mm · ` +
     `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
     `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m · 반경 ${plan.radiusKm} km`;
-  if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · M31 전체 윤곽 미확인";
+  if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
   for (let i = 0; i < day.length; i += 120) {
     period.add(new Option(`${day[i].label} – ${day[Math.min(i + 119, day.length - 1)].label}`, i));
   }
@@ -45,6 +45,7 @@ async function load() {
   const lat = form.elements.lat.valueAsNumber;
   const lon = form.elements.lon.valueAsNumber;
   const height = await terrain(lat, lon);
+  const zone = new Astronomy.Observer(lat, lon, 0);
   const sites = Array.from({ length: 77 }, (_, i) => viewpoint(plan,
     lat + (3 - Math.floor(i / 11)) * 250 / 111195,
     lon + (i % 11 - 5) * 250 / (111195 * Math.cos(lat * Math.PI / 180)), height));
@@ -95,7 +96,7 @@ async function load() {
       const dot = grid.children[i];
       const { state, error } = result;
       dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-        : state === "반경 밖" ? "outside" : state === "불일치" ? "" : "unknown";
+        : state === "반경 밖" ? "outside" : state === "불일치" || state === "윤곽 잘림" ? "" : "unknown";
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       dot.title = `${coordinates(sites[i])} · ${state}`;
@@ -106,6 +107,16 @@ async function load() {
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");
     const site = sites[selected];
+    if (plan.target === "M31") {
+      const observer = site?.observer ?? zone;
+      const time = day[m].time;
+      const sun = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
+      const { altitude } = Astronomy.Horizon(time, observer, sun.ra, sun.dec);
+      const light = altitude >= 0 ? "낮" : altitude >= -18 ? "박명" : "밤";
+      $("#light").hidden = false;
+      $("#light").textContent = `${site?.observer ? "고정 위치" : "구역 중심"} 기준 ${light} · 태양 고도 ${altitude.toFixed(1)}° · ` +
+        "후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 M31이 보이지 않을 수 있습니다.";
+    }
     $("#clear").disabled = !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     $("#detail").textContent = "";

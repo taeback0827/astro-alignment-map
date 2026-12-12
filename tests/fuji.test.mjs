@@ -4,6 +4,7 @@ import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment, viewpoint } from "../alignment.js";
 
 globalThis.Astronomy = Astronomy;
+Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
 const metre = 180 / (Math.PI * 6371000);
 const plan = {
   latitude: 1000 * metre, longitude: 0, elevationM: 50, radiusKm: 30,
@@ -11,6 +12,39 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+const m31 = { ...plan, target: "M31", latitude: 35.36, longitude: 138.73, elevationM: 3776,
+  focalLengthMm: 150, toleranceDeg: 0.25 };
+const time = new Date("2026-12-18T16:17:00Z");
+
+test("M31 중심이 들어와도 세로 반화각 2.08°에서는 윤곽이 잘린다", () => {
+  const site = viewpoint(m31, 35.2958, 138.8255, () => 858.99);
+  for (const focalLengthMm of [150, 330]) {
+    const camera = { ...m31, focalLengthMm };
+    assert.equal(alignment(camera, site, time).state, "일치");
+    const full = alignment({ ...camera, mode: "outline" }, site, time);
+    assert.equal(full.state, focalLengthMm === 150 ? "일치" : "윤곽 잘림");
+  }
+  for (let minute = -5; minute <= 5; minute++) {
+    const date = new Date(+time + minute * 60000);
+    const full = alignment({ ...m31, mode: "outline" }, site, date);
+    assert.equal(full.error, alignment(m31, site, date).error);
+  }
+});
+
+test("M31 중심선 밖 능선과 표고 결측은 전체 윤곽 후보에서 제외", () => {
+  for (const [height, state] of [[6000, "천체 가림"], [NaN, "자료 부족"]]) {
+    const site = viewpoint(m31, 35.2958, 138.8255, (lat, lon) => {
+      const north = lat - 35.2958;
+      const west = (138.8255 - lon) * Math.cos(35.2958 * Math.PI / 180);
+      return north > 0.04 && west < north * Math.tan(50 * Math.PI / 180) ? height : 858.99;
+    });
+    assert.equal(alignment(m31, site, time).state, "일치");
+    const full = alignment({ ...m31, mode: "outline" }, site, time);
+    assert.equal(full.state, state);
+    assert.equal(full.error, undefined);
+  }
+});
 
 test("전경 직전 40 m의 높은 앞턱과 표고 누락, 평지 구분", () => {
   for (const [height, expected] of [[100, "가림"], [NaN, "자료 부족"], [0, "통과"]]) {

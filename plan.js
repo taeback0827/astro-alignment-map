@@ -103,7 +103,7 @@ if (form) {
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 간격이나 초점거리를 줄이세요.`;
     if (plan.mode === "outline" && inside) {
-      result.textContent += " 전체 윤곽은 미확인입니다. 관측 시각과 위치에 따른 겉보기 크기와 방향이 필요합니다.";
+      result.textContent += " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
     }
     if (!stored) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
   }
