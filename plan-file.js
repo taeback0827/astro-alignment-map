@@ -5,7 +5,12 @@ import { boundaryError } from "./shape-map.js";
 import { pointLabel } from "./points.js";
 
 const units = { coordinates: "WGS84 deg", elevation: "m", radius: "km", lens: "mm", angle: "deg" };
+const targetFields = {
+  targetName: "천체 이름", frameEpoch: "기준·분점", raUnit: "적경 단위", ra: "적경", dec: "적위(°)",
+  majorArcmin: "장축(′)", minorArcmin: "단축(′)", paDeg: "위치각(°)",
+};
 const labels = {
+  ...targetFields,
   target: "천체", date: "날짜", startTime: "첫 시각", startOccurrence: "반복 시각",
   timeZone: "시간대", cameraM: "카메라 해발(m)", radiusKm: "반경(km)",
   sensorWidthMm: "센서 가로(mm)", sensorHeightMm: "센서 세로(mm)", focalLengthMm: "초점거리(mm)",
@@ -85,9 +90,14 @@ function transferPlan(input, form, validate) {
   if (plan.frameX === undefined) plan.frameX = 50;
   if (plan.frameY === undefined) plan.frameY = 50;
   for (const [key, label] of Object.entries(labels)) {
+    if (Object.hasOwn(targetFields, key) && plan.target !== "custom") {
+      delete plan[key];
+      continue;
+    }
     const field = form.elements[key]?.cloneNode(true);
     if (!field) continue;
     const value = plan[key];
+    if (value === undefined && !field.required && field.type === "number") continue;
     field.value = value;
     check(field.validity.valid && (field.type === "number" ? field.valueAsNumber : field.value) === value,
       `${label} 형식 또는 범위를 확인하세요.`);

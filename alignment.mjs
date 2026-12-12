@@ -122,6 +122,53 @@ export function minuteIndex(rows, plan) {
   return index;
 }
 
+// 부호를 각도와 따로 읽어 −00:30도 음수로 유지한다.
+function coordinate(text) {
+  if (typeof text !== "string") return NaN;
+  const parts = /^([+−-]?)(\d+(?:\.\d+)?)(?::(\d{1,2})(?::(\d{1,2}(?:\.\d+)?))?)?$/.exec(text.trim());
+  if (!parts) return NaN;
+  const [, sign, whole, minutes = 0, seconds = 0] = parts;
+  if ((parts[3] && whole.includes(".")) || minutes >= 60 || seconds >= 60) return NaN;
+  return (sign === "-" || sign === "−" ? -1 : 1) * (+whole + minutes/60 + seconds/3600);
+}
+
+export function targetError(plan) {
+  if (plan.target === "moon" || plan.target === "M31") return "";
+  if (plan.target !== "custom" || typeof plan.targetName !== "string" || !plan.targetName.trim())
+    return "천체 이름을 입력하세요.";
+  if (plan.frameEpoch !== "J2000") return "적도 좌표 J2000만 지원합니다.";
+  if (!["hours", "degrees"].includes(plan.raUnit)) return "적경 단위를 시 또는 도로 선택하세요.";
+  const limit = plan.raUnit === "hours" ? 24 : 360;
+  const ra = coordinate(plan.ra);
+  if (!(ra >= 0 && ra < limit)) return `적경은 0 이상 ${limit} 미만, 분과 초는 60 미만으로 입력하세요.`;
+  if (!(Math.abs(coordinate(plan.dec)) <= 90)) return "적위는 −90°부터 +90°까지, 분과 초는 60 미만으로 입력하세요.";
+  const {majorArcmin, minorArcmin, paDeg} = plan;
+  const axes = [majorArcmin, minorArcmin, paDeg];
+  if (axes.every(value => value === undefined)) return "";
+  if (!axes.every(Number.isFinite)) return "장축·단축·위치각을 모두 입력하거나 모두 비워 주세요.";
+  if (!(0 < minorArcmin && minorArcmin <= majorArcmin && majorArcmin < 10800))
+    return "전체 각지름은 0′ < 단축 ≤ 장축 < 10800′ 범위로 입력하세요.";
+  if (paDeg < 0 || paDeg >= 360) return "위치각은 0° 이상 360° 미만으로 입력하세요.";
+  return "";
+}
+
+export function targetLabel(plan) {
+  return plan.target === "custom" ? plan.targetName.trim() : plan.target === "moon" ? "달" : "M31";
+}
+
+export function equatorial(plan, time, observer, body) {
+  const A = globalThis.Astronomy;
+  body ??= plan.target === "moon" ? A.Body.Moon : A.Body.Star1;
+  // Star1은 전역 슬롯이므로 다른 계획이 사용한 뒤에도 조회 직전에 다시 지정한다.
+  if (body === A.Body.Star1) {
+    const manual = plan.target === "custom";
+    const ra = manual ? coordinate(plan.ra) / (plan.raUnit === "degrees" ? 15 : 1) : 42/60+44.330/3600;
+    const dec = manual ? coordinate(plan.dec) : 41+16/60+7.5/3600;
+    A.DefineStar(body, ra, dec, 2500000);
+  }
+  return A.Equator(body, time, observer, true, true);
+}
+
 export function inDirection(bearing, direction, dateDirection) {
   const inside = d => !d || Math.abs((bearing - d.az + 540) % 360 - 180) <= d.width + epsilon;
   return inside(direction) && inside(dateDirection);
@@ -130,10 +177,12 @@ export function inDirection(bearing, direction, dateDirection) {
 export function createSearch(plan) {
   const A = globalThis.Astronomy;
   if (!A) throw new Error("천문 계산 파일을 읽을 수 없습니다.");
-  const {latitude, longitude, elevationM, cameraM, radiusKm, focalLengthMm, target,
+  const {latitude, longitude, elevationM, cameraM, radiusKm, focalLengthMm,
     sensorWidthMm,sensorHeightMm,offsetXDeg:x,offsetYDeg:y,toleranceDeg:tol} = plan;
+  const problem = targetError(plan);
+  if (problem) throw new Error(`천체 직접 입력: ${problem}`);
   if (![latitude,longitude,elevationM,cameraM,radiusKm,focalLengthMm,sensorWidthMm,
-    sensorHeightMm,x,y,tol].every(Number.isFinite) || !["moon","M31"].includes(target))
+    sensorHeightMm,x,y,tol].every(Number.isFinite))
     throw new Error("좌표, 천체, 장비 설정을 확인하세요.");
   if (elevationM <= cameraM) throw new Error("기준점은 카메라보다 높아야 합니다. 건물은 지붕 끝의 해발 높이를 입력하세요.");
   if (Math.abs(longitude)>180 || tol<0 || tol>90 || Math.min(focalLengthMm,sensorWidthMm,sensorHeightMm)<=0)
@@ -151,15 +200,12 @@ export function createSearch(plan) {
   const anchor = ecef(latitude,longitude,elevationM);
   const {up,east,north} = basis(latitude,longitude);
   const at = new A.Observer(latitude,longitude,elevationM);
-  const body = target==="moon" ? A.Body.Moon : A.Body.Star1;
-  // SIMBAD M31 J2000 중심. 방향만 사용.
-  if (target==="M31") A.DefineStar(body,42/60+44.330/3600,41+16/60+7.5/3600,2500000);
   const k = ((a+cameraM)/(b+cameraM))**2-1;
   const weighted = (p,q) => dot(p,q)+k*p[2]*q[2];
   const altitudeTerm = weighted(anchor,anchor)-(a+cameraM)**2;
 
-  function sky(time, object=body) {
-    const eq = A.Equator(object,time,at,true,true);
+  function sky(time, object) {
+    const eq = equatorial(plan, time, at, object);
     const h = A.Horizon(time,at,eq.ra,eq.dec);
     const az = h.azimuth*rad, el = h.altitude*rad;
     const direction = up.map((v,i) => v*Math.sin(el) +
@@ -221,7 +267,7 @@ export function createSearch(plan) {
   const clamp = (value,limit) => Math.max(-limit,Math.min(value,limit));
   function limit(s) {
     // 달 중심 겹침을 고르면 사각 허용 범위를 달 원반으로 제한.
-    return target==="moon" && x===0 && y===0 ? deg(Math.asin(1737400/s.distance)) : Infinity;
+    return plan.target==="moon" && x===0 && y===0 ? deg(Math.asin(1737400/s.distance)) : Infinity;
   }
   function offset(s,i,n) {
     const a = 2*Math.PI*i/n, cx = Math.cos(a), cy = Math.sin(a);
