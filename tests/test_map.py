@@ -366,6 +366,33 @@ class MapTests(unittest.TestCase):
         self.q("#saved-sites button").first.click()
         expect(self.q("#add-site")).to_be_disabled()
 
+    def test_lake_retry_after_unavailable_data(self):
+        pending = []
+        self.page.route("**/examples/lakeside.json", lambda route: pending.append(route))
+        with self.page.expect_request("**/examples/lakeside.json"):
+            self.page.goto(self.root)
+        expect(self.q("#map")).to_be_hidden()
+        expect(self.q("#minute")).to_be_hidden()
+        expect(self.q("#fixed")).to_be_hidden()
+        pending[0].fulfill(status=503)
+        retry = self.page.get_by_role("button", name="다시 시도")
+        expect(retry).to_be_visible()
+        self.errors.remove(f"503 {self.root}examples/lakeside.json")
+        expect(self.q("#load-message")).to_contain_text("503")
+        expect(self.q("#map")).to_be_hidden()
+        expect(self.q("#preview")).to_be_hidden()
+        expect(self.q("#access")).to_be_hidden()
+        with self.page.expect_request("**/examples/lakeside.json"):
+            retry.press("Enter")
+        expect(retry).to_be_disabled()
+        pending[1].fulfill(json=self.data)
+        self.map_ready()
+        expect(self.q("#minute")).to_be_focused()
+        expect(self.q("output[for=minute]")).to_have_text("20:10")
+        expect(self.q("#location")).to_contain_text("전망대")
+        expect(self.q("#places [data-site=deck]")).to_have_count(1)
+        self.assertEqual(len(pending), 2)
+
     def test_missing_empty_and_corrupt_frame(self):
         def serve(route):
             route.fulfill(json=self.data)
@@ -384,6 +411,10 @@ class MapTests(unittest.TestCase):
             self.minute(15)
             expect(self.q("#status")).to_have_text(status)
             expect(self.q("#preview figcaption")).to_contain_text(status)
+            expect(self.q("#availability")).to_contain_text(status)
+            expect(self.q("#availability button")).to_contain_text("20:16")
+            if variant == "bad":
+                expect(self.q("#availability")).to_contain_text("자료를")
             expect(self.q("#area")).to_have_attribute("points", "")
             expect(self.q("#path-info")).to_be_hidden()
             expect(self.q("#windows button")).to_have_count(2)
