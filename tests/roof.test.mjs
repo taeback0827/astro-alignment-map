@@ -7,6 +7,16 @@ import { buildings, delftGrid, latLon, obstruction, skyObstruction, roofSight } 
 
 globalThis.Astronomy = Astronomy;
 
+test("같은 평면 좌표의 델프트 지붕 끝을 건물별 NAP 높이로 구별한다", () => {
+  const shared = buildings.flatMap(({ id, ring }) => ring
+    .filter(([x, y]) => x === -7.548 && y === 24.518)
+    .map(point => [id, ...latLon(point), point[2]]));
+  assert.deepEqual(shared.sort(), [
+    ["33689", 51.99818360, 4.36777553, 10.771],
+    ["33690", 51.99818360, 4.36777553, 11.006],
+  ], "원본 대조 · RD (84992.452, 446024.518)");
+});
+
 test("100 m 지붕 단면에서 지면과 삼각대 높이를 한 번만 더한다", () => {
   const target = [100, 0, 11];
   const section = (ground, hill, datum = "NAP") => ({
