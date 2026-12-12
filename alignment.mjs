@@ -13,17 +13,24 @@ const deg = v => v / rad;
 // 센서의 지정 위치에 맺히도록 좌우 회전에 따른 깊이 변화까지 반영한다.
 export function framing(plan) {
   const { frameX = 50, frameY = 50, sensorWidthMm, sensorHeightMm, focalLengthMm: focal } = plan;
-  const yaw = frameX === 50 ? 0 : Math.atan((frameX / 100 - 0.5) * sensorWidthMm / focal);
+  // 뒤에서 본 카메라의 시계 방향이 양수다. 지정한 전경 위치를 먼저 수평 좌표로 되돌린다.
+  const roll = (plan.rollDeg ?? 0) * rad;
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  const u = (frameX / 100 - 0.5) * sensorWidthMm;
+  const v = (frameY / 100 - 0.5) * sensorHeightMm;
+  const yaw = Math.atan((cr * u - sr * v) / focal);
   const c = Math.cos(yaw), s = Math.sin(yaw);
-  const pitch = frameY === 50 ? 0 : Math.atan((frameY / 100 - 0.5) * sensorHeightMm * c / focal);
+  const pitch = Math.atan((sr * u + cr * v) * c / focal);
   const a = Math.cos(pitch), b = Math.sin(pitch);
   function rotate(x, y, z) {
     const depth = b * y + a * z;
-    return [c * x + s * depth, a * y - b * z, c * depth - s * x];
+    const right = c * x + s * depth, up = a * y - b * z;
+    return [cr * right - sr * up, sr * right + cr * up, c * depth - s * x];
   }
   function inverse(x, y, z) {
-    const depth = c * z + s * x;
-    return [c * x - s * z, a * y + b * depth, a * depth - b * y];
+    const right = cr * x + sr * y, up = cr * y - sr * x;
+    const depth = c * z + s * right;
+    return [c * right - s * z, a * up + b * depth, a * depth - b * up];
   }
   function project(x, y) {
     if (Math.abs(x) >= 90 || Math.abs(y) >= 90) return;
@@ -34,7 +41,7 @@ export function framing(plan) {
     const [x, y, z] = inverse(u, -v, focal);
     if (z > 0) return [deg(Math.atan2(x, z)), deg(Math.atan2(y, z))];
   }
-  return { rotate, inverse, project, offsets, pitch, c, s };
+  return { rotate, inverse, project, offsets, pitch, c, s, cr, sr };
 }
 
 function basis(lat, lon) {

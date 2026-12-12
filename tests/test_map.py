@@ -430,12 +430,39 @@ class MapTests(unittest.TestCase):
         self.assertEqual(line["width"], 0)
         self.assertGreater(line["height"], 0)
         y.fill("0")
-        self.assertEqual(projected_bounds(), {"width": 0, "height": 0})
+        # Firefox의 getBBox는 같은 좌표의 점에도 폭을 붙이므로 경로 길이와 위치를 확인한다.
+        length, px, py = self.q("#tolerance path").evaluate("""path => {
+            const point = path.getPointAtLength(0);
+            return [path.getTotalLength(), point.x, point.y];
+        }""")
+        self.assertEqual(length, 0)
+        self.assertAlmostEqual(px, 50 + 100 * 200 * math.tan(math.radians(0.7)) / 36, places=4)
+        self.assertAlmostEqual(py, 50 - 100 * 200 * math.tan(math.radians(-1)) / 24, places=4)
         axes.select_option("both")
         x.fill("0.3")
         self.page.reload()
         axes.select_option("split")
         expect(y).to_have_value("0.3")
+
+    def test_camera_roll(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("0")
+        self.q("[name=offsetXDeg]").fill("4")
+        marker = self.q("#marker")
+        expect(marker).to_be_visible()
+        for roll in ("90", "-90"):
+            self.q(f'[data-roll="{roll}"]').click()
+            expect(marker).to_be_hidden()
+        self.q("[name=rollDeg]").fill("30")
+        self.page.reload()
+        expect(self.q("[name=rollDeg]")).to_have_value("30")
+        expect(self.q("[name=sensorWidthMm]")).to_have_value("36")
+        expect(self.q("[name=sensorHeightMm]")).to_have_value("24")
+        point = marker.bounding_box()
+        self.page.mouse.click(point["x"] + point["width"]/2, point["y"] + point["height"]/2)
+        self.q('[data-roll="0"]').click()
+        self.assertAlmostEqual(float(self.q("[name=offsetXDeg]").input_value()), 4, delta=0.03)
+        self.assertAlmostEqual(float(self.q("[name=offsetYDeg]").input_value()), 0, delta=0.03)
 
     def test_frame_placement_keeps_gap_and_restores(self):
         self.settings()
@@ -660,8 +687,6 @@ class MapTests(unittest.TestCase):
 
     def test_plan_file_preview_copy_and_cancel(self):
         self.settings()
-        self.q("[name=frameX]").fill("35")
-        self.q("[name=frameY]").fill("65")
         self.q("[data-axes]").select_option("split")
         self.q("[name=toleranceDeg]").fill("0")
         self.q("[name=toleranceYDeg]").fill("0.02")
@@ -673,6 +698,7 @@ class MapTests(unittest.TestCase):
         self.q("[name=latitude]").fill("35.38")
         self.q("[name=elevationM]").fill("3501")
         self.q("[name=focalLengthMm]").fill("85")
+        self.q("[name=rollDeg]").fill("-30")
         self.q("[name=startTime]").fill("20:15")
         self.q("[name=timeZone]").fill("Asia/Seoul")
         self.page.evaluate("""() => {
@@ -690,6 +716,7 @@ class MapTests(unittest.TestCase):
         data = json.loads(path.read_bytes())
         self.assertEqual(data["version"], 1)
         self.assertEqual(data["units"]["lens"], "mm")
+        self.assertEqual(data["plan"]["rollDeg"], -30)
 
         device = self.browser.new_context()
         self.addCleanup(device.close)
@@ -717,9 +744,13 @@ class MapTests(unittest.TestCase):
         q("#cancelPlan").click()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.shootingPlan)"), saved)
         expect(q("#savedPlans option")).to_have_count(2)
-        q("#planFile").set_input_files(path)
+        del data["plan"]["rollDeg"]
+        q("#planFile").set_input_files({"name": "legacy.json", "mimeType": "application/json",
+                                        "buffer": json.dumps(data).encode()})
+        expect(q("#fileChanges")).to_contain_text("-30 → 0")
         q("#applyPlan").click()
         expect(q("#savedPlans option")).to_have_count(3)
+        expect(q("[name=rollDeg]")).to_have_value("0")
         q("#library summary").click()
         q("#savedPlans").select_option(index=0)
         page.once("dialog", lambda dialog: dialog.accept())

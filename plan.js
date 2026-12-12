@@ -63,6 +63,7 @@ function readStored(candidate) {
     const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    if (plan.rollDeg !== undefined && (!Number.isFinite(plan.rollDeg) || Math.abs(plan.rollDeg) > 180)) return null;
     for (const value of [plan.frameX, plan.frameY]) {
       if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 100)) return null;
     }
@@ -463,6 +464,10 @@ if (form) {
     frame.style.aspectRatio = `${width} / ${height}`;
     frame.style.width = `min(100%, ${52 * width / height}vh)`;
 
+    for (const button of form.querySelectorAll("[data-roll]")) {
+      button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);
+    }
+    document.querySelector("#level").style.transform = `rotate(${-plan.rollDeg}deg)`;
     frame.style.setProperty("--frame-x", `${plan.frameX}%`);
     frame.style.setProperty("--frame-y", `${plan.frameY}%`);
     const lens = framing(plan);
@@ -535,6 +540,12 @@ if (form) {
     update();
   }
   overlap.onclick = () => center(0);
+  for (const button of form.querySelectorAll("[data-roll]")) {
+    button.onclick = () => {
+      form.elements.rollDeg.value = button.dataset.roll;
+      update();
+    };
+  }
   vertical.onclick = () => {
     const {sensorHeightMm, focalLengthMm} = form.elements;
     const half = angle(sensorHeightMm.valueAsNumber / 2, focalLengthMm.valueAsNumber);

@@ -633,9 +633,10 @@ async function load() {
       });
     },
   };
+  const photoAxes = `기울기 ${plan.rollDeg ?? 0}° (카메라 시계 방향 +) · 좌우·상하는 수평 구도 기준(오른쪽·위 +) · 흰 점선은 고도 0°`;
   const compare = comparison(slider, pause, label,
     () => `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
-    `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
+    `${photoAxes} · 전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
     (moon ? "회색 테두리는 전체 원반, 금색 호는 밝은 가장자리, 흰 선은 명암 경계입니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
@@ -731,6 +732,7 @@ async function load() {
     const a = r.anchor ?? sites[i];
     const photo = canvas.closest(".photo");
     photo.classList.toggle("obscured", a.foreground === "가림");
+    photo.style.setProperty("--scene-angle", `${-(plan.rollDeg ?? 0)}deg`);
     photo.style.setProperty("--frame-x", `${plan.frameX ?? 50}%`);
     photo.style.setProperty("--frame-y", `${plan.frameY ?? 50}%`);
     canvas.hidden = !a.observer;
@@ -800,6 +802,23 @@ async function load() {
       layers.set(canvas, scene);
     }
     ctx.drawImage(scene.layer, -x0, -y0);
+    // 천정 방향과 직교하는 센서 위 직선이 고도 0°다.
+    const alt = a.alt * Math.PI / 180;
+    const [nx, ny, nz] = lens.rotate(0, Math.cos(alt), Math.sin(alt));
+    const norm = Math.hypot(nx, ny);
+    const horizon = focal * scale * nz / norm;
+    const diagonal = Math.hypot(x0, y0);
+    if (Math.abs(horizon) <= diagonal) {
+      ctx.save();
+      ctx.strokeStyle = "#ffffffaa";
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      const end = d => [(ny * d - nx * horizon) / norm, (nx * d + ny * horizon) / norm];
+      ctx.moveTo(...end(-diagonal));
+      ctx.lineTo(...end(diagonal));
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const { top } of profiles?.[i].columns ?? []) {
       if (top.foreground !== "통과") continue;
       const p = pixel(top);
@@ -1234,7 +1253,7 @@ async function load() {
     caption.hidden = !site;
     if (site) {
       const text = paint($("#preview"), selected, frame[selected], show);
-      caption.textContent = photo.hidden ? text : text +
+      caption.textContent = photo.hidden ? text : `${text} · ${photoAxes}` +
         " · 십자는 전경 기준점, 점선 원은 가림, 노란 점은 가려져도 표시하는 천체 중심입니다." +
         (plan.shape ? " 흰 점은 보이는 윤곽입니다." : "");
       const marker = photo.querySelector("i");

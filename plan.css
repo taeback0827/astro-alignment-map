@@ -119,16 +119,27 @@ input, select {
   background-size: calc(100% / 3) 100%, 100% calc(100% / 3), cover;
 }
 #placeFront[aria-pressed=false] { color: #00645e; background: white; border: 1px solid; }
-#frame::before, #frame::after {
+#level {
+  position: absolute;
+  left: var(--frame-x);
+  top: var(--frame-y);
+  color: white;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#level span { position: absolute; bottom: 16px; translate: -50% 0; }
+#level span:last-child { left: 16px; bottom: 0; translate: 0 50%; }
+#level::before, #level::after {
   content: "";
   position: absolute;
-  inset: var(--frame-y) auto auto var(--frame-x);
+  inset: 0 auto auto 0;
   transform: translate(-50%, -50%);
   width: 26px;
   height: 2px;
   background: white;
 }
-#frame::after { width: 2px; height: 26px; }
+#level::after { width: 2px; height: 26px; }
 #marker {
   position: absolute;
   pointer-events: none;

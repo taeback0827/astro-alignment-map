@@ -9,9 +9,10 @@ const labels = {
   target: "천체", date: "날짜", startTime: "첫 시각", startOccurrence: "반복 시각",
   timeZone: "시간대", cameraM: "카메라 해발(m)", radiusKm: "반경(km)",
   sensorWidthMm: "센서 가로(mm)", sensorHeightMm: "센서 세로(mm)", focalLengthMm: "초점거리(mm)",
+  rollDeg: "카메라 기울기(°)",
+  frameX: "전경 가로(%)", frameY: "전경 세로(%)",
   offsetXDeg: "좌우(°)", offsetYDeg: "상하(°)", toleranceDeg: "허용 오차(°)", mode: "포함 조건",
   toleranceXDeg: "좌우 허용 오차(°)", toleranceYDeg: "상하 허용 오차(°)",
-  frameX: "전경 가로(%)", frameY: "전경 세로(%)",
   moonCriterion: "달 판정", contactToleranceDeg: "접촉 오차(°)",
 };
 const pick = (value, keys) => Object.fromEntries(keys.map(key => [key, value[key]]));
@@ -81,7 +82,7 @@ function copyPoint(input) {
 
 function transferPlan(input, form, validate) {
   const plan = pick(input, Object.keys(labels));
-  // 화면 배치가 없던 파일은 전경이 사진 중앙에 있었다.
+  if (plan.rollDeg === undefined) plan.rollDeg = 0;
   if (plan.frameX === undefined) plan.frameX = 50;
   if (plan.frameY === undefined) plan.frameY = 50;
   for (const [key, label] of Object.entries(labels)) {
