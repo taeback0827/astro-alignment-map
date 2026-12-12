@@ -1,5 +1,6 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
+import { accessAt, evidenceInput } from "./access.js";
 import { localMinutes } from "./alignment.mjs";
 import { dateProgress, dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
@@ -159,6 +160,8 @@ async function load() {
   }
   periods();
   const criterion = form.elements.moonCriterion;
+  const phase = $("#phase"), bright = $("#brightOnly");
+  const min = $("#phaseMin"), max = $("#phaseMax"), trend = $("#trend");
   const { tripodM, errorM } = form.elements;
   const tolerance = form.elements.contactToleranceDeg;
   for (const field of [tripodM, errorM, tolerance]) {
@@ -206,6 +209,8 @@ async function load() {
     }
     plan.moonCriterion = criterion.value;
     plan.contactToleranceDeg = tolerance.valueAsNumber;
+    bright.parentElement.hidden = $("#contact").hidden;
+    plan.brightOnly = !bright.parentElement.hidden && bright.checked;
   }
   $("#survey").hidden = false;
   if (moon) readCriterion();
@@ -272,6 +277,12 @@ async function load() {
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames, previous;
+  let evidence = [];
+  const access = (i,m) => accessAt(evidence,[sites[i].lat,sites[i].lon],day[m].time);
+  evidenceInput(records => {
+    evidence = records;
+    if (frames && !slider.disabled) show();
+  });
   const inspection = $("#inspection");
   function inspect() {
     if (!inspection.open || inspection.hidden || slider.disabled) return;
@@ -623,7 +634,7 @@ async function load() {
   const compare = comparison(slider, pause, label,
     () => `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
     `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
-    (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
+    (moon ? "회색 테두리는 전체 원반, 금색 호는 밝은 가장자리, 흰 선은 명암 경계입니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
@@ -728,7 +739,7 @@ async function load() {
     const pixel = direction => project(a, direction, focal * scale);
     ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
     ctx.lineWidth = 2;
-    let connected = false;
+    let connected = false, complete = true;
     for (let j = 0; j <= 120; j++) {
       const p = pixel(skyEdge(a, r, j * Math.PI / 60));
       if (p) {
@@ -736,9 +747,36 @@ async function load() {
         else disk.moveTo(...p);
       }
       connected = !!p;
+      complete &&= connected;
     }
-    if (moon && connected) ctx.fill(disk);
-    else ctx.stroke(disk);
+    if (moon && complete) {
+      const { fraction, angle } = r.light;
+      ctx.save();
+      ctx.clip(disk);
+      ctx.fillStyle = fraction === 1 ? "#ffcd63" : "#293948";
+      ctx.strokeStyle = "#bfccd5";
+      ctx.fill(disk);
+      ctx.stroke(disk);
+      if (angle !== null) {
+        const arc = new Path2D(), boundary = new Path2D();
+        // 태양 방향을 +x로 놓고 반원의 x만 줄이거나 뒤집어 명암 경계를 만든다.
+        for (let j = 0; j <= 60; j++) {
+          const t = (j - 30) * Math.PI / 60;
+          const x = (1 - 2 * fraction) * Math.cos(t), y = Math.sin(t);
+          arc.lineTo(...pixel(skyEdge(a, r, angle + t)));
+          boundary.lineTo(...pixel(skyEdge(a, r, angle + Math.atan2(y, x), Math.hypot(x, y))));
+        }
+        const lit = new Path2D(arc);
+        lit.addPath(boundary);
+        ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
+        ctx.fill(lit, "evenodd");
+        ctx.stroke(arc);
+        ctx.strokeStyle = "#fff8de";
+        ctx.lineWidth = 1.5;
+        ctx.stroke(boundary);
+      }
+      ctx.restore();
+    } else ctx.stroke(disk);
     let scene = layers.get(canvas);
     if (scene?.anchor !== a) {
       scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale) };
@@ -776,10 +814,20 @@ async function load() {
     }
     return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
-  function errors(r) {
+  function errors(r, site) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
     if (!moon) return axes;
-    return `${criterion.selectedOptions[0].text} 기준 · ${axes} (중심 ${r.centerMatch ? "통과" : "벗어남"}) · ` +
+    const { fraction, angle, trend } = r.light;
+    const center = project(site, { az: r.azimuth, alt: r.altitude }, focal);
+    const edge = angle === null ? null : project(site, skyEdge(site, r, angle), focal);
+    const direction = center && edge ? Math.atan2(center[1] - edge[1], edge[0] - center[0]) * 180 / Math.PI : null;
+    const change = trend === "waxing" ? "차오름" : trend === "waning" ? "기울어감" : "전환점";
+    return `밝은 면적 ${(fraction * 100).toFixed(2)}% · ${change} · ` +
+      (direction !== null ? `밝은 쪽 ${direction.toFixed(1)}° (사진 오른쪽 0°, 위 +90°)` :
+        angle === null ? "밝은 방향 없음" : "사진 방향 밖") +
+      (r.phaseExcluded ? " · 달 모양 조건 밖" : "") +
+      (r.brightContact === undefined ? "" : r.brightContact ? " · 밝은 호" : " · 어두운 가장자리") +
+      ` · ${criterion.selectedOptions[0].text} 기준 · ${axes} (중심 ${r.centerMatch ? "통과" : "벗어남"}) · ` +
       `중심 각거리 ${r.separationDeg.toFixed(4)}° / 각반지름 ${r.radiusDeg.toFixed(4)}° · ` +
       `원반 ${r.overlap ? "포함" : "분리"} · 아래 끝까지 ${r.lowerErrorDeg.toFixed(4)}°` +
       (plan.moonCriterion === "lower" ? ` · 목표 간격 ${r.target.gap.toFixed(4)}° · 오차 ${r.contactErrorDeg.toFixed(4)}° (허용 ${plan.contactToleranceDeg}°)` : "") +
@@ -865,7 +913,7 @@ async function load() {
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
-        access: "접근·야간 개방 미확인 · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
+        accessAt: m => access(i,m).text + " · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
         paint: (canvas, m, refresh) => paint(canvas, i, frames.get(m)[i], refresh),
         view(m) {
@@ -883,7 +931,7 @@ async function load() {
             state: r.state, x: inside ? x : undefined, y,
             direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · ` +
               `${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}°` + (inside ? "" : " · 화면 밖") + sky + light,
-            error: errors(r) + " · " + buildingText(r.buildings, site, r),
+            error: errors(r, site) + " · " + buildingText(r.buildings, site, r),
           };
         },
       });
@@ -1037,17 +1085,21 @@ async function load() {
       let best;
       for (const [i, r] of rows.get(minute).entries()) {
         if (r.error === undefined) continue;
+        const {excluded,open} = access(i,minute);
+        if (excluded) continue;
         const window = rangesBetween(+slider.min, +slider.max, m => rows.get(m)[i].error)
           .find(w => w.start <= minute && minute <= w.end);
         const duration = window.end - window.start;
-        if (!best || duration > best.duration || duration === best.duration && r.error < best.error) {
-          best = { i, duration, error: r.error };
+        const priority = open ? 1 : 0;
+        if (!best || priority > best.priority || priority === best.priority &&
+            (duration > best.duration || duration === best.duration && r.error < best.error)) {
+          best = { i, priority, duration, error: r.error };
         }
       }
       return best?.i;
     };
     const now = recommend(frames);
-    const parts = [now === undefined ? "현재 추천 없음" : `접근 미확인 · 추천 ${coordinates(sites[now])}`];
+    const parts = [now === undefined ? "현재 추천 없음" : `${access(now,minute).text} · 추천 ${coordinates(sites[now])}`];
     if (previous?.has(+slider.min) && previous.has(+slider.max)) {
       const old = recommend(previous);
       const distance = spacing * Math.hypot(now % 11 - old % 11, Math.floor(now / 11) - Math.floor(old / 11));
@@ -1089,7 +1141,8 @@ async function load() {
       return tick;
     }));
     const next = new Map();
-    $("#drawing").inert = true;
+    // 새 꼭짓점 입력은 generation을 바꿔 이전 계산을 취소한다. 이전 추천만 잠근다.
+    $("#ridgeSuggestions").inert = true;
     drawMap(null);
     const shape = currentShape() || moon && plan.moonCriterion === "contour";
     profiles = shape ? sites.map(cameraProfile) : null;
@@ -1123,7 +1176,7 @@ async function load() {
     }
     frames = next;
     checkDates.disabled = false;
-    $("#drawing").inert = false;
+    $("#ridgeSuggestions").inert = false;
     grid.style.visibility = "";
     slider.disabled = $("#play").disabled = $("#fixed").hidden = false;
     jump(minute);
@@ -1146,7 +1199,7 @@ async function load() {
       const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "") +
-        (result.anchor?.uncertain ? " · 높이 불확실" : "");
+        (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
@@ -1194,6 +1247,7 @@ async function load() {
     if (frame[selected]?.state === "방향 불일치") {
       $("#location").textContent += ` · 실제 방위 ${site.az.toFixed(3)}° · 위치를 바꾸거나 촬영 방향 제한을 해제하세요.`;
     }
+    if (site) $("#location").textContent += " · " + access(selected,m).text;
     $("#detail").textContent = "";
     $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {
@@ -1204,7 +1258,7 @@ async function load() {
       $("#detail").textContent = `전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
-      if (moon || plan.shape) $("#detail").textContent += ` · ${errors(r)}`;
+      if (moon || plan.shape) $("#detail").textContent += ` · ${errors(r, r.anchor ?? site)}`;
       if (site.point) $("#detail").textContent += ` · 기준점 ${site.point.latitude.toFixed(6)}, ${site.point.longitude.toFixed(6)} / ${site.point.z.toFixed(roof ? 3 : 2)}\u00a0m`;
       const trace = r.trace ?? site.trace;
       const direction = r.trace ? "천체" : "전경";
@@ -1259,6 +1313,15 @@ async function load() {
     calculate(slider.valueAsNumber).catch(reportError);
   }
   criterion.onchange = tolerance.onchange = revise;
+  phase.hidden = !moon;
+  phase.onchange = () => {
+    const enabled = $("#filterPhase").checked;
+    min.disabled = max.disabled = trend.disabled = !enabled;
+    max.setCustomValidity(min.valueAsNumber > max.valueAsNumber ? "최대값을 최소값 이상으로 입력하세요." : "");
+    if (enabled && (!min.reportValidity() || !max.reportValidity())) return;
+    plan.phaseFilter = enabled ? { min: min.valueAsNumber, max: max.valueAsNumber, trend: trend.value } : null;
+    revise();
+  };
   if (!roof) {
     const sampling = $("#sampling");
     const description = sampling.textContent;
