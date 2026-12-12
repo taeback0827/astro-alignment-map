@@ -433,6 +433,37 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
 
+    def test_single_point_lens_edit_keeps_last_valid_plan(self):
+        self.settings()
+        latitude = self.q("[name=latitude]")
+        longitude = self.q("[name=longitude]")
+        lens = self.q("[name=focalLengthMm]")
+        latitude.fill("35.360738")
+        longitude.fill("138.727373")
+        saved = self.page.evaluate("localStorage.shootingPlan")
+
+        for value in ("", "0"):
+            lens.fill(value)
+            expect(self.q("#result")).to_contain_text("초점거리")
+            expect(self.q("#frame")).to_be_hidden()
+            self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+            self.q("#calculate").click()
+            expect(lens).to_be_focused()
+            expect(self.q("#forecast")).to_be_hidden()
+            self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+            self.page.reload()
+            expect(latitude).to_have_value("35.360738")
+            expect(longitude).to_have_value("138.727373")
+            expect(lens).to_have_value("200")
+
+        lens.fill("")
+        lens.fill("300")
+        self.page.reload()
+        expect(latitude).to_have_value("35.360738")
+        expect(longitude).to_have_value("138.727373")
+        expect(lens).to_have_value("300")
+        expect(self.q("#frame")).to_be_visible()
+
     def test_foreground_choices_survive_reorder_and_calculate_separately(self):
         self.settings()
         self.q("#overlap").click()
