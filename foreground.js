@@ -18,7 +18,9 @@ export function profile(plan, camera, height, blocks = buildings) {
     const x = (longitude - lon) * 111195 * Math.cos(lat * rad);
     const y = (latitude - lat) * 111195;
     const depth = x * sin + y * cos;
-    const lateral = x * cos - y * sin;
+    const offset = x * cos - y * sin;
+    // 같은 고정 시선 위의 점이 회전 반올림으로 다른 열에 갈라지는 현상 방지
+    const lateral = selected && Math.abs(offset) < 1e-8 ? 0 : offset;
     return { latitude, longitude, z, index, depth, lateral, u: lateral / depth };
   });
   const front = vertices.filter(v => v.depth > 0 && Number.isFinite(v.u));
@@ -39,7 +41,7 @@ export function profile(plan, camera, height, blocks = buildings) {
   function sample(point) {
     const { latitude, longitude } = point;
     const elevationM = shape.source === "dem" ? height(latitude, longitude) : point.z;
-    if (!Number.isFinite(elevationM)) return { ...missing, point };
+    if (!Number.isFinite(elevationM)) return { ...missing, point: { ...point, z: null } };
     const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM);
     site.point = { ...point, z: elevationM };
     if (!site.observer || !roof) {
@@ -102,11 +104,22 @@ export function profile(plan, camera, height, blocks = buildings) {
     const vertex = vertices[shape.index];
     const column = columns.find(c => c.u === vertex?.u);
     const fixed = column?.sites.find(s => s.point?.index === shape.index);
-    const blocker = fixed?.foreground === "통과" && column.sites.filter(s =>
+    const blocker = fixed?.observer && fixed.foreground !== "가림" && column.sites.filter(s =>
       s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt).sort((a, b) => a.distance - b.distance)[0];
-    anchors = [blocker ? { ...fixed, foreground: "가림",
-      trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance,
-        shapeBlock: { m: blocker.distance, height: blocker.point.z } } } : fixed ?? missing];
+    const gap = fixed?.foreground === "통과" && column.sites.filter(s =>
+      s.point.depth < fixed.point.depth - 0.01 && !Number.isFinite(s.point.z))
+      .sort((a, b) => a.point.depth - b.point.depth)[0];
+    if (blocker) {
+      anchors = [{ ...fixed, foreground: "가림",
+        trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance,
+          shapeBlock: { m: blocker.distance, height: blocker.point.z } } }];
+    } else if (gap) {
+      anchors = [{ ...fixed, foreground: "자료 부족",
+        trace: { ...fixed.trace, state: "자료 부족", missing: true, range: "미확인",
+          reason: "앞쪽 형상 높이 누락", lastM: gap.point.depth, shapeGap: gap.point.depth } }];
+    } else {
+      anchors = [fixed ?? missing];
+    }
   } else if (shape.rule === "any") {
     anchors = visible;
   } else if (shape.rule === "highest") {

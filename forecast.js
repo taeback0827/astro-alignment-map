@@ -1,4 +1,5 @@
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
+import { pointLabel } from "./points.js";
 import { alignment, sampleAt, surveyGrid, terrain } from "./alignment.js";
 
 const el = id => document.getElementById(id);
@@ -47,50 +48,59 @@ function drawGrid(L, map, grid) {
   ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([42,0]).lng],lat));
 }
 
-export function showForecast(plan) {
+export function showForecast(settings) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
-  const model = createSearch(plan);
-  const rows = localMinutes(plan.date,plan.timeZone);
-  const start = minuteIndex(rows,plan);
-  for (const row of rows) {
-    row.sky = model.sky(row.time);
-    row.c = model.candidate(row.sky);
-  }
-  const anchor = [plan.latitude,plan.longitude];
+  const selected = settings.options ? settings.options.points.filter(p => p.active) : [{ number: 1 }];
+  if (!selected.length) throw new Error("계산할 전경을 체크하세요.");
+  const minutes = localMinutes(settings.date,settings.timeZone);
+  const start = minuteIndex(minutes,settings);
+  const results = selected.map(point => {
+    const plan = { ...settings, ...point };
+    const label = pointLabel(point);
+    try {
+      const model = createSearch(plan);
+      const rows = minutes.map(minute => {
+        const sky = model.sky(minute.time);
+        return { ...minute, sky, c: model.candidate(sky) };
+      });
+      return { plan, label, model, rows };
+    } catch (error) {
+      return { label, error: error.message };
+    }
+  });
+  const first = results.find(r => r.model);
+  if (!first) throw new Error(results.map(r => `${r.label}: ${r.error}`).join(" "));
+  let { plan, model, rows } = first;
+  let anchor = [plan.latitude,plan.longitude];
   const display = ([lat,lon]) => [lat,plan.longitude+world(lon-plan.longitude)];
-  const name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
+  let name;
   const body = plan.target==="moon" ? "달" : "M31";
   const mode = plan.offsetXDeg===0 && plan.offsetYDeg===0 ? "중심 겹침" :
     `좌우 ${plan.offsetXDeg}° · 상하 ${plan.offsetYDeg}°`;
-  el("summary").textContent = `${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
   let survey;
   const markers = [];
   const tolerance = plan.contactToleranceDeg;
-  const terrainPlan = {
-    ...plan,
+  let terrainPlan;
+  const terrainRule = {
     moonCriterion: ["disk","lower"].includes(plan.moonCriterion) ? plan.moonCriterion : "center",
     contactToleranceDeg: Number.isFinite(tolerance) && tolerance >= 0 && tolerance <= 0.2 ? tolerance : 0.02,
   };
   const criterion = {
     center: "달 중심 허용 범위",
     disk: "달 원반 안에 전경점 포함",
-    lower: `달 아래 가장자리 접촉 ±${terrainPlan.contactToleranceDeg}°`,
+    lower: `달 아래 가장자리 접촉 ±${terrainRule.contactToleranceDeg}°`,
   };
   el("surveyRule").textContent = "지형 검사 · 지면 + 1.6 m · " +
-    (plan.target==="moon" ? criterion[terrainPlan.moonCriterion] : "M31 중심");
+    (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : "M31 중심");
   const form = el("survey");
   const info = el("sampleInfo");
   const estimate = el("estimate");
   const toggle = el("terrain");
   estimate.setAttribute("aria-pressed",true);
-  toggle.setAttribute("aria-pressed",false);
-  toggle.hidden = plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
-    plan.longitude<138.4 || plan.longitude>139.1;
-  form.hidden = true;
   const offline = "좌표 지도 · 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.";
   el("tileNote").textContent = offline;
   el("tiles").setAttribute("aria-pressed",false);
@@ -241,6 +251,7 @@ export function showForecast(plan) {
     map.on("zoomend",drawSamples);
     function clearSurvey() {
       survey = undefined;
+      info.textContent = "";
       drawSamples();
     }
     async function checkArea() {
@@ -361,10 +372,34 @@ export function showForecast(plan) {
         if (index()===rows.length-1) pause();
       },1000);
     };
-    follow(true);
+    function select(result) {
+      if (result.button.getAttribute("aria-pressed")==="true") return;
+      ({ plan, model, rows } = result);
+      terrainPlan = { ...plan, ...terrainRule };
+      estimate.setAttribute("aria-pressed",true);
+      toggle.setAttribute("aria-pressed",false);
+      toggle.hidden = plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
+        plan.longitude<138.4 || plan.longitude>139.1;
+      form.hidden = true;
+      clearSurvey();
+      anchor = [plan.latitude,plan.longitude];
+      name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
+      el("summary").textContent = `${result.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
+      for (const item of results) item.button.setAttribute("aria-pressed",item === result);
+      follow(true);
+      pick(null);
+      near();
+    }
+    el("forecasts").replaceChildren(...results.map(result => {
+      const button = document.createElement("button");
+      button.textContent = result.error ? `${result.label}: ${result.error}` : result.label;
+      button.disabled = !result.model;
+      button.onclick = () => select(result);
+      result.button = button;
+      return button;
+    }));
     clock.value = start;
-    pick(null);
-    near();
+    select(first);
     refresh();
     el("title").focus({preventScroll:true});
     window.scrollTo(0,0);

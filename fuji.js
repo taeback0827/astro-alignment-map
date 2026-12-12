@@ -217,7 +217,9 @@ async function load() {
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const sample = (east, south) => sampleAt(plan, lat, lon, height, east, south,
+  // 기본 표본은 단일 지점 기준이다. DEM 셀 제외는 profile의 윤곽 표본에만 적용한다.
+  const pointPlan = { ...plan, shape: undefined };
+  const sample = (east, south) => sampleAt(pointPlan, lat, lon, height, east, south,
     tripodM.valueAsNumber, errorM.valueAsNumber);
   const survey = () => surveyGrid(sample, spacing);
   let sites = survey();
@@ -535,12 +537,11 @@ async function load() {
           };
           const { x, y } = centerPosition(site, r);
           const inside = x !== undefined;
-          const terrain = site.foreground === "자료 부족" ? "미확인" : site.foreground;
-          const sky = r.trace?.state === "자료 부족" ? " · 천체 방향 지형 미확인" : "";
+          const sky = r.trace?.state === "자료 부족" ? " · 천체 방향 " + (roof ? "건물" : "지형") + " 미확인" : "";
           const light = plan.target === "M31" ? " · " + lighting(site.observer, day[m].time) : "";
           return {
             state: r.state, x: inside ? x : undefined, y,
-            direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · 전경 ${terrain} · ` +
+            direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · ` +
               `${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}°` + (inside ? "" : " · 화면 밖") + sky + light,
             error: errors(r),
           };

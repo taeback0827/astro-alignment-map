@@ -18,7 +18,27 @@
       <h1>산·건물 촬영지 찾기</h1>
       <span><a href="./">호숫가 예제</a> · <a href="fuji.html">후지산 정렬 지도 · 능선과 지붕 그리기</a></span>
     </header>
-    <p id="pointHint">능선이나 지붕에서 천체에 맞출 지점 한 곳의 좌표와 해발을 입력하세요. 기본값은 후지산 부근의 연습용 값이며 이 브라우저에 저장됩니다.</p>
+    <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 아래에서 해당 지점의 좌표와 해발을 바꿀 수 있습니다. 이 브라우저에 자동 저장됩니다.</p>
+    <section id="options" hidden aria-labelledby="optionsTitle">
+      <div class="tools">
+        <h2 id="optionsTitle">전경 선택</h2>
+        <select id="searchMode" aria-label="전경 탐색 방식">
+          <option value="single">한 곳만</option>
+          <option value="each">선택한 안 각각 계산</option>
+        </select>
+        <button type="button" id="addPoint">지점 추가</button>
+        <button type="button" id="undoPoint" disabled>되돌리기</button>
+      </div>
+      <div id="pointList"></div>
+      <p id="selection" class="hint" role="status"></p>
+      <div id="pointTools" class="tools">
+        <label><span id="editing"></span> 이름 <input id="pointName" maxlength="32"></label>
+        <button type="button" id="earlier">앞으로</button>
+        <button type="button" id="later">뒤로</button>
+        <button type="button" id="removePoint">삭제</button>
+        <button type="button" id="confirmPoint">이 지점 확정</button>
+      </div>
+    </section>
     <section id="shapeNotice" hidden aria-labelledby="shapeTitle">
       <h2 id="shapeTitle">저장한 전경</h2>
       <p id="shapeStatus" role="status"></p>
@@ -133,6 +153,7 @@
         <h1 id="title" tabindex="-1">시간별 촬영지</h1>
         <button id="edit">조건 수정</button>
       </header>
+      <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
       <p id="summary"></p>
       <div class="tools">
         <button id="near">예상 구역 확대</button>
