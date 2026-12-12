@@ -298,6 +298,7 @@ if (form) {
   }
 
   const points = editPoints(form, saved, update);
+  if (location.hash === "#optionsTitle") document.querySelector("#optionsTitle").focus();
   const shapeResults = document.querySelector("#shapeResults");
   const editShape = document.querySelector("#editShape");
   editShape.onclick = () => {

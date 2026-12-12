@@ -154,6 +154,7 @@ input, select {
 #frame svg { inset: 0; width: 100%; height: 100%; }
 #tolerance { fill: #ffdf9d24; stroke: #ffdf9d; stroke-width: 2; stroke-dasharray: 5 3; }
 main { width: min(94%, 1060px); }
+#optionsTitle { scroll-margin-top: 16px; }
 #conflict {
   box-sizing: border-box;
   position: fixed;
