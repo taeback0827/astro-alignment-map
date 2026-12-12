@@ -1,6 +1,6 @@
 import { currentPlan } from "./plan.js";
 import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
-import { buildingCheck, buildingText } from "./alignment.js";
+import { buildingCheck, buildingText, targetEllipse } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
@@ -280,6 +280,7 @@ function draw(plan, target) {
     if (result) {
       const scene = { ...delftScene(point, eye, target), blocks: buildings, contains: () => true };
       const check = buildingCheck(scene, { azimuth: result.skyAzimuth, altitude: result.skyAltitude,
+        ellipse: plan.target === "moon" ? undefined : targetEllipse(plan),
         radiusDeg: plan.target === "moon" ? Math.asin(1737400 / sky.distance) * 180 / Math.PI : 0 });
       $("#sightline").textContent += ` · 예제 4동: ${buildingText(check)} · 접근 미확인`;
     }

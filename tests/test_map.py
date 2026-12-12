@@ -373,6 +373,47 @@ class MapTests(unittest.TestCase):
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
+    def test_custom_j2000_restore_and_search(self):
+        self.settings()
+        self.q("#overlap").click()
+
+        def field(name):
+            return self.q(f'[name="{name}"]')
+
+        field("target").select_option("custom")
+        field("targetName").fill("안드로메다")
+        field("ra").fill("00:42:44.330")
+        field("dec").fill("+41:16:07.50")
+        first = self.page.evaluate("localStorage.shootingPlan")
+        field("frameEpoch").select_option("other")
+        expect(self.q("#targetProblem")).to_contain_text("J2000")
+        field("frameEpoch").select_option("J2000")
+        field("targetName").fill("남쪽 별")
+        field("raUnit").select_option("degrees")
+        field("ra").fill("150")
+        field("dec").fill("−00:30")
+        field("majorArcmin").fill("10")
+        expect(self.q("#targetProblem")).to_contain_text("위치각")
+        field("minorArcmin").fill("5")
+        field("paDeg").fill("0")
+        field("mode").select_option("outline")
+        second = self.page.evaluate("localStorage.shootingPlan")
+        for saved, name, dec, mode in [(first, "안드로메다", "+41:16:07.50", "center"),
+                                       (second, "남쪽 별", "−00:30", "outline"),
+                                       (first, "안드로메다", "+41:16:07.50", "center")]:
+            self.page.evaluate("saved => localStorage.shootingPlan = saved", saved)
+            self.page.reload()
+            expect(field("dec")).to_have_value(dec)
+            expect(field("mode")).to_have_value(mode)
+            if mode == "outline":
+                expect(field("paDeg")).to_have_value("0")
+                field("mode").select_option("center")
+            else:
+                expect(field("majorArcmin")).to_have_value("")
+            self.q("#calculate").click()
+            expect(self.q("#summary")).to_contain_text(name)
+            self.q("#edit").click()
+
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
         lens = self.q('[name="focalLengthMm"]')

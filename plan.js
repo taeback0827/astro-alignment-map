@@ -1,4 +1,5 @@
 import { showForecast } from "./forecast.js";
+import { targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
 
@@ -55,7 +56,7 @@ function readStored() {
   try {
     const plan = JSON.parse(localStorage.getItem(key));
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
-      || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+      || targetError(plan) || !(plan.focalLengthMm > 0)) return null;
     if (plan.placement) {
       const { x, y, gap, unit, segment } = plan.placement;
       if (![x, y, gap].every(Number.isFinite) || !["deg", "diameter"].includes(unit)) return null;
@@ -92,6 +93,7 @@ function readStored() {
 const form = document.querySelector("#plan");
 if (form) {
   const fields = [...form.querySelectorAll("input, select")];
+  const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
@@ -207,9 +209,19 @@ if (form) {
       if (!(error instanceof RangeError)) throw error;
       zone.setCustomValidity("Asia/Tokyo처럼 입력하세요.");
     }
-    const errors = [];
+    const manual = form.elements.target.value === "custom";
+    custom.hidden = custom.disabled = !manual;
+    const plan = Object.fromEntries(fields.filter(field =>
+      !custom.contains(field) || (manual && (field.type !== "number" || field.value !== ""))
+    ).map(field => [field.name, field.type === "number" ? field.valueAsNumber : field.value]));
+    const problemText = targetError(plan);
+    document.querySelector("#targetProblem").textContent = problemText;
+    const pointOnly = manual && (problemText !== "" || plan.majorArcmin === undefined);
+    form.elements.mode.querySelector('[value="outline"]').disabled = pointOnly;
+    if (pointOnly) plan.mode = form.elements.mode.value = "center";
+    const errors = problemText ? [problemText] : [];
     for (const field of fields) {
-      if (field.validity.valid) continue;
+      if (!field.willValidate || field.validity.valid) continue;
       let reason = "값을 입력하세요.";
       if (field.validity.customError) reason = field.validationMessage;
       if (field.validity.rangeUnderflow) reason = `${field.min} 이상으로 입력하세요.`;
@@ -230,9 +242,6 @@ if (form) {
       return;
     }
 
-    const plan = Object.fromEntries(fields.map(field =>
-      [field.name, field.type === "number" ? field.valueAsNumber : field.value]
-    ));
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
@@ -281,7 +290,7 @@ if (form) {
       position(y - tolerance, height), position(x - tolerance, width),
     ].map(value => `${value}%`).join(" ");
 
-    const name = plan.target === "moon" ? "달" : "M31";
+    const name = targetLabel(plan);
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 간격이나 초점거리를 줄이세요.`;
     if (shape && inside) {

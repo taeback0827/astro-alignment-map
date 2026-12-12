@@ -1,6 +1,6 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
-import { localMinutes } from "./alignment.mjs";
+import { localMinutes, targetLabel } from "./alignment.mjs";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
@@ -125,10 +125,8 @@ async function load() {
     summary.textContent = "천문 계산 자료를 불러오지 못했습니다. 연결을 확인하세요.";
     return;
   }
-  // SIMBAD M 31 (ICRS J2000): 적경은 시간, 적위는 도.
-  Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
   let day = localMinutes(plan.date, plan.timeZone);
-  const target = plan.target === "moon" ? "달" : "M31";
+  const target = targetLabel(plan);
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
   const framing = plan.target === "moon" ? `화각 검사: ${mode}` : `${mode} 판정`;
   function describePlan() {
@@ -143,6 +141,8 @@ async function load() {
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
+    if (plan.target === "custom" && plan.mode === "outline")
+      summary.textContent += ` · 입력 타원 ${plan.majorArcmin}′ × ${plan.minorArcmin}′ · 위치각 ${plan.paDeg}°`;
   }
   if (!plan.shape) describePlan();
   function periods() {
@@ -532,7 +532,9 @@ async function load() {
   const compare = comparison(slider, pause, label,
     () => `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
     `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
-    (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
+    (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " :
+      plan.target === "custom" ? (plan.majorArcmin ? "입력한 타원을 표시합니다. " : "점으로 표시합니다. ") :
+      "M31은 중심 표식과 추정 타원입니다. ") +
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
@@ -559,7 +561,7 @@ async function load() {
     ctx.lineWidth = 2;
     ctx.beginPath();
     let connected = false;
-    for (let j = 0; j <= 120; j++) {
+    for (let j = 0; r.ellipse !== null && j <= 120; j++) {
       const p = pixel(skyEdge(a, r, j * Math.PI / 60));
       if (p) {
         if (connected) ctx.lineTo(...p);
@@ -697,7 +699,7 @@ async function load() {
           const { x, y } = centerPosition(site, r);
           const inside = x !== undefined;
           const sky = r.trace?.state === "자료 부족" ? " · 천체 방향 " + (roof ? "건물" : "지형") + " 미확인" : "";
-          const light = plan.target === "M31" ? " · " + lighting(site.observer, day[m].time) : "";
+    const light = !moon ? " · " + lighting(site.observer, day[m].time) : "";
           return {
             state: r.state, x: inside ? x : undefined, y,
             direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · ` +
@@ -783,7 +785,7 @@ async function load() {
       const row = [];
       for (const i of sites.keys()) {
         row.push(resultAt(i, day[m].time));
-        if ((shape || plan.target === "M31" && plan.mode === "outline") && performance.now() - lastPaint > 45) {
+      if ((shape || !moon && plan.mode === "outline") && performance.now() - lastPaint > 45) {
           slider.disabled = $("#play").disabled = true;
           $("#fixed").hidden = $("#light").hidden = true;
           grid.style.visibility = "hidden";
@@ -835,11 +837,11 @@ async function load() {
     inspection.hidden = roof || !site?.observer;
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
     else inspect();
-    if (plan.target === "M31") {
+    if (!moon) {
       const observer = site?.observer ?? zone;
       $("#light").hidden = false;
       $("#light").textContent = `${site?.observer ? "고정 위치" : "구역 중심"} 기준 ${lighting(observer, day[m].time)} · ` +
-        "후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 M31이 보이지 않을 수 있습니다.";
+        `후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 ${target}이 보이지 않을 수 있습니다.`;
     }
     $("#clear").disabled = !site;
     low.hidden = !site;

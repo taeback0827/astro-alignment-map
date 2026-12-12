@@ -12,6 +12,32 @@ const plan = {
 const times = localMinutes("2026-12-20","Asia/Tokyo");
 const sample = times[72].time;
 
+const manual = { ...plan, target:"custom", targetName:"안드로메다", frameEpoch:"J2000",
+  raUnit:"hours", ra:"00:42:44.330", dec:"+41:16:07.50" };
+
+test("직접 입력한 J2000 방향은 다른 계획과 번갈아 계산해도 유지된다", () => {
+  const first = createSearch(manual);
+  const other = createSearch({...manual,raUnit:"degrees",ra:"150",dec:"−00:30"});
+  const decimal = createSearch({...manual,ra:"10",dec:"-0.5"});
+  for (const model of [first, createSearch(JSON.parse(JSON.stringify(manual)))]) {
+    const second = other.sky(sample);
+    assert.deepEqual(second,decimal.sky(sample));
+    const sky = model.sky(sample);
+    assert.ok(Math.abs(sky.azimuth-309.335361)<0.001);
+    assert.ok(Math.abs(sky.altitude-16.723032)<0.001);
+    assert.notDeepEqual(second,sky);
+    assert.ok(model.candidate(sky));
+  }
+});
+
+test("지원하지 않는 기준과 좌표 범위, 불완전한 타원은 거부한다", () => {
+  for (const change of [{targetName:" "},{frameEpoch:"B1950"},{raUnit:"rad"},{ra:"24"},
+    {raUnit:"degrees",ra:"360"},{ra:"-1"},{dec:"-90:00:01"},{dec:"+00:60"},
+    {majorArcmin:2},{majorArcmin:1,minorArcmin:2,paDeg:0}]) {
+    assert.throws(()=>createSearch({...manual,...change}), /직접 입력/);
+  }
+});
+
 test("현지 날짜, 자정, 서머타임 누락과 중복", () => {
   assert.equal(sample.toISOString(), "2026-12-19T16:12:00.000Z");
   assert.equal(times.length,1440);
