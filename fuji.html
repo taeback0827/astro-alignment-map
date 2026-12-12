@@ -57,10 +57,29 @@
         <div id="drawing" hidden>
           <div class="tools">
             <label>지도 클릭 <select id="vertex"></select></label>
-            <label>높이 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
-            <label>해발 m <input type="number" id="z" step="any" placeholder="미확인"></label>
+            <label>기본 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
+            <label>해발 m (수정 시 추정) <input type="number" id="z" step="any" placeholder="미확인"></label>
             <label>높이 오차 ±m <input type="number" id="dz" min="0" step="any"></label>
           </div>
+          <fieldset id="measurement" hidden>
+            <legend>선택한 꼭짓점 높이 보정</legend>
+            <p id="originalHeight"></p>
+            <div class="tools">
+              <label>측정 방식 <select id="measureKind"><option value="absolute">실측 해발</option><option value="difference">높이 차</option></select></label>
+              <label hidden>기준점 <select id="reference"></select></label>
+              <label>수직 기준 <select id="datum"><option>NAP</option><option>국토지리원</option><option value="unknown">미확인</option></select></label>
+              <label><span id="measureLabel">실측 해발</span> <input id="measured" type="number" step="any" required></label>
+              <label>단위 <select id="unit"><option>m</option><option>cm</option></select></label>
+              <label>오차 ±m <input id="accuracy" type="number" min="0" step="any" placeholder="미확인"></label>
+              <label>메모 <input id="memo" maxlength="200" type="text"></label>
+            </div>
+            <p id="heightComparison" role="status"></p>
+            <div class="tools">
+              <button id="applyHeight">실측값 적용</button>
+              <button id="removeHeight">보정 해제</button>
+              <button id="above">같은 위치에 꼭짓점 추가</button>
+            </div>
+          </fieldset>
           <p id="drawingHint" role="status"></p>
           <div id="shapeMap" aria-label="주황색 전경과 청록색 촬영 표본"></div>
           <div class="tools">
