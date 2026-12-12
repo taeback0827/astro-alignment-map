@@ -54,7 +54,7 @@ export function skyRanges(ranges, sample, limits) {
   return groups;
 }
 
-export function skyPanel(panel, minutes, jump) {
+export function skyPanel(panel, jump) {
   panel.hidden = true;
   panel.innerHTML = `
     <h3>촬영지의 M31 하늘 조건</h3>
@@ -72,7 +72,7 @@ export function skyPanel(panel, minutes, jump) {
   const toggle = panel.querySelector("button");
   const passed = panel.querySelector("#skyPass");
   const excluded = panel.querySelector("#skyExcluded");
-  let site, ranges, enabled = false;
+  let site, minutes, ranges, enabled = false;
   const samples = new Map();
   function sample(i) {
     if (!samples.has(i)) samples.set(i, skyConditions(site, minutes[i].time));
@@ -112,11 +112,12 @@ export function skyPanel(panel, minutes, jump) {
     filter();
   };
   panel.oninput = filter;
-  return (current, windows, i) => {
+  return (current, day, windows, i) => {
     panel.hidden = !current;
     if (!current) return;
-    if (site !== current) samples.clear();
+    if (site !== current || minutes !== day) samples.clear();
     site = current;
+    minutes = day;
     ranges = windows;
     const { sun, moon, illuminated, separation, terrain } = sample(i);
     const value = (n, unit = "°") => Number.isFinite(n) ? n.toFixed(2) + unit : "미확인";
