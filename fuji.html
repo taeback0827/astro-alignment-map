@@ -58,14 +58,45 @@
         <div id="drawing" hidden>
           <div class="tools">
             <label>지도 클릭 <select id="vertex"></select></label>
-            <label>높이 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
-            <label>해발 m <input type="number" id="z" step="any" placeholder="미확인"></label>
+            <button id="deleteVertex" disabled>선택한 점 삭제</button>
+          </div>
+          <dialog id="pinDelete" aria-labelledby="deleteTitle">
+            <p id="deleteTitle"></p>
+            <div class="tools">
+              <label>새 기준 <select id="replacement"></select></label>
+              <button id="confirmDelete" disabled>변경 후 삭제</button>
+              <button id="cancelDelete" autofocus>취소</button>
+            </div>
+          </dialog>
+          <div class="tools">
+            <label>기본 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
+            <label>해발 m (수정 시 추정) <input type="number" id="z" step="any" placeholder="미확인"></label>
             <label>높이 오차 ±m <input type="number" id="dz" min="0" step="any"></label>
           </div>
+          <fieldset id="measurement" hidden>
+            <legend>선택한 꼭짓점 높이 보정</legend>
+            <p id="originalHeight"></p>
+            <div class="tools">
+              <label>측정 방식 <select id="measureKind"><option value="absolute">실측 해발</option><option value="difference">높이 차</option></select></label>
+              <label hidden>기준점 <select id="reference"></select></label>
+              <label>수직 기준 <select id="datum"><option>NAP</option><option>국토지리원</option><option value="unknown">미확인</option></select></label>
+              <label><span id="measureLabel">실측 해발</span> <input id="measured" type="number" step="any" required></label>
+              <label>단위 <select id="unit"><option>m</option><option>cm</option></select></label>
+              <label>오차 ±m <input id="accuracy" type="number" min="0" step="any" placeholder="미확인"></label>
+              <label>메모 <input id="memo" maxlength="200" type="text"></label>
+            </div>
+            <p id="heightComparison" role="status"></p>
+            <div class="tools">
+              <button id="applyHeight">실측값 적용</button>
+              <button id="removeHeight">보정 해제</button>
+              <button id="above">같은 위치에 꼭짓점 추가</button>
+            </div>
+          </fieldset>
           <p id="drawingHint" role="status"></p>
           <div id="shapeMap" aria-label="주황색 전경과 청록색 촬영 표본"></div>
           <div class="tools">
             <label>실제 선분 <select id="edge"></select></label>
+            <button id="insertVertex" disabled>중간점 삽입</button>
             <button id="reverseEdge" hidden>방향 바꾸기</button>
           </div>
           <div id="segmentEditor" hidden>
@@ -174,6 +205,8 @@
           <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
           <i hidden></i>
           <strong id="depthLabel" hidden></strong>
+          <span id="groundMark" hidden></span>
+          <span id="skyMark" hidden></span>
         </div>
         <p id="fixedCaption" hidden></p>
         <button id="editPhoto" hidden>눈높이 사진에서 달 배치</button>
@@ -190,6 +223,28 @@
           </div>
           <p id="depthInfo" role="status"></p>
           <div id="depthList"></div>
+          <h3>구도 기준 비교</h3>
+          <p>위에서 지점을 고른 뒤 아래에 등록하세요. 촬영지를 옮겨도 실제 지점은 고정하고 빈 하늘은 다시 계산합니다.</p>
+          <div id="references">
+            <section>
+              <h4>실제 지점 · 주황색 네모</h4>
+              <div class="tools"><button id="pinGround" disabled>선택한 지점 고정</button></div>
+              <p id="groundResult" role="status">분지 바닥처럼 위치와 해발이 정해진 지점을 고르세요.</p>
+            </section>
+            <section>
+              <h4>빈 하늘 · 하늘색 원</h4>
+              <div class="tools">
+                <button id="pinLeft" disabled>왼쪽 경계 지정</button>
+                <button id="pinRight" disabled>오른쪽 경계 지정</button>
+              </div>
+              <div class="tools">
+                <label>왼쪽부터 <input id="skyRatio" type="number" min="0" max="100" step="any" value="50" required> %</label>
+                <label>윤곽 위(+)·아래(−) <input id="skyGap" type="number" step="any" value="0.5" required> °</label>
+              </div>
+              <p id="skyResult" role="status">좌우 봉우리를 하나씩 지정하세요.</p>
+            </section>
+          </div>
+          <p>비교는 현재 지도에서만 유지됩니다. 아래 탐색은 위 목록에서 선택한 지점만 저장합니다.</p>
           <div class="tools">
             <button id="useDepth" disabled>단일 전경으로 확정하고 탐색</button>
             <button id="cancelDepth">취소</button>
