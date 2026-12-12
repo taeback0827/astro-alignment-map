@@ -19,6 +19,28 @@
       <h1>산·건물 촬영지 찾기</h1>
       <span><a href="./">호숫가 예제</a> · <a href="fuji.html">후지산 정렬 지도 · 능선과 지붕 그리기</a></span>
     </header>
+    <details id="planFiles">
+      <summary>촬영 계획 파일 · 내보내기와 가져오기</summary>
+      <p class="hint">전경 이름과 좌표가 포함됩니다. 파일을 공유하기 전에 확인하세요.</p>
+      <div class="tools">
+        <button id="exportPlan" type="button">JSON 내보내기</button>
+        <button id="choosePlan" type="button">JSON 가져오기</button>
+        <input id="planFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <label hidden id="backups">이 브라우저에 보관한 이전 계획
+        <select id="previousPlan"><option value="">계획 선택</option></select>
+      </label>
+      <p id="fileStatus" role="status"></p>
+      <div id="filePreview" hidden>
+        <h2>변경 내용 미리보기</h2>
+        <ul id="fileChanges"></ul>
+        <p id="fileNotice"></p>
+        <div class="tools">
+          <button id="applyPlan" type="button">새 사본으로 열기</button>
+          <button id="cancelPlan" type="button">취소</button>
+        </div>
+      </div>
+    </details>
     <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 아래에서 해당 지점의 좌표와 해발을 바꿀 수 있습니다. 이 브라우저에 자동 저장됩니다.</p>
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">
