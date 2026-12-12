@@ -1,5 +1,5 @@
 import { showForecast } from "./forecast.js";
-import { framing } from "./alignment.mjs";
+import { framing, targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
 import { drawTolerance, toleranceEditor } from "./placement.js";
@@ -63,7 +63,7 @@ function readStored(candidate) {
   try {
     const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
-      || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+      || targetError(plan) || !(plan.focalLengthMm > 0)) return null;
     if (plan.rollDeg !== undefined && (!Number.isFinite(plan.rollDeg) || Math.abs(plan.rollDeg) > 180)) return null;
     for (const value of [plan.frameX, plan.frameY]) {
       if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 100)) return null;
@@ -199,6 +199,7 @@ if (form) {
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));
   const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
+  const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
@@ -218,11 +219,17 @@ if (form) {
   function showConflict(draft, latest) {
     // 전경 목록과 편집 중인 지점의 좌표는 항상 한 묶음으로 다룬다.
     const foreground = ["options", "foreground", "latitude", "longitude", "elevationM"];
+    // 다른 탭에서 바꾼 천체의 적경과 이 탭의 적위가 섞이지 않게 한다.
+    const target = ["target", "mode", ...[...custom.elements].map(field => field.name)];
     const changes = plan => {
       const names = fields.map(field => field.name).filter(name => !foreground.includes(name));
       // 좌우 값은 공통 입력칸을 쓰지만 축별 계획에서는 별도 키로 복원한다.
       names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
+      if (changed.some(name => target.includes(name)) &&
+          [base, draft, latest].some(item => item?.target === "custom")) {
+        changed.push(...target.filter(name => !changed.includes(name)));
+      }
       if (!same(plan.roofPin, base?.roofPin)) changed.push("roofPin");
       if (foreground.some(name => !same(plan[name], base?.[name]))) changed.push(...foreground);
       return changed;
@@ -246,6 +253,7 @@ if (form) {
           values.push(`중심 허용 오차 함께 설정 ±${plan.toleranceDeg}°`);
           continue;
         }
+        if (value === undefined && custom.contains(field)) continue;
         const option = field.options && [...field.options].find(item => item.value === value);
         values.push(`${field.labels?.[0]?.firstChild.textContent ?? "첫 시각 순서"} ${option?.text ?? value}`);
       }
@@ -399,9 +407,19 @@ if (form) {
       if (!(error instanceof RangeError)) throw error;
       zone.setCustomValidity("Asia/Tokyo처럼 입력하세요.");
     }
-    const errors = [];
+    const manual = form.elements.target.value === "custom";
+    custom.hidden = custom.disabled = !manual;
+    const plan = Object.fromEntries(fields.filter(field =>
+      !custom.contains(field) || (manual && (field.type !== "number" || field.value !== ""))
+    ).map(field => [field.name, field.type === "number" ? field.valueAsNumber : field.value]));
+    const problemText = targetError(plan);
+    document.querySelector("#targetProblem").textContent = problemText;
+    const pointOnly = manual && (problemText !== "" || plan.majorArcmin === undefined);
+    form.elements.mode.querySelector('[value="outline"]').disabled = pointOnly;
+    if (pointOnly) plan.mode = form.elements.mode.value = "center";
+    const errors = problemText ? [problemText] : [];
     for (const field of fields) {
-      if (field.disabled || field.validity.valid) continue;
+      if (!field.willValidate || field.validity.valid) continue;
       let reason = "값을 입력하세요.";
       if (field.validity.customError) reason = field.validationMessage;
       if (field.validity.rangeUnderflow) reason = `${field.min} 이상으로 입력하세요.`;
@@ -429,9 +447,6 @@ if (form) {
       return;
     }
 
-    const plan = Object.fromEntries(fields.map(field =>
-      [field.name, field.type === "number" ? field.valueAsNumber : field.value]
-    ));
     Object.assign(plan, tolerances());
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
@@ -484,7 +499,7 @@ if (form) {
     }
     drawTolerance(box, plan, { x, y });
 
-    const name = plan.target === "moon" ? "달" : "M31";
+    const name = targetLabel(plan);
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 전경 배치나 초점거리를 조절하세요.`;
     if (shape && inside) {

@@ -84,6 +84,9 @@ fieldset {
   border-radius: 12px;
 }
 legend { float: left; grid-column: 1 / -1; font-weight: bold; }
+#customTarget[hidden], #targetProblem:empty { display: none; }
+#customTarget .hint, #targetProblem { grid-column: 1 / -1; margin: 0; }
+#targetProblem { color: #a4320e; }
 label { font-size: 14px; }
 input, select {
   box-sizing: border-box;

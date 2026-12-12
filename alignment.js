@@ -1,4 +1,4 @@
-import { centerLimits, centerMatches, foregroundAngles, framing, inDirection } from "./alignment.mjs";
+import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -399,25 +399,35 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
 }
 
 // M31 광학 타원 190′ × 60′, 천구 북쪽에서 동쪽으로 38° (README 출처).
-function m31Axes(site, azimuth, h) {
+const m31 = { majorArcmin: 190, minorArcmin: 60, paDeg: 38 };
+
+export function targetEllipse(plan) {
+  if (plan.target === "M31") return m31;
+  const { majorArcmin, minorArcmin, paDeg } = plan;
+  return plan.target === "custom" && [majorArcmin, minorArcmin, paDeg].every(Number.isFinite)
+    ? { majorArcmin, minorArcmin, paDeg } : null;
+}
+
+function ellipseAxes(site, azimuth, h, ellipse) {
   const lat = site.lat * rad;
   const az = azimuth * rad;
   // 천구 북극을 중심의 접평면에 투영한다. 화면 오른쪽은 방위각 증가 방향이다.
   const north = Math.atan2(-Math.cos(lat) * Math.sin(az),
     Math.sin(lat) * Math.cos(h) - Math.cos(lat) * Math.sin(h) * Math.cos(az));
-  const angle = north - 38 * rad;
-  const a = Math.tan(95 / 60 * rad);
-  const b = Math.tan(30 / 60 * rad);
+  const angle = north - ellipse.paDeg * rad;
+  const a = Math.tan(ellipse.majorArcmin / 120 * rad);
+  const b = Math.tan(ellipse.minorArcmin / 120 * rad);
   const ax = a * Math.sin(angle), ay = a * Math.cos(angle);
   const bx = b * Math.cos(angle), by = -b * Math.sin(angle);
   return { a, ax, ay, bx, by };
 }
 
 export function skyEdge(site, result, t, scale = 1) {
+  if (result.ellipse === null) return { az: result.azimuth, alt: result.altitude };
   const h = result.altitude * rad;
   const r = scale * Math.tan(result.radiusDeg * rad);
   const { ax, ay, bx, by } = result.radiusDeg ? { ax: r, ay: 0, bx: 0, by: r }
-    : m31Axes(site, result.azimuth, h);
+    : ellipseAxes(site, result.azimuth, h, result.ellipse ?? m31);
   const right = ax * Math.cos(t) + bx * Math.sin(t);
   const up = ay * Math.cos(t) + by * Math.sin(t);
   const horizontal = Math.cos(h) - up * Math.sin(h);
@@ -430,6 +440,7 @@ export function skyEdge(site, result, t, scale = 1) {
 export function buildingCheck(scene, body, outline = false, contact = false, inspect = true) {
   const front = scene.front ?? buildingRay(scene);
   const center = buildingRay(scene, { az: body.azimuth, alt: body.altitude }, contact);
+  if (body.ellipse === null) outline = inspect = false;
   let hit = center.hit, clear = center.state === "통과", missing = center.state === "자료 부족";
   for (let i = 0; (outline || inspect) && i < 64; i++) {
     const ray = buildingRay(scene, skyEdge(scene, body, i * Math.PI / 32), contact);
@@ -441,7 +452,8 @@ export function buildingCheck(scene, body, outline = false, contact = false, ins
     missing ? "윤곽 미확인" : "윤곽 통과";
   const state = front.hit ? "전경 가림" : center.hit || (outline && hit) ? "천체 가림" :
     front.state === "자료 부족" || center.state === "자료 부족" || (outline && missing) ? "자료 부족" : "통과";
-  return { front, center, extent: outline || inspect ? extent : null, hit, state, limit: scene.limit, contact };
+  return { front, center, extent: body.ellipse === null ? "점 대상" : outline || inspect ? extent : null,
+    hit, state, limit: scene.limit, contact };
 }
 
 export function buildingText(check, site, result) {
@@ -453,8 +465,8 @@ export function buildingText(check, site, result) {
     (check.hit && !check.center.hit ? ` ${details(check.hit)}` : "");
 }
 
-function m31Outline(plan, site, azimuth, h, da, f, limit, lens) {
-  const { a, ax, ay, bx, by } = m31Axes(site, azimuth, h);
+function ellipseOutline(plan, site, azimuth, h, da, f, limit, ellipse, lens) {
+  const { a, ax, ay, bx, by } = ellipseAxes(site, azimuth, h, ellipse);
 
   // 중심 + 장축 cos(t) + 단축 sin(t). 네 프레임 경계까지의 여유 최솟값은
   // 중심 여유에서 두 축의 경계 법선 성분의 빗변 길이를 뺀 값이다.
@@ -510,14 +522,14 @@ export function moonLight(moon, sun, phase) {
   };
 }
 
-export function bodyPosition(body, site, date) {
-  const eq = Astronomy.Equator(body, date, site.observer, true, true);
+export function bodyPosition(body, site, date, plan = { target: "M31" }) {
+  const eq = equatorial(plan, date, site.observer, body);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
   return { azimuth, altitude, dist: eq.dist };
 }
 
 export function skyPosition(plan, site, date) {
-  if (plan.target !== "moon") return bodyPosition(Astronomy.Body.Star1, site, date);
+  if (plan.target !== "moon") return bodyPosition(Astronomy.Body.Star1, site, date, plan);
   const moon = bodyPosition(Astronomy.Body.Moon, site, date);
   moon.light = moonLight(moon, bodyPosition(Astronomy.Body.Sun, site, date), Astronomy.MoonPhase(date));
   return moon;
@@ -591,7 +603,8 @@ export function alignment(plan, site, date, position, columns = []) {
   const x = Math.atan2(right, forward) / rad;
   const y = Math.atan2(up, forward) / rad;
   const result = { azimuth, altitude, x, y, state: "불일치" };
-  const outline = plan.mode === "outline";
+  if (!moon) result.ellipse = targetEllipse(plan);
+  const outline = plan.mode === "outline" && (moon || result.ellipse !== null);
   const radius = moon ? Math.asin(1737.4 / (dist * Astronomy.KM_PER_AU)) / rad : 0;
   const lens = framing(plan);
   const [u, v, depth] = lens.rotate(right, up, forward);
@@ -669,10 +682,10 @@ export function alignment(plan, site, date, position, columns = []) {
   if (result.frame === "중심 화면 밖" || (outline && result.frame === "원반 일부 잘림")) return result;
   const overlap = moon && result.overlap;
   const limit = skyLimit(site);
-  // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
+  // 타원 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
-  const sky = !moon && outline ? m31Outline(plan, site, azimuth, h, da, f, limit, lens)
+  const sky = !moon && outline ? ellipseOutline(plan, site, azimuth, h, da, f, limit, result.ellipse, lens)
     : site.scene ? {} : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
   if (sky.state) return { ...result, ...sky, frame: sky.state };
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";

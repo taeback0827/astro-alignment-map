@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment } from "../alignment.js";
+import { skyConditions } from "../m31-sky.js";
+import { alignment, skyPosition } from "../alignment.js";
 import { photoDirection, project } from "../silhouette.js";
 import { createSearch, framing, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
 
@@ -36,6 +37,41 @@ test("달과 M31의 후보 경계와 고정 위치는 좌우·상하 오차를 �
     assert.ok(path.length >= 2 && path.every(ll=>line.matches(sky,ll)));
     const point = createSearch({...options,toleranceXDeg:0,toleranceYDeg:0});
     assert.deepEqual(point.region(sky,point.candidate(sky)),[]);
+  }
+});
+
+const manual = { ...plan, target:"custom", targetName:"안드로메다", frameEpoch:"J2000",
+  raUnit:"hours", ra:"00:42:44.330", dec:"+41:16:07.50" };
+
+test("직접 입력한 J2000 방향은 다른 계획과 번갈아 계산해도 유지된다", () => {
+  const first = createSearch(manual);
+  const southern = {...manual,raUnit:"degrees",ra:"150",dec:"−00:30"};
+  const other = createSearch(southern);
+  const decimal = createSearch({...manual,ra:"10",dec:"-0.5"});
+  const site = {observer:new Astronomy.Observer(plan.latitude,plan.longitude,plan.elevationM)};
+  first.sky(sample);
+  const separation = skyConditions(site,sample).separation;
+  for (const model of [first, createSearch(JSON.parse(JSON.stringify(manual)))]) {
+    const second = other.sky(sample);
+    assert.deepEqual(second,decimal.sky(sample));
+    assert.equal(skyConditions(site,sample).separation,separation);
+    const terrain = skyPosition(southern,site,sample);
+    assert.equal(terrain.azimuth,second.azimuth);
+    assert.equal(terrain.altitude,second.altitude);
+    assert.deepEqual(other.sky(sample),second);
+    const sky = model.sky(sample);
+    assert.ok(Math.abs(sky.azimuth-309.335361)<0.001);
+    assert.ok(Math.abs(sky.altitude-16.723032)<0.001);
+    assert.notDeepEqual(second,sky);
+    assert.ok(model.candidate(sky));
+  }
+});
+
+test("지원하지 않는 기준과 좌표 범위, 불완전한 타원은 거부한다", () => {
+  for (const change of [{targetName:" "},{frameEpoch:"B1950"},{raUnit:"rad"},{ra:"24"},
+    {raUnit:"degrees",ra:"360"},{ra:"-1"},{dec:"-90:00:01"},{dec:"+00:60"},
+    {majorArcmin:2},{majorArcmin:1,minorArcmin:2,paDeg:0}]) {
+    assert.throws(()=>createSearch({...manual,...change}), /직접 입력/);
   }
 });
 
