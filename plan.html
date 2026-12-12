@@ -206,10 +206,18 @@
         <button id="terrain" aria-pressed="false" aria-controls="survey">후지산 지형 검사</button>
       </div>
       <form id="survey" hidden>
+        <div id="areaTools" hidden>
+          <div class="tools">
+            <strong>검사 중심</strong>
+            <button type="button" id="useView">현재 지도 중심 사용</button>
+            <button type="button" id="usePin" disabled>고정 핀 사용</button>
+          </div>
+          <p id="areaHint" role="status"></p>
+        </div>
         <div class="tools">
           <label>중심 위도 <input type="number" name="lat" min="35" max="35.7" step="any" required value="35.345"></label>
           <label>경도 <input type="number" name="lon" min="138.4" max="139.1" step="any" required value="138.85"></label>
-          <button>구역 검사</button>
+          <button id="runSurvey" type="submit">구역 검사</button>
           <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
