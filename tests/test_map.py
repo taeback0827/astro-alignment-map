@@ -476,6 +476,48 @@ class MapTests(unittest.TestCase):
         expect(choices).to_have_text(["② 사면 2"])
         expect(self.q("#candidate")).to_have_text(second)
 
+    def test_forecast_layers_share_minute_and_pin(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q('[name="longitude"]').fill("138.7302")
+        self.q("#pointList input").last.check()
+        self.q("#calculate").click()
+        areas = self.q("#geo .forecast-area")
+        self.assertEqual(areas.count(), 2)
+        paths = [area.get_attribute("d") for area in areas.all()]
+        self.q("#fixCandidate").click()
+        hits = self.q("#verdicts li")
+        expect(hits).to_have_text([re.compile(f"{n}.*기하 추정 일치.*미검사") for n in "①②"])
+        self.q("#forward").click()
+        expect(self.q("#when")).to_have_text("01:13")
+        for area, old in zip(areas.all(), paths, strict=True):
+            expect(area).not_to_have_attribute("d", old)
+        expect(hits.first).to_contain_text("기하 추정 일치")
+        expect(hits.last).to_contain_text("기하 추정 밖")
+        self.q("#layers button").nth(1).click()
+        expect(areas).to_have_count(1)
+        expect(hits).to_have_count(1)
+        expect(hits).to_contain_text("②")
+        expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
+        expect(self.q("#when")).to_have_text("01:13")
+        self.q("#layers button").first.click()
+        expect(areas).to_have_count(2)
+        self.q("#terrain").click()
+        samples = self.q("#geo .sample")
+        expect(samples).to_have_count(77)
+        samples.nth(17).click()
+        expect(hits.first).not_to_contain_text("미검사")
+        expect(hits.last).to_contain_text("미검사")
+        self.q("#forward").click()
+        expect(samples.nth(17)).to_have_attribute("title", re.compile("01:14"))
+        self.q("#layers button").nth(1).click()
+        expect(samples).to_have_count(0)
+        expect(hits).to_contain_text("미검사")
+
     def test_compare_wait_and_distance_from_same_pin(self):
         self.settings()
         self.q("#overlap").click()
@@ -792,6 +834,40 @@ class MapTests(unittest.TestCase):
         check("시각 변경", 6, "15:00", "자료 부족 · 26270")
         self.page.reload()
         check("복원", 1, "15:00", "건물 가림 · 33689")
+
+    def test_roof_picker_keeps_lower_point(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#roofPicker summary").click()
+        self.q("#roofPitch").fill("90")
+        view = self.q("#roofView")
+        box = view.bounding_box()
+        view.click(position={"x": box["width"] * (300 - 7.548 * 2.6) / 600,
+                             "y": box["height"] * (170 - 24.518 * 2.6) / 340})
+        choices = self.q("#roofChoices button")
+        expect(choices.filter(has_text="33690 꼭짓점")).to_contain_text("11.006")
+        choices.filter(has_text="33689 꼭짓점").click()
+        self.q("#delftTime").click()
+        self.q("#roofYaw").fill("90")
+        self.q("#roofZoom").fill("3")
+        self.q("#cameras button").nth(4).click()
+        expect(self.q("#roofFixed")).to_contain_text("건물 가림 · 33690")
+        self.q("#roofZoom").fill("1")
+        self.page.reload()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33689")
+        point = self.page.evaluate("JSON.parse(localStorage.shootingPlan).options.points[0]")
+        self.assertEqual((point["number"], point["roof"]["id"], point["roof"]["point"]),
+                         (1, "33689", [-7.548, 24.518, 10.771]))
+        self.page.evaluate("""() => {
+          const plan = JSON.parse(localStorage.shootingPlan);
+          plan.options.points[0].roof.source = '다른 판본';
+          localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        expect(self.q("#result")).to_contain_text("다시 확인")
+        expect(self.q("#inspection")).to_be_hidden()
+        self.q("#corners button").nth(2).click()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33689")
 
     def test_roof_plan_and_visibility(self):
         self.settings()
@@ -1778,6 +1854,44 @@ class MapTests(unittest.TestCase):
             self.assertEqual(active[key], saved[key])
         self.assertAlmostEqual((saved["latitude"] - 35.345) * 111195, 782.5, delta=0.1)
         self.assertAlmostEqual(saved["elevationM"], 1.65, delta=0.01)
+
+    def test_ridge_pixels(self):
+        self.settings()
+        for tilt in (0, 30):
+            with self.subTest(tilt=tilt):
+                error, gap = self.page.evaluate("""async tilt => {
+                    const { silhouette } = await import("./silhouette.js");
+                    const rad = Math.PI / 180, earth = 6371000, focal = 960 * 200 / 36;
+                    const sin = Math.sin(tilt * rad), cos = Math.cos(tilt * rad);
+                    // 적도에서 3 km 떨어진 능선이 센서의 y = -x - 0.5에 놓이도록
+                    // 방위별 높이를 정한다. 가운데 24열은 표고가 없다.
+                    function height(lat, lon) {
+                        const t = Math.sin(lon * rad) / Math.tan(lat * rad);
+                        const x = t * (focal * cos - 0.5 * sin) / (1 + t * sin);
+                        if (Math.abs(x) < 12) return NaN;
+                        const a = 3000 / earth;
+                        if (Math.abs(Math.cos(lat * rad) * Math.cos(lon * rad) - Math.cos(a)) > 1e-10)
+                            return -1000;
+                        const y = -x - 0.5;
+                        const slope = (focal * sin - y * cos) / Math.hypot(x, focal * cos + y * sin);
+                        return earth / (Math.cos(a) - slope * Math.sin(a)) - earth;
+                    }
+                    const site = { lat: 0, lon: 0, az: 0, alt: tilt, eye: 0, distance: 3000, height };
+                    const { layer } = silhouette(site, 960, 640, focal);
+                    const pixels = layer.getContext("2d").getImageData(0, 0, 960, 640).data;
+                    const alpha = (col, row) => pixels[4 * (row * 960 + col) + 3];
+                    let error = 0;
+                    for (let col = 180; col < 780; col++) {
+                        if (Math.abs(col - 479.5) < 14) continue;
+                        let row = 0;
+                        while (row < 640 && !alpha(col, row)) row++;
+                        error = Math.max(error, Math.abs(row - (799 - col)));
+                    }
+                    return [error, Math.max(...Array.from({length: 640}, (_, y) => alpha(480, y)))];
+                }""", tilt)
+                self.assertLessEqual(error, 1)
+                self.assertGreater(gap, 0)
+                self.assertLess(gap, 255)
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
