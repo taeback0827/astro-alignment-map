@@ -148,9 +148,7 @@ function onEdge([tx, ty, z], a, b, h, c, d, k) {
   return Math.hypot(a + u * (c - a) - tx, b + u * (d - b) - ty, h + u * (k - h) - z) <= 0.001;
 }
 
-function trace(x, y, eye, dx, dy, slope, limit, blocks, contact) {
-  if (!Number.isFinite(eye)) return "자료 부족 · 카메라 높이 없음";
-  let missing;
+function* walls(x, y, dx, dy, limit, blocks, contact) {
   for (const { id, ring } of blocks) {
     for (const [i, [a, b, h]] of ring.entries()) {
       const [c, d, k] = ring[(i + 1) % ring.length];
@@ -159,11 +157,56 @@ function trace(x, y, eye, dx, dy, slope, limit, blocks, contact) {
       for (const u of crossings(sideA, sideB)) {
         const distance = dx * (a - x + u * (c - a)) + dy * (b - y + u * (d - b));
         if (distance <= eps || distance >= limit - eps) continue;
-        if (!Number.isFinite(h) || !Number.isFinite(k)) missing ??= id;
-        else if (eye + distance * slope <= h + u * (k - h) + eps &&
-            !(contact && onEdge(contact, a, b, h, c, d, k))) return `건물 가림 · ${id}`;
+        if (!Number.isFinite(h) || !Number.isFinite(k)) yield { id, distance };
+        else {
+          yield { id, distance, top: h + u * (k - h),
+            selected: contact && onEdge(contact, a, b, h, c, d, k) };
+        }
       }
     }
   }
+}
+
+function trace(x, y, eye, dx, dy, slope, limit, blocks, contact) {
+  if (!Number.isFinite(eye)) return "자료 부족 · 카메라 높이 없음";
+  let missing;
+  for (const { id, distance, top, selected } of walls(x, y, dx, dy, limit, blocks, contact)) {
+    if (top === undefined) missing ??= id;
+    else if (!selected && eye + distance * slope <= top + eps) return `건물 가림 · ${id}`;
+  }
   return missing != null ? `자료 부족 · ${missing} 높이 없음` : "표본 건물 통과";
+}
+
+export function roofBlocker(site, azimuth, altitude) {
+  const [x, y] = localPoint(site.lat, site.lon);
+  const bearing = azimuth * rad + north;
+  const { latitude, longitude, z } = site.point;
+  const contact = [...localPoint(latitude, longitude), z];
+  const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), Infinity, buildings, contact)];
+  const slope = Math.tan(altitude * rad);
+  hits.sort((a, b) => a.distance - b.distance);
+  const gap = hits.find(w => w.top === undefined);
+  const hit = hits.find(w => w.top !== undefined && site.eye + w.distance * slope <= w.top + eps);
+  if (!hit) return gap ? `${gap.id} 높이 미확인` : "표본 건물 통과";
+  const prefix = gap?.distance < hit.distance ? "최초 위치 미확인 · " : "";
+  return prefix + `${hit.selected ? "선택한 전경" : "다른 벽"} 가림 · ${hit.id}`;
+}
+
+// 가까운 처마보다 높은 부분만 뒤에서 드러난다. 높이 없는 벽 너머는 그리지 않는다.
+export function roofEdges([x, y], eye, azimuth, blocks = buildings) {
+  const bearing = azimuth * rad + north;
+  const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), Infinity, blocks)];
+  hits.sort((a, b) => a.distance - b.distance);
+  const edges = [];
+  let missing = false, blockedBelow = -90;
+  for (const { distance, top } of hits) {
+    if (top === undefined) {
+      missing = true;
+      continue;
+    }
+    const alt = Math.atan2(top - eye, distance) / rad;
+    if (missing) blockedBelow = Math.max(blockedBelow, alt);
+    else if (!edges.length || alt > edges.at(-1)) edges.push(alt);
+  }
+  return missing ? { edges, missing, blockedBelow } : { edges };
 }

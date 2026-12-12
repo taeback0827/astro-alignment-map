@@ -93,14 +93,14 @@ export function comparison(slider, pause, label, equipment) {
       const canvas = document.createElement("canvas");
       if (site.paint) photo.prepend(canvas);
       return minute => {
-        if (site.paint) site.paint(canvas, minute);
+        const caption = site.paint?.(canvas, minute);
         const { state, direction, error, x, y } = site.view(minute);
         const range = ranges.find(r => r.start <= minute && minute <= r.end);
         access.textContent = site.access + (range && site.timing ? ` · ${site.timing(minute, range)}` : "");
         const status = card.querySelector("strong");
         status.textContent = `${label(minute)} · ${state}`;
         status.classList.toggle("matched", site.errorAt(minute) !== undefined);
-        card.querySelector(".direction").textContent = direction;
+        card.querySelector(".direction").textContent = caption ? `${caption} · ${direction}` : direction;
         card.querySelector(".error").textContent = error;
         marker.hidden = !(x >= 0 && x <= 100 && y >= 0 && y <= 100);
         if (!marker.hidden) {
