@@ -28,6 +28,43 @@ header { flex-wrap: wrap; }
   align-items: center;
   gap: 8px;
 }
+#load-state:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 16px;
+  background: white;
+  border-left: 4px solid #00655f;
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#load-state:has(#retry:enabled:not([hidden])) {
+  border-color: #943e20;
+  color: #943e20;
+}
+#retry { width: auto; padding: 8px 16px; }
+#retry:disabled { background: #475f66; opacity: 1; }
+#lake-content #availability {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 16px;
+  padding: 0;
+  font-size: 1rem;
+  word-break: keep-all;
+}
+#lake-content #availability:empty { display: none; }
+#lake-content #availability button {
+  margin: 0;
+  white-space: normal;
+  border: 1px solid;
+  padding: 6px 12px;
+}
+#lake-content #availability button:hover { background: #e5f5f2; }
 .site-header nav {
   margin-bottom: 16px;
   border-bottom: 1px solid #607879;

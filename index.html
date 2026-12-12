@@ -21,6 +21,11 @@
         <a class="find" href="plan.html">새 촬영 계획 시작</a>
       </div>
     </header>
+    <div id="load-state">
+      <span id="load-message" role="status">호숫가 자료를 불러오는 중입니다.</span>
+      <button id="retry" hidden>다시 시도</button>
+    </div>
+    <div id="lake-content" hidden>
     <fieldset id="layers">
       <legend>달을 맞출 전경</legend>
       <label><input type="checkbox" id="all-layers">전체</label>
@@ -93,7 +98,7 @@
     </svg>
     <div id="verdicts" role="status" aria-label="고정 위치의 전경별 판정"></div>
     <div class="legend">
-      <span id="status" role="status">자료 불러오는 중</span>
+      <span id="status" role="status"></span>
       <span class="blocked">가림</span>
       <span class="uncertain">미확인</span>
       <span class="walk">보행로</span>
@@ -143,6 +148,7 @@
       <ol id="candidates"></ol>
       <div id="excluded"></div>
     </section>
+    </div>
   </main>
 </body>
 </html>
