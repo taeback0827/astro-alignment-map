@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment, refineRow, sight, sightSections, terrainDepths, viewpoint } from "../alignment.js";
+import { alignment, pixel, refineRow, sight, sightSections, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
 
@@ -14,6 +14,59 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+function gridHeight(value) {
+  const cellAt = (lat, lon) => pixel(lat, lon).join("/");
+  const height = (lat, lon) => value(cellAt(lat, lon));
+  height.cellAt = cellAt;
+  return height;
+}
+
+for (const [h, expected] of [[8, "가림"], [NaN, "자료 부족"], [0, "통과"], [NaN, "가림"]]) {
+  const later = !Number.isFinite(h) && expected === "가림";
+  test(`후지산 방위 25°에서 90~120 m 사이의 짧은 셀 ${h} m: ${expected}`, () => {
+    const height = gridHeight(cell => cell === "464181/207025" ? h
+      : later && cell === "464181/207024" ? 8 : 0);
+    const site = { lat: 35.360738, lon: 138.727373, ground: 0, eye: 1.6, height,
+      az: 25, alt: 0, distance: 600 };
+    for (const front of [true, false]) {
+      assert.equal(sight(site, 25, 0, 600, front).state, expected);
+    }
+    for (const section of sightSections(site, { azimuth: 25, altitude: 0 }, false, 600)) {
+      assert.equal(section.blocks.length, Number(expected === "가림"));
+      assert.equal(section.gaps.length, Number(!Number.isFinite(h)));
+      assert.equal(!!section.first, h === 8);
+      if (h !== 0) {
+        const point = section.gaps[0] ?? section.first;
+        assert.ok(point.m > 90 && point.m < 100);
+      }
+    }
+  });
+}
+
+test("적도와 본초 자오선의 교점만 닿은 두 셀은 검사하지 않는다", () => {
+  const height = gridHeight(cell => ["262143/262143", "262144/262144"].includes(cell) ? 10 : 0);
+  const site = viewpoint({ ...plan, latitude: 30 * metre, longitude: 30 * metre, elevationM: 2 },
+    -30 * metre, -30 * metre, height);
+  assert.equal(site.foreground, "통과");
+});
+
+test("하향 시선이 셀 내부에서 가장 낮아지는 지점도 검사한다", () => {
+  const minimum = (6371000 + 1.6) * Math.cos(105 / 6371000) - 6371000;
+  const height = gridHeight(cell => cell === "262144/262142" ? minimum + 0.00001 : 0);
+  const trace = sight({ lat: 0, lon: 0, eye: 1.6, height }, 0, -105 * metre, 200, false);
+  assert.equal(trace.state, "가림");
+  assert.ok(Math.abs(trace.lastM - 105) < 1e-6);
+});
+
+test("표고를 읽은 셀 안쪽이 아니라 단면 검사 거리에 지도 좌표를 표시한다", () => {
+  const site = viewpoint(plan, 0, 0, gridHeight(() => 0));
+  const depth = terrainDepths(site, { az: 0, alt: 0 });
+  const [front] = sightSections(site, { azimuth: 0, altitude: 0 });
+  for (const point of [...depth.samples, ...front.samples.slice(1)]) {
+    assert.ok(Math.abs(point.lat / metre - point.m) < 1e-6);
+  }
+});
 
 test("기울어진 사진의 시선과 두 둔덕의 진입·이탈을 거리순으로 복원한다", () => {
   const height = lat => [300, 900].includes(Math.round(lat / metre)) ? 20 : 0;
