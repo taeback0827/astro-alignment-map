@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { skyConditions } from "../m31-sky.js";
 import { alignment, skyPosition } from "../alignment.js";
-import { createSearch, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
+import { photoDirection, project } from "../silhouette.js";
+import { createSearch, framing, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
 
 globalThis.Astronomy = Astronomy;
 const plan = {
@@ -46,6 +47,29 @@ test("지원하지 않는 기준과 좌표 범위, 불완전한 타원은 거부
     {raUnit:"degrees",ra:"360"},{ra:"-1"},{dec:"-90:00:01"},{dec:"+00:60"},
     {majorArcmin:2},{majorArcmin:1,minorArcmin:2,paDeg:0}]) {
     assert.throws(()=>createSearch({...manual,...change}), /직접 입력/);
+  }
+});
+
+test("센서를 바꾸지 않고 세로 구도에서 오른쪽 4도 표식을 제외한다", () => {
+  const camera = { ...plan, offsetXDeg: 4 };
+  assert.doesNotThrow(() => createSearch(camera));
+  for (const rollDeg of [-90, 90]) {
+    assert.throws(() => createSearch({ ...camera, rollDeg }), /화각/);
+    assert.doesNotThrow(() => createSearch({ ...camera, rollDeg, offsetXDeg: 0, offsetYDeg: 4 }));
+  }
+});
+
+test("시계 방향으로 카메라를 돌리면 수평선은 반대로 돌고 역투영은 같은 하늘을 가리킨다", () => {
+  const site = { az: 120, alt: 0 };
+  const [x, y] = project(site, { az: 124, alt: 0 }, 200, framing({ ...plan, rollDeg: 30 }));
+  assert.ok(Math.abs(Math.atan2(y, x) + Math.PI / 6) < 1e-12);
+  for (const roll of [0, 30, -90, 90, 173]) {
+    const lens = framing({ ...plan, rollDeg: roll, frameX: 100 / 3, frameY: 200 / 3 });
+    const [u, v] = project(site, site, 200, lens);
+    assert.ok(Math.abs(u + 6) < 1e-10 && Math.abs(v - 4) < 1e-10);
+    const p = project(site, { az: 119, alt: 2 }, 200, lens);
+    const sky = photoDirection(site, ...p, 200, lens);
+    assert.ok(Math.abs(sky.az - 119) < 1e-10 && Math.abs(sky.alt - 2) < 1e-10);
   }
 });
 

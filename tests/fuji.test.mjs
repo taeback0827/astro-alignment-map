@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch, framing } from "../alignment.mjs";
-import { alignment, pixel, refineRow, sight, sightSections, terrain, terrainDepths, viewpoint } from "../alignment.js";
+import { alignment, pixel, refineRow, sight, sightSections, skyEdge, terrain, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project, skyBetween } from "../silhouette.js";
 import { moonWindows, exposureStarts, exposureShots } from "../timeline.js";
 
@@ -334,6 +334,31 @@ test("직접 입력한 점과 작은 타원은 M31 크기로 잘리지 않는다
   assert.equal(state(custom), "일치");
   assert.equal(state(ellipse), "윤곽 잘림");
   assert.equal(state({ ...ellipse, majorArcmin: 10, minorArcmin: 5 }), "일치");
+});
+
+test("기울기는 M31과 수평선을 함께 돌리며 방위·고도와 지형 가림은 유지한다", () => {
+  const site = viewpoint(m31, 35.2958, 138.8255, () => 858.99);
+  const check = rollDeg => alignment({ ...m31, rollDeg, mode: "outline", focalLengthMm: 250 }, site, time);
+  const body = check(0);
+  assert.equal(body.state, "윤곽 잘림");
+  for (const roll of [-90, 90]) {
+    const portrait = check(roll);
+    assert.equal(portrait.state, "일치");
+    assert.equal(portrait.azimuth, body.azimuth);
+    assert.equal(portrait.altitude, body.altitude);
+  }
+  const horizon = [{ az: site.az - 1, alt: 0 }, { az: site.az + 1, alt: 0 }];
+  const major = [skyEdge(site, body, 0), skyEdge(site, body, Math.PI)];
+  for (const pair of [horizon, major]) {
+    const angle = roll => {
+      const lens = framing({ ...m31, focalLengthMm: 250, rollDeg: roll });
+      const [[x, y], [u, v]] = pair.map(p => project(site, p, 250, lens));
+      return Math.atan2(v - y, u - x);
+    };
+    assert.ok(Math.abs(Math.cos(angle(30) - angle(0) + Math.PI / 6) - 1) < 1e-12);
+  }
+  const clear = rollDeg => alignment({ ...m31, mode: "outline", rollDeg }, site, time).skyTrace;
+  assert.deepEqual(clear(30), clear(0));
 });
 
 test("M31 중심이 들어와도 세로 반화각 2.08°에서는 윤곽이 잘린다", () => {

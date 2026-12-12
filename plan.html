@@ -245,6 +245,13 @@
           <label>센서 가로 (mm)<input name="sensorWidthMm" type="number" required min="0.001" step="any" value="36"></label>
           <label>센서 세로 (mm)<input name="sensorHeightMm" type="number" required min="0.001" step="any" value="24"></label>
           <label>초점거리 (mm)<input name="focalLengthMm" type="number" required min="0.001" step="any" value="200"></label>
+          <label>카메라 기울기 (°)<input name="rollDeg" type="number" required min="-180" max="180" step="any" value="0"></label>
+          <div class="tools">
+            <button type="button" data-roll="0">가로 0°</button>
+            <button type="button" data-roll="90">세로 +90°</button>
+            <button type="button" data-roll="-90">세로 −90°</button>
+          </div>
+          <p class="hint">카메라 뒤에서 볼 때 시계 방향은 +, 반시계 방향은 −입니다. 사진 속 장면은 반대로 회전합니다.</p>
         </fieldset>
       </div>
       <section>
@@ -262,7 +269,10 @@
           <button type="button" id="resetFront">전경 중앙으로</button>
         </fieldset>
         <div id="frame" role="img" aria-label="전경 기준점과 천체 중심, 점선은 허용 오차">
-          <div id="tolerance"></div>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <polygon id="tolerance" vector-effect="non-scaling-stroke"></polygon>
+          </svg>
+          <div id="level"><span>위 +</span><span>오른쪽 +</span></div>
           <div id="marker"></div>
         </div>
         <p id="frameHint">사진을 눌러 천체 중심을 옮기세요. 십자는 전경, 점선은 허용 오차입니다.</p>
