@@ -1,0 +1,22 @@
+# 로컬 설정
+.env
+.env.*
+!.env.example
+*.local
+*.log
+.DS_Store
+Thumbs.db
+
+# 개발 환경과 생성물
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+.vscode/
+.idea/
+
+# 개인 촬영 계획과 대용량 원본
+/private/
+/data/raw/
+/data/cache/
