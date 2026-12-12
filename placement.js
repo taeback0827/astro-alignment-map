@@ -1,5 +1,5 @@
 import { moonTarget, terrainDepths } from "./alignment.js";
-import { centerLimits } from "./alignment.mjs";
+import { centerLimits, framing } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
 
 const rad = Math.PI / 180;
@@ -9,21 +9,27 @@ export function drawTolerance(box, plan, goal) {
   const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
   const { x, y } = goal;
   const { x: tx, y: ty } = centerLimits(plan);
-  const position = (angle, size) => {
-    const limit = Math.atan(size / (2 * focal)) / rad;
-    if (angle <= -limit) return 0;
-    if (angle >= limit) return 100;
-    return 50 + 100 * focal * Math.tan(angle * rad) / size;
-  };
-  const left = position(x - tx, width), right = position(x + tx, width);
-  const top = position(-y - ty, height), bottom = position(-y + ty, height);
-  box.hidden = Math.abs(x) > Math.atan(width / (2 * focal)) / rad + tx ||
-    Math.abs(y) > Math.atan(height / (2 * focal)) / rad + ty;
+  const lens = framing(plan);
+  // 전경이 중앙에서 벗어나면 허용 범위도 기울어진다. 외접 사각형으로 넓히지 않는다.
+  const tangent = angle => Math.tan(Math.max(-89.999999, Math.min(89.999999, angle)) * rad);
+  const corners = [[-1,-1], [1,-1], [1,1], [-1,1]].map(([i,j]) =>
+    lens.rotate(tangent(x + i * tx), tangent(y + j * ty), 1));
+  const points = [];
+  const add = ([u, v, z]) => points.push(`${50 + 100 * focal * u / (width * z)},${50 - 100 * focal * v / (height * z)}`);
+  // 카메라 뒤로 넘어간 변은 투영 전에 자르고 화면 밖은 SVG 뷰포트에서 자른다.
+  const near = 1e-6;
+  for (const [i, a] of corners.entries()) {
+    const b = corners[(i + 1) % corners.length];
+    if (a[2] >= near) add(a);
+    if ((a[2] >= near) !== (b[2] >= near)) {
+      const t = (near - a[2]) / (b[2] - a[2]);
+      add(a.map((v, k) => v + t * (b[k] - v)));
+    }
+  }
+  if (!box.firstChild) box.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>';
+  box.hidden = !points.length;
   box.dataset.shape = tx && ty ? "area" : tx || ty ? "line" : "point";
-  box.style.left = `${left}%`;
-  box.style.top = `${top}%`;
-  box.style.width = `${right - left}%`;
-  box.style.height = `${bottom - top}%`;
+  box.querySelector("path").setAttribute("d", points.length ? `M${points.join(" L")}${tx && ty ? " Z" : ""}` : "");
 }
 
 export function toleranceEditor(form, plan) {
@@ -73,6 +79,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   x.value = initial.x;
   y.value = initial.y;
   const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
+  const lens = framing(plan);
   const photos = [...dialog.querySelectorAll(".photo")];
   let minute, active = 0, candidates = [];
   const scene = i => sceneAt(entries[i].key, minute, photos[i].querySelector("canvas"));
@@ -118,8 +125,10 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       const draft = change();
       const goal = moonTarget(draft, result.radiusDeg);
       drawTolerance(bounds, { ...plan, ...draft }, goal);
-      const left = 50 + 100 * focal * Math.tan(goal.x * rad) / width;
-      const top = 50 - 100 * focal * Math.tan(goal.y * rad) / height;
+      const p = lens.project(goal.x, goal.y);
+      const left = p ? 50 + 100 * p[0] / width : -100;
+      const top = p ? 50 + 100 * p[1] / height : -100;
+      target.hidden = !p;
       target.style.left = `${left}%`;
       target.style.top = `${top}%`;
       target.style.width = `${200 * focal * Math.tan(result.radiusDeg * rad) / width}%`;
@@ -136,7 +145,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       if (result.contact) {
         note.textContent += ` · 실제 윤곽 간격 ${result.contact.gap.toFixed(4)}°`;
         for (const name of ["point", "edge"]) {
-          const p = project(anchor, result.contact[name], focal);
+          const p = project(anchor, result.contact[name], focal, lens);
           const mark = photo.querySelector(`.${name}`);
           mark.hidden = !p;
           if (!p) continue;
@@ -151,7 +160,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   function pick(i, u, v) {
     const { anchor, rays, columns } = scene(i);
     const distance = direction => {
-      const p = project(anchor, direction, focal);
+      const p = project(anchor, direction, focal, lens);
       return p ? Math.hypot(p[0] - u, p[1] - v) : Infinity;
     };
     const near = 22 * width / photos[i].querySelector("canvas").getBoundingClientRect().width;
@@ -196,7 +205,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
         }
       }
       if (!anchor.buildingTrace && !anchor.scene) {
-        const { hits } = terrainDepths(anchor, photoDirection(anchor, u, v, focal));
+        const { hits } = terrainDepths(anchor, photoDirection(anchor, u, v, focal, lens));
         hits.forEach(({ lat, lon, height, state, m }, j) => {
           candidates.push({ point: [lat, lon, height], name: `${j + 1}번 ${m.toFixed(1)} m · ${state}` });
         });
@@ -224,9 +233,11 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       const u = ((event.clientX - box.left) / box.width - 0.5) * width;
       const v = ((event.clientY - box.top) / box.height - 0.5) * height;
       if (fields.action.selectedIndex) return pick(i, u, v);
+      const offsets = lens.offsets(u, v);
+      if (!offsets) return;
       manual();
-      x.value = round(Math.atan(u / focal) / rad / scale());
-      y.value = round(-Math.atan(v / focal) / rad / scale());
+      x.value = round(offsets[0] / scale());
+      y.value = round(offsets[1] / scale());
       draw();
     }
     photo.onpointerdown = event => {

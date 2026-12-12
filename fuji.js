@@ -1,7 +1,7 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
-import { centerLimits, localMinutes } from "./alignment.mjs";
+import { centerLimits, framing as cameraFraming, localMinutes } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
@@ -582,6 +582,7 @@ async function load() {
     else $("#depthInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
   });
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
+  const lens = cameraFraming(plan);
   const editor = moon && {
     single: $("#editPhoto"),
     mount(dialog, entries, reopen) {
@@ -639,7 +640,7 @@ async function load() {
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
-    const point = project(site, { az: result.azimuth, alt: result.altitude }, focal);
+    const point = project(site, { az: result.azimuth, alt: result.altitude }, focal, lens);
     if (!point) return {};
     const x = 50 + 100 * point[0] / width;
     const y = 50 + 100 * point[1] / heightMm;
@@ -663,7 +664,7 @@ async function load() {
     const disk = new Path2D();
     paint(canvas, selected, first, showSequence, disk);
     const scale = 960 / Math.max(width, heightMm);
-    const pixel = direction => project(anchor, direction, focal * scale);
+    const pixel = direction => project(anchor, direction, focal * scale, lens);
     const ctx = canvas.getContext("2d");
     const paths = [];
     // 전경 구간에서 최적 기준점이 바뀌어도 첫 장의 광축을 유지한다.
@@ -728,7 +729,10 @@ async function load() {
   }
   function paint(canvas, i, r, refresh, disk = new Path2D()) {
     const a = r.anchor ?? sites[i];
-    canvas.closest(".photo").classList.toggle("obscured", a.foreground === "가림");
+    const photo = canvas.closest(".photo");
+    photo.classList.toggle("obscured", a.foreground === "가림");
+    photo.style.setProperty("--frame-x", `${plan.frameX ?? 50}%`);
+    photo.style.setProperty("--frame-y", `${plan.frameY ?? 50}%`);
     canvas.hidden = !a.observer;
     if (!canvas.closest(".plane")) {
       let box = canvas.parentElement.querySelector(".tolerance");
@@ -747,7 +751,7 @@ async function load() {
     const ctx = canvas.getContext("2d");
     const x0 = canvas.width / 2, y0 = canvas.height / 2;
     ctx.translate(x0, y0);
-    const pixel = direction => project(a, direction, focal * scale);
+    const pixel = direction => project(a, direction, focal * scale, lens);
     ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
     ctx.lineWidth = 2;
     let connected = false, complete = true;
@@ -774,8 +778,10 @@ async function load() {
         for (let j = 0; j <= 60; j++) {
           const t = (j - 30) * Math.PI / 60;
           const x = (1 - 2 * fraction) * Math.cos(t), y = Math.sin(t);
-          arc.lineTo(...pixel(skyEdge(a, r, angle + t)));
-          boundary.lineTo(...pixel(skyEdge(a, r, angle + Math.atan2(y, x), Math.hypot(x, y))));
+          const limb = pixel(skyEdge(a, r, angle + t));
+          const terminator = pixel(skyEdge(a, r, angle + Math.atan2(y, x), Math.hypot(x, y)));
+          if (limb) arc.lineTo(...limb);
+          if (terminator) boundary.lineTo(...terminator);
         }
         const lit = new Path2D(arc);
         lit.addPath(boundary);
@@ -790,7 +796,7 @@ async function load() {
     } else ctx.stroke(disk);
     let scene = layers.get(canvas);
     if (scene?.anchor !== a) {
-      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale) };
+      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens) };
       layers.set(canvas, scene);
     }
     ctx.drawImage(scene.layer, -x0, -y0);
@@ -823,14 +829,14 @@ async function load() {
       }).catch(reportError);
       return "시선 방향 표고를 읽는 중";
     }
-    return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
+    return `${r.frame} · ${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
   function errors(r, site) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
     if (!moon) return axes;
     const { fraction, angle, trend } = r.light;
-    const center = project(site, { az: r.azimuth, alt: r.altitude }, focal);
-    const edge = angle === null ? null : project(site, skyEdge(site, r, angle), focal);
+    const center = project(site, { az: r.azimuth, alt: r.altitude }, focal, lens);
+    const edge = angle === null ? null : project(site, skyEdge(site, r, angle), focal, lens);
     const direction = center && edge ? Math.atan2(center[1] - edge[1], edge[0] - center[0]) * 180 / Math.PI : null;
     const change = trend === "waxing" ? "차오름" : trend === "waning" ? "기울어감" : "전환점";
     return `밝은 면적 ${(fraction * 100).toFixed(2)}% · ${change} · ` +

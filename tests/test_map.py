@@ -416,19 +416,45 @@ class MapTests(unittest.TestCase):
         expect(y).to_have_value("0.02")
         expect(self.q("[name=offsetXDeg]")).to_have_value("0.7")
         expect(self.q("[name=offsetYDeg]")).to_have_value("-1")
-        box = self.q("#tolerance")
-        bounds = box.bounding_box()
+        # 선 두께를 제외하고 SVG 경로가 실제 사진에서 차지하는 범위를 잰다.
+        def projected_bounds():
+            return self.q("#tolerance path").evaluate("""path => {
+                const box = path.getBBox(), scale = path.getScreenCTM();
+                return {width: box.width * scale.a, height: box.height * scale.d};
+            }""")
+
+        bounds = projected_bounds()
         self.assertGreater(bounds["width"], 9 * bounds["height"])
         x.fill("0")
-        self.assertEqual(box.bounding_box()["width"], 0)
-        self.assertGreater(box.bounding_box()["height"], 0)
+        line = projected_bounds()
+        self.assertEqual(line["width"], 0)
+        self.assertGreater(line["height"], 0)
         y.fill("0")
-        self.assertEqual(box.bounding_box()["height"], 0)
+        self.assertEqual(projected_bounds(), {"width": 0, "height": 0})
         axes.select_option("both")
         x.fill("0.3")
         self.page.reload()
         axes.select_option("split")
         expect(y).to_have_value("0.3")
+
+    def test_frame_placement_keeps_gap_and_restores(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("4")
+        expect(self.q("#marker")).to_be_hidden()
+        self.q("#placeFront").click()
+        frame = self.q("#frame")
+        size = frame.bounding_box()
+        frame.click(position={"x": size["width"] / 3, "y": size["height"] * 2 / 3})
+        expect(self.q("#marker")).to_be_visible()
+        self.assertAlmostEqual(float(self.q("[name=frameX]").input_value()), 100 / 3, delta=0.5)
+        self.q("[name=frameY]").fill("66.6667")
+        self.page.reload()
+        expect(self.q("[name=frameY]")).to_have_value("66.6667")
+        expect(self.q("#marker")).to_be_visible()
+        self.q("#resetFront").click()
+        expect(self.q("#marker")).to_be_hidden()
+        expect(self.q("[name=offsetXDeg]")).to_have_value("0")
+        expect(self.q("[name=offsetYDeg]")).to_have_value("4")
 
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
@@ -634,6 +660,8 @@ class MapTests(unittest.TestCase):
 
     def test_plan_file_preview_copy_and_cancel(self):
         self.settings()
+        self.q("[name=frameX]").fill("35")
+        self.q("[name=frameY]").fill("65")
         self.q("[data-axes]").select_option("split")
         self.q("[name=toleranceDeg]").fill("0")
         self.q("[name=toleranceYDeg]").fill("0.02")
