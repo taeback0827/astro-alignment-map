@@ -196,6 +196,33 @@ class MapTests(unittest.TestCase):
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth-innerWidth"), 1)
             expect(self.q("#clock")).to_be_visible()
 
+    def test_roof_plan_and_visibility(self):
+        self.settings()
+        self.q('[name="foreground"]').select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.reload()
+        expect(self.q("#precision")).to_contain_text("LoD2.2")
+        plan = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+        self.assertAlmostEqual(plan["latitude"], 51.997634, places=6)
+        self.assertAlmostEqual(plan["longitude"], 4.367144, places=6)
+        self.assertEqual(plan["elevationM"], 11.29)
+        expect(self.q("#sightline")).to_contain_text("구도 일치")
+        expect(self.q("#coverage")).to_contain_text("구도 후보 1곳")
+        self.q("#roofMinute").fill("900")
+        expect(self.q("#coverage")).to_contain_text("구도 후보 0곳")
+        expect(self.q('[name="startTime"]')).to_have_value("15:00")
+        self.q("#cameras button").nth(4).click()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33690")
+        self.q("#corners button").nth(2).click()
+        self.q("#cameras button").last.click()
+        expect(self.q("#coverage")).to_contain_text("자료 부족 121곳")
+        expect(self.q("#sightline")).to_contain_text("26270 높이 없음")
+        self.q("#corners button").last.click()
+        expect(self.q("#inspection")).to_be_hidden()
+        expect(self.q('[name="elevationM"]')).to_have_value("")
+        self.assertIsNone(self.page.evaluate("localStorage.getItem('shootingPlan')"))
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False

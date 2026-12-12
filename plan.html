@@ -10,6 +10,7 @@
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="plan.js"></script>
+  <script type="module" src="roof-map.js"></script>
 </head>
 <body>
   <main>
@@ -19,6 +20,35 @@
       <span><a href="./">호숫가 예제</a> · <a href="fuji.html">후지산 정렬 지도</a></span>
     </header>
     <p>능선이나 지붕에서 천체에 맞출 지점 한 곳의 좌표와 해발을 입력하세요. 기본값은 후지산 부근의 연습용 값이며 이 브라우저에 저장됩니다.</p>
+    <section id="roofs" hidden>
+      <header>
+        <h2>델프트 · 지붕 기준점</h2>
+        <label><input type="checkbox" id="streets"> 도로 지도 켜기 (온라인)</label>
+      </header>
+      <p>지도에서 주황색 지붕 끝을 고르면 아래 촬영 계획에 저장됩니다. 회색 외곽은 높이를 알 수 없습니다.</p>
+      <div class="roofLayout">
+        <div id="roofMap" aria-label="델프트 지붕과 촬영 표본 지도"></div>
+        <div>
+          <div class="tools" id="corners"></div>
+          <p id="precision" role="status"></p>
+          <div id="inspection" hidden>
+            <button type="button" id="delftTime">예제 적용 · 2026-12-20 14:40 암스테르담 · 카메라 해발 1.65 m</button>
+            <label id="roofTime" for="roofMinute"></label>
+            <input type="range" min="0" id="roofMinute">
+            <div id="cameras" class="tools"></div>
+            <button type="button" id="zoomSample">선택한 표본 주변 확대</button>
+            <button type="button" id="zoomAll">전체 보기</button>
+            <p id="coverage"></p>
+            <p id="sightline" role="status"></p>
+            <canvas id="eye" width="600" height="260" aria-label="눈높이 구도 · 십자는 지붕점, 노란 점은 천체 중심"></canvas>
+          </div>
+        </div>
+      </div>
+      <p>초록은 구도 후보, 빨강은 가림, 사선은 자료 부족, 흰색은 그 외 표본입니다. 눈높이 십자는 지붕점, 노란 점은 천체 중심입니다.
+        대지 표고는 건물을 누르면 보입니다. 예제는 평지 0.05 m를 가정합니다. 네 건물 외 장애물·수면·접근은 미확인입니다.</p>
+      <p><a href="https://docs.3dbag.nl/en/copyright/">© 3DBAG by tudelft3d and 3DGI</a> ·
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 지붕과 외곽 발췌·좌표 변환</p>
+    </section>
     <form id="plan" autocomplete="off" novalidate>
       <div>
         <fieldset>

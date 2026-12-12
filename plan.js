@@ -63,6 +63,7 @@ if (form) {
       try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
       angles.textContent = "";
       result.textContent = errors.join(" ");
+      form.dispatchEvent(new Event("planchange"));
       return;
     }
 
@@ -106,6 +107,7 @@ if (form) {
       result.textContent += " 전체 윤곽은 미확인입니다. 관측 시각과 위치에 따른 겉보기 크기와 방향이 필요합니다.";
     }
     if (!stored) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
+    form.dispatchEvent(new Event("planchange"));
   }
 
   function move(event) {

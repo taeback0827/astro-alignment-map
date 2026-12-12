@@ -1,4 +1,19 @@
 a, #angles, #result { color: #00645e; }
+#roofs { margin-bottom: 20px; padding: 14px; background: white; border-radius: 12px; }
+#streets { width: auto; height: auto; vertical-align: middle; }
+.roofLayout { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+#roofMap { min-width: 0; height: 440px; border-radius: 8px; background: #edf3ec; }
+#zoomSample, #zoomAll { margin-top: 10px; }
+#roofs button { padding: 8px 10px; font-size: 14px; }
+#roofs button[aria-pressed="true"] { background: #153a40; outline: 2px solid #ffaf43; }
+#eye { width: 100%; display: block; }
+#roofTime { display: block; margin-top: 12px; }
+#roofMinute { height: 26px; }
+#roofs p { margin: 10px 0; }
+@media (max-width: 760px) {
+  .roofLayout { grid-template-columns: minmax(0, 1fr); }
+  #roofMap { height: 300px; }
+}
 header { flex-wrap: wrap; }
 h2 { margin: 0; font-size: 20px; }
 p { text-align: left; line-height: 1.6; }
