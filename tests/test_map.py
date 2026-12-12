@@ -764,10 +764,19 @@ class MapTests(unittest.TestCase):
         expect(sites.last.locator("input").last).to_have_value("")
         travel.fill("16")
         expect(fixed).to_contain_text("종료 01:13까지 1분 부족")
-        fixed.locator("select").select_option(label="출입 제한")
+        closed = {"kind": "closed", "zone": "고정 위치", "source": "합성 통제",
+                  "points": [[35.335, 138.896], [35.336, 138.896], [35.336, 138.897], [35.335, 138.897]],
+                  "from": "2026-12-20T01:13+09:00", "until": "2026-12-20T01:14+09:00"}
+        self.q("#accessFile").set_input_files({"name": "closed.json", "mimeType": "application/json",
+                                               "buffer": json.dumps([closed]).encode()})
+        expect(fixed).to_contain_text("추천 제외 · 출입 통제")
+        expect(fixed).to_contain_text("1분 부족")
+        expect(sites.last).to_contain_text("접근 미확인")
         travel.fill("0")
-        expect(fixed).to_contain_text("출입 제한 · 추천 제외")
+        expect(fixed).to_contain_text("추천 제외 · 출입 통제")
         expect(fixed).to_contain_text("15분 여유")
+        self.q("#previous").click()
+        expect(fixed).to_contain_text("접근 미확인")
 
     def test_compare_wait_and_distance_from_same_pin(self):
         self.settings()
@@ -886,6 +895,39 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("체크")
         self.q("#addPoint").click()
         expect(self.q("#pointList input")).not_to_be_checked()
+
+    def test_walkway_access(self):
+        self.settings()
+        self.q('[name="offsetYDeg"]').fill("0.01")
+        self.q('[name="date"]').fill("2026-12-14")
+        self.q('[name="toleranceDeg"]').fill("1")
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q('[name="longitude"]').fill("139.73")
+        self.q("#pointList input").last.check()
+        self.q("#calculate").click()
+        self.q("#clock").fill("1199")
+        self.q("#accessPanel summary").click()
+        self.q("#accessFile").set_input_files(ROOT / "examples/access.json")
+        paths = self.q("#accessPaths")
+        expect(paths).to_contain_text("야간 개방 확인 · 100 m")
+        expect(paths).to_contain_text("야간 개방 미확인")
+        paths.locator("button").first.click()
+        expect(self.q("#pinText")).to_contain_text("야간 개방 확인")
+        self.q("#forward").click()
+        expect(paths).to_contain_text("통제 · 20 m")
+        expect(self.q("#geo .access-open")).to_have_count(2)
+        expect(self.q("#pinText")).to_contain_text("추천 제외 · 출입 통제")
+        self.q("#forecasts button").last.click()
+        expect(paths).to_be_empty()
+        expect(self.q("#candidate")).to_contain_text("접근 미확인")
+        self.q("#forecasts button").first.click()
+        expect(paths).to_contain_text("통제 · 20 m")
+        self.q("#fixCandidate").click()
+        expect(self.q("#pinText")).to_contain_text("접근 미확인")
+        self.q("#clock").fill("400")
+        expect(paths).to_be_empty()
+        expect(self.q("#pinText")).to_contain_text("접근 미확인")
 
     def test_time_map_and_pin(self):
         self.lake()
@@ -2521,6 +2563,26 @@ class MapTests(unittest.TestCase):
                 self.assertLessEqual(error, 1)
                 self.assertGreater(gap, 0)
                 self.assertLess(gap, 255)
+
+    def test_ground_access_does_not_change_terrain(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q('a[href="fuji.html"]').click()
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        water = dict(kind="water", zone="시험 구역", source="합성 수면",
+                     points=[[35, 138], [36, 138], [36, 139], [35, 139]],
+                     until="2026-12-20T00:42+09:00")
+        water["from"] = "2026-12-20T00:41+09:00"
+        self.q("#accessFile").set_input_files({"name": "water.json", "mimeType": "application/json",
+                                               "buffer": json.dumps([water]).encode()})
+        expect(self.q("#location")).to_contain_text("일치 · 추천 제외 · 수면")
+        self.q("#add-site").click()
+        self.q("#open-compare").click()
+        expect(self.q("#views .access")).to_contain_text("추천 제외 · 수면")
+        self.q("#compare-minute").fill("42")
+        expect(self.q("#views .access")).to_contain_text("접근 미확인")
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
