@@ -1,12 +1,15 @@
 import { currentPlan } from "./plan.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { buildings, latLon, obstruction, skyObstruction } from "./roof.js";
+import { buildings, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
 const fields = form.elements;
 const panel = $("#roofs");
 const slider = $("#roofMinute");
+const mode = $("#roofMode");
+const tripod = $("#tripod");
+let grid;
 const corners = buildings[0].ring.slice(0, 3);
 const cameras = [[-118.39, -56.52], [-104, -73], [-117, -40],
   [-97, -90], [85, -25], [-20, 100]];
@@ -29,6 +32,28 @@ function choose(point) {
 }
 
 function setup() {
+  const saved = roofSettings();
+  mode.value = saved.mode;
+  tripod.value = saved.tripod;
+  function setMode(value) {
+    mode.value = value;
+    saveRoofSettings(value, tripod.valueAsNumber);
+  }
+  mode.onchange = () => {
+    setMode(mode.value);
+    update();
+  };
+  fields.cameraM.addEventListener("input", () => {
+    if (!panel.hidden) setMode("direct");
+  });
+  tripod.oninput = () => {
+    saveRoofSettings(mode.value, tripod.valueAsNumber);
+    update();
+  };
+  loadDelftGrid().then(value => {
+    grid = value;
+    if (mode.value !== "flat") update();
+  });
   map = L.map("roofMap", { scrollWheelZoom: false, zoomAnimation: false, maxZoom: 21 });
   $("#zoomAll").onclick = () => map.fitBounds([...cameras, ...buildings.flatMap(b => b.ring)].map(latLon),
     { padding: [18, 18] });
@@ -56,9 +81,12 @@ function setup() {
     }).addTo(map).on("click", button.onclick).bindTooltip(label);
   }
   layer = L.layerGroup().addTo(map);
-  $("#delftTime").onclick = () => change({
-    date: "2026-12-20", timeZone: "Europe/Amsterdam", startTime: "14:40", startOccurrence: "", cameraM: 1.65,
-  });
+  $("#delftTime").onclick = () => {
+    setMode("flat");
+    change({
+      date: "2026-12-20", timeZone: "Europe/Amsterdam", startTime: "14:40", startOccurrence: "", cameraM: 1.65,
+    });
+  };
   slider.oninput = () => {
     const { label } = day[slider.valueAsNumber];
     change({ startTime: label.slice(0, 5), startOccurrence: label.length > 5 ? "2" : "" });
@@ -89,12 +117,13 @@ function preview(plan, result) {
   return true;
 }
 
-function draw(plan, target, search) {
+function draw(plan, target) {
   layer.clearLayers();
   $("#cameras").replaceChildren();
   const minute = day[slider.valueAsNumber];
   $("#roofTime").textContent = `${plan.date} ${minute.label} · ${plan.timeZone}`;
-  const sky = search.sky(minute.time);
+  const height = mode.value === "direct" ? plan.cameraM : tripod.valueAsNumber;
+  let sky;
   const anchor = latLon(target);
   const [x, y] = cameras[selected];
   const [east, north] = offset;
@@ -102,21 +131,33 @@ function draw(plan, target, search) {
   L.polyline([anchor, focus], { color: "#153a40", dashArray: "5 4", interactive: false }).addTo(layer);
   function check(point) {
     const ll = latLon(point);
+    const { eye, ground, terrain } = roofSight(point, target, grid, mode.value, height);
+    if (!Number.isFinite(eye) || eye >= target[2]) {
+      const status = Number.isFinite(eye) ? "자료 부족 · 기준점은 카메라보다 높아야 합니다." : terrain;
+      return { ll, status, unknown: true, color: "#798692", eye, ground };
+    }
+    const search = createSearch({ ...plan, cameraM: eye });
+    sky ??= search.sky(minute.time);
     const result = search.inspect(sky, ll);
-    const wall = obstruction(point, plan.cameraM, target, buildings);
-    const ray = result && skyObstruction(point, plan.cameraM, result.skyAzimuth, result.skyAltitude, buildings);
-    const causes = [wall, ray && "천체 방향 " + ray].filter(Boolean);
-    const blocked = causes.find(reason => reason.includes("건물 가림"));
+    const wall = obstruction(point, eye, target, buildings);
+    const ray = result && skyObstruction(point, eye, result.skyAzimuth, result.skyAltitude, buildings);
+    const causes = [wall, ray && "천체 방향 " + ray, terrain].filter(Boolean);
+    const blocked = causes.filter(reason => reason.includes("가림")).join(" · ");
     const unknown = !blocked && causes.find(reason => reason.includes("자료 부족"));
     const matched = !blocked && !unknown && result?.matched;
     const status = blocked || unknown || (!result ? "계산 범위 밖" :
+      (mode.value === "flat" ? "" : `${terrain} · `) +
       "표본 건물 통과 · 구도 " + (matched ? "일치" : "불일치"));
     const color = blocked ? "#ce4421" : unknown ? "#798692" : matched ? "#008074" : "white";
-    return { ll, result, status, unknown, matched, color };
+    return { ll, result, status, unknown, matched, color, eye, ground };
   }
-  function describe({ ll, status, result }) {
+  function describe({ ll, status, result, eye, ground }) {
     const visible = preview(plan, result ?? {});
-    $("#sightline").textContent = `${selected + 1}번 · ${status}` + (result
+    const site = mode.value === "flat" ? "평지 가정" :
+      Number.isFinite(ground) ? `지면 NAP ${ground} m` : "지면 미확인";
+    $("#sightline").textContent = `${selected + 1}번 · ${site}` +
+      (Number.isFinite(eye) ? ` · 카메라 NAP ${Number(eye.toFixed(4))} m` : "") +
+      ` · ${status}` + (result
       ? ` · 지붕 방위 ${result.bearing.toFixed(1)}° / 고도 ${result.altitude.toFixed(1)}°` : "") +
       (!visible && result ? " · 천체 중심은 화면 밖" : "") +
       ` · 촬영점 ${ll[0].toFixed(7)}°, ${ll[1].toFixed(7)}°`;
@@ -133,10 +174,14 @@ function draw(plan, target, search) {
       color: "#153a40", weight: focused ? 3 : 1, className: "roof-sample" })
       .addTo(layer).bindTooltip(sample.status).on("click", () => {
         offset = [dx, dy];
-        draw(plan, target, search);
+        draw(plan, target);
       });
   }
   $("#coverage").textContent = `선택점 주변 1 m 간격 · 121곳 중 구도 후보 ${count}곳 · 자료 부족 ${missing}곳`;
+  if (mode.value !== "flat") {
+    if (!grid) $("#coverage").textContent += grid === null ? " · AHN 파일을 읽지 못했습니다." : " · AHN 지면을 읽는 중";
+    else if (missing && !count) $("#coverage").textContent += " · 지면 또는 건물 높이가 빠진 곳은 후보에서 제외했습니다.";
+  }
   for (const [i, point] of cameras.entries()) {
     const { ll, status, unknown, color } = check(point);
     const dot = L.circleMarker(ll, { radius: 5, fillColor: color, fillOpacity: 1,
@@ -149,7 +194,7 @@ function draw(plan, target, search) {
       selected = i;
       offset = [0, 0];
       if (!map.getBounds().contains(ll)) map.panTo(ll);
-      draw(plan, target, search);
+      draw(plan, target);
       $("#cameras").children[i].focus({ preventScroll: true });
     };
     $("#cameras").append(button);
@@ -161,13 +206,14 @@ function draw(plan, target, search) {
 
 function update() {
   const opening = panel.hidden;
-  panel.hidden = fields.foreground.value !== "building";
+  panel.hidden = fields.foreground.disabled || fields.foreground.value !== "building";
   if (panel.hidden) return;
   if (!window.L) {
     $("#precision").textContent = "지도 파일을 읽을 수 없습니다.";
     return;
   }
   if (!map) setup();
+  $("#tripodLabel").hidden = mode.value !== "ground";
   if (opening) {
     map.invalidateSize();
     $("#zoomAll").click();
@@ -201,7 +247,11 @@ function update() {
     slider.max = day.length - 1;
     slider.value = minuteIndex(day, plan);
     slider.disabled = false;
-    draw(plan, corners[index], createSearch(plan));
+    if (mode.value === "ground" && !tripod.validity.valid) {
+      $("#sightline").textContent = "카메라 지상 높이를 0 m 이상으로 입력하세요.";
+      return;
+    }
+    draw(plan, corners[index]);
     $("#eye").hidden = false;
   } catch (error) {
     $("#sightline").textContent = error.message;
