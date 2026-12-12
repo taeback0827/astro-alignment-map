@@ -237,6 +237,33 @@ class MapTests(unittest.TestCase):
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth-innerWidth"), 1)
             expect(self.q("#clock")).to_be_visible()
 
+    def test_m31_outline_and_comparison(self):
+        tile = "\n".join([",".join(["858.99"] * 256)] * 256)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q('[name="target"]').select_option("M31")
+        self.q('[name="mode"]').select_option("outline")
+        self.q('[name="date"]').fill("2026-12-19")
+        self.q('[name="toleranceDeg"]').fill("0.25")
+        for focal, state in [("330", "윤곽 잘림"), ("150", "일치")]:
+            self.q('[name="focalLengthMm"]').fill(focal)
+            self.page.goto(self.root + "fuji.html?lat=35.2958&lon=138.8255")
+            expect(self.q("#minute")).to_be_enabled()
+            self.q("#minute").fill("77")
+            self.q("#grid button").nth(38).click()
+            expect(self.q("#location")).to_contain_text(state)
+            expect(self.q("#light")).to_contain_text("밤")
+            self.q("#add-site").click()
+            self.q("#open-compare").click()
+            expect(self.q("#comparison > p")).to_contain_text("전체 윤곽 판정")
+            expect(self.q("#views strong")).to_have_text("01:17 · " + state)
+            expect(self.q("#views .direction")).to_contain_text("태양 고도")
+            self.q("#comparison header button").click()
+            self.page.goto(self.root + "plan.html")
+            expect(self.q("[name=target]")).to_have_value("M31")
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False

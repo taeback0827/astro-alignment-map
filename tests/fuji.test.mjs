@@ -32,6 +32,14 @@ test("M31 중심이 들어와도 세로 반화각 2.08°에서는 윤곽이 잘�
   }
 });
 
+test("M31 화각 잘림은 이후 지형 자료가 비어 있어도 확인 가능", () => {
+  const site = viewpoint(m31, 35.2958, 138.8255, () => 858.99);
+  site.height = () => NaN;
+  const full = { ...m31, mode: "outline" };
+  assert.equal(alignment(full, site, time).state, "자료 부족");
+  assert.equal(alignment({ ...full, focalLengthMm: 330 }, site, time).state, "윤곽 잘림");
+});
+
 test("M31 중심선 밖 능선과 표고 결측은 전체 윤곽 후보에서 제외", () => {
   for (const [height, state] of [[6000, "천체 가림"], [NaN, "자료 부족"]]) {
     const site = viewpoint(m31, 35.2958, 138.8255, (lat, lon) => {

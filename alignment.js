@@ -127,7 +127,10 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
       if (margin(center) < Math.hypot(margin(major), margin(minor))) return { state: "윤곽 잘림" };
     }
   }
-  // 가장 먼 검사 지점에서도 인접한 윤곽 표본 간격을 약 30 m 이내로 둔다.
+  // 중심선과 타원 경계 모두 검사한다. 각간격을 거리로 환산한 표본 간격이다.
+  const centerLine = sight(site, azimuth, h / rad, limit, false);
+  if (centerLine.state === "가림") return { state: "천체 가림", trace: centerLine };
+  let missing = centerLine.state === "자료 부족" ? centerLine : null;
   const steps = Math.ceil(2 * Math.PI * a * limit / 30);
   for (let i = 0; i < steps; i++) {
     const t = 2 * Math.PI * i / steps;
@@ -138,10 +141,10 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
     const bearing = azimuth + Math.atan2(right, horizontal) / rad;
     const alt = Math.atan2(vertical, Math.hypot(horizontal, right)) / rad;
     const trace = sight(site, bearing, alt, limit, false);
-    if (trace.state !== "통과") {
-      return { state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
-    }
+    if (trace.state === "가림") return { state: "천체 가림", trace };
+    if (trace.state === "자료 부족") missing ??= trace;
   }
+  if (missing) return { state: "자료 부족", trace: missing };
 }
 
 export function alignment(plan, site, date) {
@@ -174,7 +177,8 @@ export function alignment(plan, site, date) {
   const overlap = moon && !outline && Math.acos(Math.min(1, forward)) / rad <= radius;
   if (moon && !outline && plan.offsetXDeg === 0 && plan.offsetYDeg === 0 && !overlap) return result;
   const limit = Math.max(15000, site.distance + 2000);
-  const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : [0];
+  // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
+  const rays = !outline ? [0] : moon ? [-1, -0.5, 0, 0.5, 1] : [];
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
     const alt = altitude - edge * Math.sqrt(1 - t * t);
