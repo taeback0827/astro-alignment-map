@@ -283,7 +283,11 @@
           <label>오른쪽 +X<input name="x" type="number" required step="any"></label>
           <label>위쪽 +Y<input name="y" type="number" required step="any"></label>
           <label>목표 간격<input name="gap" type="number" required step="any"></label>
+          <label>중심 허용 오차<select data-axes>
+            <option value="both">함께 설정</option><option value="split">좌우·상하 따로</option>
+          </select></label>
           <label>중심 ±°<input name="center" type="number" required min="0" max="90" step="any"></label>
+          <label hidden>상하 Y (±°)<input name="toleranceYDeg" type="number" required min="0" max="90" step="any" disabled></label>
           <label>접촉 ±°<input name="contact" type="number" required min="0" max="0.2" step="any"></label>
         </div>
         <div class="tools">

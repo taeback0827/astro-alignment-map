@@ -103,12 +103,15 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 예상 사진 중앙의 십자가 전경 기준점입니다. 천체 중심을 끌거나 간격을 숫자로 입력하세요. 오른쪽과 위쪽이 양수이고 점선 안은 두 축 모두 허용 오차 이내입니다. 센서가 36 × 24 mm일 때 초점거리를 18 mm에서 36 mm로 바꾸면 가로 화각이 90°에서 약 53.13°로 좁아집니다. 직선 투영 렌즈를 가정해 각 축의 화각을 `2 × atan(센서 길이 / (2 × 초점거리))`로 구합니다.
 
+긴 처마와의 세로 간격만 더 정확히 맞추려면 **중심 허용 오차 → 좌우·상하 따로**를 고르세요. 좌우 ±0.20°, 상하 ±0.02°라면 목표에서 오른쪽 0.18°, 위 0.01°는 맞지만 위 0.03°는 벗어납니다. 경계도 포함합니다. 한 축이 0°면 사진에 선으로, 두 축이 0°면 점으로 표시합니다. **함께 설정**으로 돌아가면 좌우 값을 두 축에 쓰고 중심 간격은 유지합니다. 달 아랫끝 접촉은 접촉 허용 오차로 판정하며 중심 오차는 참고용입니다.
+
 기존 단일 계획은 ① 한 곳으로 열립니다. `options.points`의 각 ID에 단일 지점과 높이 출처를 저장하며, 선·면은 해당 항목의 `shape`에 꼭짓점, 높이 출처와 선택 규칙을 함께 저장합니다. `plan.js`의 `readPlan()`은 체크한 전경이 하나일 때만 다음 객체를 반환합니다. `readPlan(id)`는 체크한 전경 중 해당 ID만 반환하고, 없으면 `null`입니다.
 
 - `foreground`(`mountain` 또는 `building`), `latitude`, `longitude`(도), `elevationM`(기준점 해발 m), `cameraM`(카메라 해발 m), `radiusKm`(탐색 반경 km)
 - `target`(`moon` 또는 `M31`), `date`(현지 YYYY-MM-DD), `startTime`(현지 HH:mm), `startOccurrence`(서머타임 종료로 반복되는 두 번째 시각은 `"2"`, 기본은 빈 값), `timeZone`(예: `Asia/Tokyo`)
 - `sensorWidthMm`, `sensorHeightMm`, `focalLengthMm`(모두 mm)
-- `offsetXDeg`, `offsetYDeg`(중심 간격), `toleranceDeg`(각 축의 ±오차), `mode`(`center` 중심 정렬 또는 `outline` 전체 윤곽 포함)
+- `offsetXDeg`, `offsetYDeg`(중심 간격), `toleranceDeg`(공통 ±오차), `mode`(`center` 중심 정렬 또는 `outline` 전체 윤곽 포함)
+- 축별 설정에는 `toleranceXDeg`(좌우)와 `toleranceYDeg`(상하)를 추가합니다. `readPlan()`은 예전 계획을 그대로 반환하고, 축별 값이 없으면 계산할 때 `toleranceDeg`를 두 축에 적용합니다.
 
 표식은 천체의 실제 크기를 나타내지 않습니다. 전체 윤곽 포함을 선택하면 [후지산 정렬 지도](fuji.html)에서 확인하세요. 설정 화면의 시간별 예상 촬영지는 중심 정렬만 지원합니다. 가상 호숫가의 후보 범위는 이 계획과 별개입니다.
 

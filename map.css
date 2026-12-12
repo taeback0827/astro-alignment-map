@@ -228,6 +228,19 @@ p { text-align: center; word-break: keep-all; }
 #views strong { display: block; margin: 4px 0 8px; color: #943e20; }
 #views .matched { color: #00655f; }
 #views button { display: block; width: 100%; margin-top: 6px; }
+.tolerance {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  outline: 1px dashed #fff3b5;
+  background: #ffdf9d24;
+}
+.tolerance[data-shape="line"] { outline: 1px solid white; }
+.tolerance[data-shape="point"] {
+  outline: none;
+  box-shadow: 0 0 0 2px white, 0 0 0 3px #153a40;
+  border-radius: 50%;
+}
 .photo {
   position: relative;
   width: 100%;

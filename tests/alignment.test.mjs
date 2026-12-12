@@ -12,6 +12,31 @@ const plan = {
 const times = localMinutes("2026-12-20","Asia/Tokyo");
 const sample = times[72].time;
 
+test("달과 M31의 후보 경계와 고정 위치는 좌우·상하 오차를 따로 검사한다", () => {
+  for (const target of ["moon", "M31"]) {
+    const options = {...plan,target,toleranceXDeg:0.2,toleranceYDeg:0.02};
+    const m = createSearch(options);
+    const sky = m.sky(sample);
+    const at = (offsetXDeg,offsetYDeg) =>
+      createSearch({...plan,target,offsetXDeg,offsetYDeg}).candidate(sky).ll;
+    for (const [x,y,expected] of [[0.18,0.01,true],[-0.20,0.02,true],[0.01,0.03,false]]) {
+      const ll = at(x,y);
+      assert.equal(m.inspect(sky,ll).matched,expected);
+      assert.equal(Boolean(m.matches(sky,ll)),expected);
+    }
+    const ring = m.region(sky,m.candidate(sky)).map(ll=>m.inspect(sky,ll));
+    assert.ok(ring.every(p=>p.matched && Math.abs(p.y)<=0.0200001));
+    assert.ok(ring.some(p=>p.x>0.19999 && p.y>0.01999));
+    const line = createSearch({...options,toleranceXDeg:0});
+    assert.ok(line.matches(sky,at(0,0.01)));
+    assert.equal(line.matches(sky,at(0.001,0.01)),null);
+    const path = line.region(sky,line.candidate(sky));
+    assert.ok(path.length >= 2 && path.every(ll=>line.matches(sky,ll)));
+    const point = createSearch({...options,toleranceXDeg:0,toleranceYDeg:0});
+    assert.deepEqual(point.region(sky,point.candidate(sky)),[]);
+  }
+});
+
 test("현지 날짜, 자정, 서머타임 누락과 중복", () => {
   assert.equal(sample.toISOString(), "2026-12-19T16:12:00.000Z");
   assert.equal(times.length,1440);

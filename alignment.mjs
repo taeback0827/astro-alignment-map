@@ -70,16 +70,26 @@ export function minuteIndex(rows, plan) {
   return index;
 }
 
+export function centerLimits({toleranceDeg, toleranceXDeg = toleranceDeg, toleranceYDeg = toleranceDeg}) {
+  return {x:toleranceXDeg, y:toleranceYDeg};
+}
+
+export function centerMatches(limits, dx, dy) {
+  return Math.abs(dx)<=limits.x+epsilon && Math.abs(dy)<=limits.y+epsilon;
+}
+
 export function createSearch(plan) {
   const A = globalThis.Astronomy;
   if (!A) throw new Error("천문 계산 파일을 읽을 수 없습니다.");
   const {latitude, longitude, elevationM, cameraM, radiusKm, focalLengthMm, target,
-    sensorWidthMm,sensorHeightMm,offsetXDeg:x,offsetYDeg:y,toleranceDeg:tol} = plan;
+    sensorWidthMm,sensorHeightMm,offsetXDeg:x,offsetYDeg:y} = plan;
+  const limits = centerLimits(plan);
+  const {x:tx,y:ty} = limits;
   if (![latitude,longitude,elevationM,cameraM,radiusKm,focalLengthMm,sensorWidthMm,
-    sensorHeightMm,x,y,tol].every(Number.isFinite) || !["moon","M31"].includes(target))
+    sensorHeightMm,x,y,tx,ty].every(Number.isFinite) || !["moon","M31"].includes(target))
     throw new Error("좌표, 천체, 장비 설정을 확인하세요.");
   if (elevationM <= cameraM) throw new Error("기준점은 카메라보다 높아야 합니다. 건물은 지붕 끝의 해발 높이를 입력하세요.");
-  if (Math.abs(longitude)>180 || tol<0 || tol>90 || Math.min(focalLengthMm,sensorWidthMm,sensorHeightMm)<=0)
+  if (Math.abs(longitude)>180 || Math.min(tx,ty)<0 || Math.max(tx,ty)>90 || Math.min(focalLengthMm,sensorWidthMm,sensorHeightMm)<=0)
     throw new Error("경도, 허용 오차, 렌즈와 센서 크기를 확인하세요.");
   if (Math.abs(latitude)>83 || radiusKm>100 || radiusKm<=0)
     throw new Error("위도 ±83° 이내, 반경 100 km 이내의 구역을 선택하세요.");
@@ -162,16 +172,17 @@ export function createSearch(plan) {
   const clamp = (value,limit) => Math.max(-limit,Math.min(value,limit));
   function limit(s) {
     // 달 중심 겹침을 고르면 사각 허용 범위를 달 원반으로 제한.
-    return target==="moon" && x===0 && y===0 ? deg(Math.asin(1737400/s.distance)) : Infinity;
+    return target==="moon" && !plan.moonCriterion && x===0 && y===0 ? deg(Math.asin(1737400/s.distance)) : Infinity;
   }
   function offset(s,i,n) {
     const a = 2*Math.PI*i/n, cx = Math.cos(a), cy = Math.sin(a);
-    const r = Math.min(limit(s),tol/Math.max(Math.abs(cx),Math.abs(cy)));
-    return [clamp(x+r*cx,halfX),clamp(y+r*cy,halfY)];
+    const dx = tx*cx, dy = ty*cy;
+    const r = Math.min(limit(s)/Math.hypot(dx,dy),1/Math.max(Math.abs(cx),Math.abs(cy)));
+    return [clamp(x+r*dx,halfX),clamp(y+r*dy,halfY)];
   }
   function candidate(s) {
     const center = solve(s,x,y);
-    if (center || !tol || s.altitude < minCandidateAltitude) return center;
+    if (center || (!tx && !ty) || s.altitude < minCandidateAltitude) return center;
     let closest = null;
     for (let i=0;i<8;i++) {
       const pt = solve(s,...offset(s,i,8));
@@ -180,10 +191,13 @@ export function createSearch(plan) {
     return closest;
   }
   function region(s,seed) {
-    if (!seed || tol===0) return [];
+    if (!seed || (!tx && !ty)) return [];
     const ring = [];
     for (let i=0;i<64;i++) {
-      const [sx,sy] = offset(s,i,64);
+      // 폭이 없는 구간은 한쪽 끝에서 다른 끝까지 한 번만 따라간다.
+      const t = 2*i/63-1;
+      const [sx,sy] = tx && ty ? offset(s,i,64) :
+        [clamp(x+t*Math.min(tx,limit(s)),halfX),clamp(y+t*Math.min(ty,limit(s)),halfY)];
       let point = solve(s,sx,sy);
       if (!point) {
         let lo=0,hi=1;
@@ -200,7 +214,7 @@ export function createSearch(plan) {
   }
   function accepted(s,p) {
     if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
-    return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
+    return centerMatches(limits,p.x-x,p.y-y) && p.error<=limit(s)+epsilon ? p : null;
   }
   const matches = (s,ll) => accepted(s,project(s,ll));
   function inspect(s,ll) {

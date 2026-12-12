@@ -1,8 +1,60 @@
 import { moonTarget, terrainDepths } from "./alignment.js";
+import { centerLimits } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
 
 const rad = Math.PI / 180;
 const round = value => Number(value.toFixed(7));
+
+export function drawTolerance(box, plan, goal) {
+  const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
+  const { x, y } = goal;
+  const { x: tx, y: ty } = centerLimits(plan);
+  const position = (angle, size) => {
+    const limit = Math.atan(size / (2 * focal)) / rad;
+    if (angle <= -limit) return 0;
+    if (angle >= limit) return 100;
+    return 50 + 100 * focal * Math.tan(angle * rad) / size;
+  };
+  const left = position(x - tx, width), right = position(x + tx, width);
+  const top = position(-y - ty, height), bottom = position(-y + ty, height);
+  box.hidden = Math.abs(x) > Math.atan(width / (2 * focal)) / rad + tx ||
+    Math.abs(y) > Math.atan(height / (2 * focal)) / rad + ty;
+  box.dataset.shape = tx && ty ? "area" : tx || ty ? "line" : "point";
+  box.style.left = `${left}%`;
+  box.style.top = `${top}%`;
+  box.style.width = `${right - left}%`;
+  box.style.height = `${bottom - top}%`;
+}
+
+export function toleranceEditor(form, plan) {
+  const mode = form.querySelector("[data-axes]");
+  const x = form.elements.toleranceDeg ?? form.elements.center;
+  const y = form.elements.toleranceYDeg;
+  const label = x.labels[0].firstChild;
+  const common = label.textContent;
+  if (plan) {
+    const limits = centerLimits(plan);
+    x.value = limits.x;
+    y.value = limits.y;
+    if (plan.toleranceXDeg !== undefined || plan.toleranceYDeg !== undefined) mode.value = "split";
+  }
+  function sync() {
+    const split = mode.value === "split";
+    label.textContent = split ? "좌우 X (±°)" : common;
+    if (split && !y.value) y.value = x.value;
+    y.labels[0].hidden = y.disabled = !split;
+  }
+  sync();
+  mode.oninput = () => {
+    y.value = x.value;
+    sync();
+  };
+  return () => ({
+    toleranceDeg: x.valueAsNumber,
+    toleranceXDeg: y.disabled ? undefined : x.valueAsNumber,
+    toleranceYDeg: y.disabled ? undefined : y.valueAsNumber,
+  });
+}
 
 export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   dialog.querySelector(".placement")?.remove();
@@ -15,7 +67,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   fields.date.value = plan.date;
   unit.value = initial.unit;
   rule.value = plan.moonCriterion;
-  fields.center.value = plan.toleranceDeg;
+  const tolerances = toleranceEditor(form, plan);
   fields.contact.value = plan.contactToleranceDeg;
   gap.value = initial.gap;
   x.value = initial.x;
@@ -31,7 +83,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     coordinates([plan.latitude, plan.longitude, plan.elevationM]);
   reference.add(new Option(current, ""));
   const change = () => ({
-    moonCriterion: rule.value, toleranceDeg: fields.center.valueAsNumber,
+    moonCriterion: rule.value, ...tolerances(),
     contactToleranceDeg: fields.contact.valueAsNumber,
     placement: { x: x.valueAsNumber, y: y.valueAsNumber, gap: gap.valueAsNumber, unit: unit.value,
       segment: reference.value === "" ? initial.segment : candidates[reference.value].segment },
@@ -55,13 +107,17 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     photos.forEach((photo, i) => {
       const { result, anchor } = scene(i);
       const target = photo.querySelector(".target");
+      const bounds = photo.querySelector(".tolerance");
       const note = photo.nextElementSibling;
       target.hidden = !Number.isFinite(result.radiusDeg) || !form.checkValidity();
       if (target.hidden) {
+        bounds.hidden = true;
         note.textContent = "달 배치 미확인";
         return;
       }
-      const goal = moonTarget(change(), result.radiusDeg);
+      const draft = change();
+      const goal = moonTarget(draft, result.radiusDeg);
+      drawTolerance(bounds, { ...plan, ...draft }, goal);
       const left = 50 + 100 * focal * Math.tan(goal.x * rad) / width;
       const top = 50 - 100 * focal * Math.tan(goal.y * rad) / height;
       target.style.left = `${left}%`;
@@ -160,7 +216,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     const plane = document.createElement("div");
     plane.className = "plane";
     plane.append(...photo.childNodes);
-    plane.insertAdjacentHTML("beforeend", '<span class="target"></span><b class="point" hidden></b><b class="edge" hidden></b>');
+    plane.insertAdjacentHTML("beforeend", '<div class="tolerance"></div><span class="target"></span><b class="point" hidden></b><b class="edge" hidden></b>');
     photo.append(plane);
     photo.after(document.createElement("p"));
     function move(event) {

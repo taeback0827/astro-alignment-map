@@ -321,6 +321,21 @@ test("후지산 지형 표본에서 달의 방향과 중심 겹침을 구별", (
 const moon = { ...m31, target: "moon", focalLengthMm: 200, offsetYDeg: 0, toleranceDeg: 4 };
 const point = viewpoint(moon, 35.349496605, 138.852756342, () => 860.59);
 
+test("눈높이 사진은 목표 간격을 뺀 뒤 각 축의 경계를 포함한다", () => {
+  for (const target of ["moon", "M31"]) {
+    const options = { ...moon, target, moonCriterion: "center", toleranceXDeg: 0.2, toleranceYDeg: 0.02 };
+    const position = { azimuth: point.az, altitude: point.alt + 1, dist: 0.0026 };
+    const at = (x, y, toleranceXDeg = 0.2) => alignment({
+      ...options, offsetXDeg: -x, offsetYDeg: 1 - y, toleranceXDeg,
+    }, point, sample, position);
+    assert.ok(at(0.18, 0.01).error > 0);
+    assert.ok(at(-0.2, 0.02).error > 0);
+    assert.equal(at(0.01, 0.03).state, "불일치");
+    assert.ok(at(0, 0.01, 0).error > 0);
+    assert.equal(at(0.001, 0.01, 0).state, "불일치");
+  }
+});
+
 test("달 중심은 ±4° 안이지만 전경점과 원반 사이에 빈 하늘이 남는다", () => {
   const center = alignment({ ...moon, moonCriterion: "center" }, point, sample);
   assert.equal(center.state, "일치");
@@ -339,13 +354,15 @@ test("달 아래쪽 접촉은 위쪽 경계와 접촉 오차 밖을 제외하고
   const eq = Astronomy.Equator(Astronomy.Body.Moon, sample, point.observer, true, true);
   const { azimuth, altitude } = Astronomy.Horizon(sample, point.observer, eq.ra, eq.dec);
   const radius = Math.asin(1737.4 / (eq.dist * Astronomy.KM_PER_AU)) * 180 / Math.PI;
-  const contact = { ...moon, moonCriterion: "lower", contactToleranceDeg: 0.01 };
+  const contact = { ...moon, moonCriterion: "lower", contactToleranceDeg: 0.01,
+    toleranceXDeg: 0, toleranceYDeg: 0 };
   const at = (dy, options = {}) => alignment(contact,
     { ...point, az: azimuth, alt: altitude - dy, ...options }, sample);
   assert.ok(at(radius).error < 1e-9);
   assert.equal(at(-radius).error, undefined);
   assert.equal(at(radius + 0.011).error, undefined);
   assert.ok(at(radius + 0.009).error < 0.01);
+  assert.equal(at(radius + 0.009).centerMatch, false);
   assert.equal(at(radius, { az: azimuth + 0.1 }).error, undefined);
   assert.equal(at(radius, { height: () => 5500 }).state, "천체 가림");
   const disk = { ...moon, moonCriterion: "disk" };

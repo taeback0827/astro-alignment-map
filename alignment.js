@@ -1,4 +1,5 @@
 import { buildingRay } from "./roof.js";
+import { centerLimits, centerMatches } from "./alignment.mjs";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -536,7 +537,7 @@ export function alignment(plan, site, date, position, columns = []) {
   const dx = Math.abs(x - target.x);
   const dy = Math.abs(y - target.y);
   let error = Math.hypot(dx, dy);
-  let matches = dx <= plan.toleranceDeg && dy <= plan.toleranceDeg;
+  let matches = centerMatches(centerLimits(plan), dx, dy);
   if (moon) {
     const separation = Math.atan2(Math.hypot(right, up), forward) / rad;
     // 달 중심의 접평면에서 전경점과 최하단의 대원 각거리를 구한다.

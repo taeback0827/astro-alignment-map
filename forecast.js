@@ -1,4 +1,4 @@
-import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
+import { centerLimits, createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { alignment, buildingText, sampleAt, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
@@ -439,7 +439,10 @@ export function showForecast(settings) {
         const area = item===detail ? ring : item.model.region(row.sky,row.c).map(display);
         const origin = display([item.plan.latitude,item.plan.longitude]);
         L.polyline([origin,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
-        if (area.length) L.polygon(area,{className:"forecast-area",color,weight:2,dashArray,
+        const limits = centerLimits(item.plan);
+        if (area.length && (!limits.x || !limits.y)) {
+          L.polyline(area,{className:"forecast-area",color,weight:2,dashArray,interactive:false,smoothFactor:0}).addTo(view);
+        } else if (area.length) L.polygon(area,{className:"forecast-area",color,weight:2,dashArray,
           fillColor:compare ? color : "url(#estimated)",fillOpacity:compare ? 0.23 : 1,
           interactive:false,smoothFactor:0}).addTo(view);
         dot(point,"#92390c",8,"#ff9b34",3);
@@ -533,7 +536,8 @@ export function showForecast(settings) {
       clearSurvey();
       anchor = [plan.latitude,plan.longitude];
       name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
-      el("summary").textContent = `${result.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
+      const limits = centerLimits(plan);
+      el("summary").textContent = `${result.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
       for (const item of results) item.button.setAttribute("aria-pressed",item === result);
       if (pin) follow(false);
       pick(pin);

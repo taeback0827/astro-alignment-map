@@ -1,6 +1,7 @@
 import { showForecast } from "./forecast.js";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
+import { drawTolerance, toleranceEditor } from "./placement.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -43,8 +44,8 @@ export function saveReference(plan, id, source, placement) {
     if (saved.options.editing === id) Object.assign(saved, { latitude, longitude, elevationM });
   }
   if (placement) {
-    const { date, offsetXDeg, offsetYDeg, toleranceDeg } = plan;
-    Object.assign(saved, { date, offsetXDeg, offsetYDeg, toleranceDeg, placement });
+    const { date, offsetXDeg, offsetYDeg, toleranceDeg, toleranceXDeg, toleranceYDeg } = plan;
+    Object.assign(saved, { date, offsetXDeg, offsetYDeg, toleranceDeg, toleranceXDeg, toleranceYDeg, placement });
   }
   saved.moonCriterion = plan.moonCriterion;
   saved.contactToleranceDeg = plan.contactToleranceDeg;
@@ -91,7 +92,7 @@ function readStored() {
 
 const form = document.querySelector("#plan");
 if (form) {
-  const fields = [...form.querySelectorAll("input, select")];
+  const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
   const frame = document.querySelector("#frame");
   const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
@@ -106,6 +107,7 @@ if (form) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
+  const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update);
   const shapeResults = document.querySelector("#shapeResults");
   const editShape = document.querySelector("#editShape");
@@ -209,7 +211,7 @@ if (form) {
     }
     const errors = [];
     for (const field of fields) {
-      if (field.validity.valid) continue;
+      if (field.disabled || field.validity.valid) continue;
       let reason = "값을 입력하세요.";
       if (field.validity.customError) reason = field.validationMessage;
       if (field.validity.rangeUnderflow) reason = `${field.min} 이상으로 입력하세요.`;
@@ -233,6 +235,7 @@ if (form) {
     const plan = Object.fromEntries(fields.map(field =>
       [field.name, field.type === "number" ? field.valueAsNumber : field.value]
     ));
+    Object.assign(plan, tolerances());
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
@@ -255,7 +258,7 @@ if (form) {
     currentPlan = plan;
     stored = saveOptions(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
-      offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
+      offsetXDeg: x, offsetYDeg: y } = plan;
     const halfX = angle(width / 2, focal);
     const halfY = angle(height / 2, focal);
     overlap.setAttribute("aria-pressed", x === 0 && y === 0);
@@ -265,21 +268,11 @@ if (form) {
     frame.style.width = `min(100%, ${52 * width / height}vh)`;
 
     // 기준점이 광축에 있을 때 각 축의 각도를 센서 위 백분율로 바꾼다.
-    const position = (offset, size) => {
-      const limit = angle(size / 2, focal);
-      if (offset <= -limit) return 0;
-      if (offset >= limit) return 100;
-      return 50 + 100 * focal * Math.tan(offset / degrees) / size;
-    };
     const inside = Math.abs(x) <= halfX && Math.abs(y) <= halfY;
     marker.hidden = !inside;
-    marker.style.left = `${position(x, width)}%`;
-    marker.style.top = `${position(-y, height)}%`;
-    box.hidden = tolerance === 0 || Math.abs(x) > halfX + tolerance || Math.abs(y) > halfY + tolerance;
-    box.style.inset = [
-      position(-y - tolerance, height), position(-x - tolerance, width),
-      position(y - tolerance, height), position(x - tolerance, width),
-    ].map(value => `${value}%`).join(" ");
+    marker.style.left = `${50 + 100 * focal * Math.tan(x / degrees) / width}%`;
+    marker.style.top = `${50 - 100 * focal * Math.tan(y / degrees) / height}%`;
+    drawTolerance(box, plan, { x, y });
 
     const name = plan.target === "moon" ? "달" : "M31";
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
