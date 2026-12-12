@@ -133,6 +133,9 @@ class MapTests(unittest.TestCase):
         expect(self.q("#area")).to_have_attribute("points", "")
         self.minute(10)
         expect(results.first).to_have_text("② 가림")
+        expect(self.q("#status")).to_have_text("후보 범위")
+        expect(self.q("#candidates")).to_have_text("추천 지점 없음")
+        expect(self.q("#path-info")).to_be_hidden()
         self.minute(15)
         self.q("#all-layers").check()
         pin(500, 500)
@@ -145,6 +148,24 @@ class MapTests(unittest.TestCase):
         expect(results).to_have_count(0)
         expect(self.q("#area")).to_have_attribute("points", "")
         expect(self.q("#pin")).to_have_attribute("visibility", "visible")
+
+    def test_bad_foreground_does_not_disable_other_layers(self):
+        self.page.route("**/examples/lakeside.json", lambda route: route.fulfill(json=self.data))
+        options = self.data.pop("alternatives")
+        self.lake()
+        self.minute(15)
+        expect(self.q("#verdicts span")).to_have_text("① 일치")
+        self.data["alternatives"] = options
+        options[0]["regions"] = []
+        options[1]["regions"][0]["ring"] = [None]
+        self.lake()
+        self.minute(15)
+        self.q("#all-layers").check()
+        expect(self.q("#verdicts span")).to_have_text(["① 일치", "② 자료 오류", "③ 자료 오류", "④ 범위 밖"])
+        expect(self.q("#alternatives polygon")).to_have_count(1)
+        self.q("#layers input").nth(1).uncheck()
+        expect(self.q("#candidates button")).to_have_count(2)
+        expect(self.q("#path-info")).to_be_hidden()
 
     def test_compare_shared_time_without_moving_map(self):
         self.page.set_viewport_size({"width": 390, "height": 844})

@@ -54,16 +54,19 @@ function shootingWindows(frames, xy) {
   return rangesBetween(+slider.min, +slider.max, m => errorAt(frames, xy, m));
 }
 
+function validRing(r) {
+  return Array.isArray(r) && (!r.length || (r.length >= 4 &&
+    r.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) &&
+    r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]));
+}
+
 async function loadMap() {
   const response = await fetch("examples/lakeside.json");
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const { bounds, shoreline, walkway, places, frames: samples, alternatives } = await response.json();
   const frames = new Map();
   for (const frame of samples) {
-    const r = frame?.ring;
-    const valid = Array.isArray(r) && (!r.length || (r.length >= 4 &&
-      r.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) &&
-      r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]));
+    const valid = validRing(frame?.ring);
     if (frame?.time) frames.set(frame.time, valid ? frame : { ring: [], invalid: true });
   }
   const [left, bottom, right, top] = bounds;
@@ -87,7 +90,12 @@ async function loadMap() {
   const all = document.querySelector("#all-layers");
   const overlay = document.querySelector("#alternatives");
   const verdicts = document.querySelector("#verdicts");
-  const layers = [{ name: "앞턱" }, ...alternatives].map((option, i) => {
+  const options = Array.isArray(alternatives) ? alternatives.slice(0, 3) : [];
+  const layers = [{ name: "앞턱" }, ...options].map((option, i) => {
+    const invalid = i > 0 && (!Number.isFinite(option?.eastPerMinute) ||
+      !Array.isArray(option.regions) || !option.regions.length ||
+      !option.regions.every(shape => ["일치", "가림", "미확인"].includes(shape?.state) &&
+        validRing(shape.ring) && shape.ring.length));
     const number = "①②③④"[i];
     const dash = ["none", "18 8", "3 7", "18 6 3 6"][i];
     const label = document.createElement("label");
@@ -103,9 +111,9 @@ async function loadMap() {
     line.setAttribute("stroke-width", "5");
     line.setAttribute("stroke-dasharray", dash);
     sample.append(line);
-    label.append(input, `${number} ${option.name}`, sample);
+    label.append(input, `${number} ${option?.name ?? "전경"}`, sample);
     controls.append(label);
-    return { ...option, input, number, dash };
+    return { ...option, input, number, dash, invalid };
   });
   controls.onchange = event => {
     if (event.target === all) for (const { input } of layers) input.checked = all.checked;
@@ -120,11 +128,16 @@ async function loadMap() {
     overlay.replaceChildren();
     verdicts.textContent = !active.length ? "표시할 전경을 선택하세요." : pinned ? "고정 위치" : "지도를 눌러 전경별 판정을 확인하세요.";
     area.setAttribute("points", layers[0].input.checked ? points(ring) : "");
-    for (const { number, dash, regions, eastPerMinute } of active) {
+    let hasRange = false;
+    const errors = [];
+    for (const { number, dash, regions, eastPerMinute, invalid } of active) {
       let result = regions || ring.length ? "범위 밖" : state;
       const dx = regions ? eastPerMinute * (minute - 15) : 0;
-      const shapes = regions ?? [{ ring, state: "일치" }];
+      const shapes = invalid ? [] : regions ?? [{ ring, state: "일치" }];
+      if (invalid) result = "자료 오류";
+      if (invalid || (!regions && ["자료 오류", "미계산"].includes(state))) errors.push(number + " " + result);
       for (const shape of shapes) {
+        if (shape.state === "일치" && shape.ring.length) hasRange = true;
         if (pinned && contains(shape.ring, [pinned[0] - dx, pinned[1]])) result = shape.state;
         if (!regions) continue;
         const polygon = document.createElementNS(map.namespaceURI, "polygon");
@@ -137,7 +150,7 @@ async function loadMap() {
         polygon.setAttribute("fill-opacity", shape.state === "일치" ? ".32" : ".8");
         overlay.append(polygon);
       }
-      if (shapes[0].ring.length) {
+      if (shapes[0]?.ring.length) {
         const [x, y] = shapes[0].ring[0];
         const anchor = y < walkway[0][1] ? [x + dx + 38, y - 36] : [x + dx + 38, y + 16];
         const tag = document.createElementNS(map.namespaceURI, "text");
@@ -151,6 +164,10 @@ async function loadMap() {
         verdicts.append(row);
       }
     }
+    status.classList.toggle("active", hasRange);
+    const summary = hasRange ? "후보 범위" : active.length ? "후보 없음" : "전경 숨김";
+    status.textContent = active.length === 1 && active[0] === layers[0] ? state
+      : [hasRange || !errors.length ? summary : "", ...errors].filter(Boolean).join(" · ");
   }
   const siteMarkers = new Map();
   const placeRanges = new Map();
@@ -199,10 +216,10 @@ async function loadMap() {
   }
   pathInfo.onclick = highlightPath;
   segment.onclick = highlightPath;
-  function showSites(minute, ring) {
+  function showSites(minute, ring, state) {
     candidates.replaceChildren();
     excluded.replaceChildren();
-    pathInfo.hidden = !intersectsWalkway(ring, walkway);
+    pathInfo.hidden = !layers[0].input.checked || !intersectsWalkway(ring, walkway);
     if (pathInfo.hidden && pathSelected) highlightPath();
     const ranked = [];
     for (const place of places) {
@@ -248,7 +265,7 @@ async function loadMap() {
       row.append(choice);
       candidates.append(row);
     }
-    if (!ranked.length) candidates.textContent = ring.length ? "추천 지점 없음" : status.textContent;
+    if (!ranked.length) candidates.textContent = ring.length ? "추천 지점 없음" : state;
   }
 
   const { pause, jump } = playback(slider, button, showMinute);
@@ -315,10 +332,7 @@ async function loadMap() {
     const state = !frame ? "미계산" : frame.invalid ? "자료 오류" : ring.length ? "후보 범위" : "후보 없음";
     const minute = slider.valueAsNumber;
     showLayers(minute, ring, state);
-    const first = layers[0].input.checked;
-    status.classList.toggle("active", first ? ring.length > 0 : layers.some(layer => layer.input.checked));
-    status.textContent = first ? state : all.indeterminate ? "후보 범위" : "전경 숨김";
-    showSites(minute, first ? ring : []);
+    showSites(minute, ring, state);
     const current = ranges.some(({ start, end }) => start <= minute && minute <= end);
     availability.replaceChildren();
     if (restriction) {
