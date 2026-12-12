@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
+import { createSearch, localMinutes } from "../alignment.mjs";
+
+globalThis.Astronomy = Astronomy;
+const plan = {
+  latitude:35.36, longitude:138.73, elevationM:3776, cameraM:901.6, radiusKm:30,
+  sensorWidthMm:36, sensorHeightMm:24, focalLengthMm:200,
+  offsetXDeg:0, offsetYDeg:0, toleranceDeg:0.2, target:"moon", mode:"center"
+};
+const times = localMinutes("2026-12-20","Asia/Tokyo");
+const sample = times[72].time;
+
+test("현지 날짜, 자정, 서머타임 누락과 중복", () => {
+  assert.equal(sample.toISOString(), "2026-12-19T16:12:00.000Z");
+  assert.equal(times.length,1440);
+  const spring = localMinutes("2026-03-08","America/New_York");
+  const autumn = localMinutes("2026-11-01","America/New_York");
+  assert.equal(spring.length,1380);
+  assert.ok(!spring.some(t=>t.label==="02:30"));
+  assert.equal(autumn.length,1500);
+  assert.ok(autumn.some(t=>t.label==="01:30 (두 번째)"));
+});
+
+test("달과 M31의 방향을 독립 계산과 대조", () => {
+  // PyEphem 4.2.1, 기압 0, 기준점의 방위각·고도와 후보 위치의 방위각
+  for (const [target,az,alt,bearing] of [
+    ["moon",280.164879,10.668554,280.261049],
+    ["M31",309.335361,16.723032,309.382571]
+  ]) {
+    const model = createSearch({...plan,target});
+    const s = model.sky(sample);
+    const point = model.candidate(s);
+    assert.ok(Math.abs(s.azimuth-az)<0.001);
+    assert.ok(Math.abs(s.altitude-alt)<0.001);
+    assert.ok(Math.abs(point.bearing-bearing)<0.001);
+    assert.ok(model.matches(s,point.ll));
+    const ring = model.region(s,point);
+    assert.equal(ring.length,64);
+    for (const ll of ring) assert.ok(model.matches(s,ll));
+  }
+});
+
+test("후보를 고정한 뒤 같은 위치의 일치 시각을 역산", () => {
+  const m = createSearch(plan);
+  const c = m.candidate(m.sky(sample));
+  const hits = times.filter(t=>m.matches(m.sky(t.time),c.ll));
+  assert.deepEqual(hits.map(t=>t.label),["01:11","01:12","01:13"]);
+  assert.equal(m.candidate(m.sky(times[400].time)),null);
+  const raised = createSearch({...plan,offsetYDeg:2});
+  const sky = raised.sky(sample);
+  assert.ok(raised.candidate(sky).metres > c.metres);
+  assert.equal(raised.matches(sky,c.ll),null);
+});
+
+test("지붕 기준점과 카메라 높이 변경, 오차 0°", () => {
+  const roof = {...plan,latitude:35.681,longitude:139.767,elevationM:40,cameraM:8,radiusKm:2,toleranceDeg:0};
+  const m = createSearch(roof);
+  const s = m.sky(sample);
+  const c = m.candidate(s);
+  assert.ok(Math.abs(c.metres-183.47)<0.1);
+  assert.ok(m.matches(s,c.ll));
+  assert.deepEqual(m.region(s,c),[]);
+  const higher = createSearch({...roof,cameraM:12});
+  assert.ok(higher.candidate(higher.sky(sample)).metres < c.metres);
+  assert.throws(()=>createSearch({...roof,cameraM:40}),/카메라보다/);
+});
+
+test("탐색 반경과 화각에서 잘리는 구역도 동일한 투영 기준 적용", () => {
+  const m = createSearch({...plan,offsetXDeg:2,offsetYDeg:-2,toleranceDeg:3});
+  const s = m.sky(times[110].time);
+  const c = m.candidate(s);
+  assert.ok(c && m.matches(s,c.ll));
+  for (const ll of m.region(s,c)) assert.ok(m.matches(s,ll));
+  assert.throws(()=>createSearch({...plan,offsetYDeg:10}),/화각/);
+  assert.throws(()=>createSearch({...plan,mode:"outline"}),/윤곽/);
+  assert.throws(()=>createSearch({...plan,longitude:NaN}),/좌표/);
+});

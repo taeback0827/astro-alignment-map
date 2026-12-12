@@ -1,0 +1,242 @@
+import { createSearch, localMinutes } from "./alignment.mjs";
+
+const el = id => document.getElementById(id);
+const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
+const world = lon => ((lon % 360 + 540) % 360) - 180;
+
+function intervals(rows, score) {
+  const ranges = [];
+  rows.forEach((row, i) => {
+    const value = score(row);
+    if (value == null) return;
+    const last = ranges.at(-1);
+    if (!last || last.end !== i - 1) {
+      ranges.push({start:i, end:i, best:i, value});
+    } else {
+      last.end = i;
+      if (value < last.value) Object.assign(last, {best:i, value});
+    }
+  });
+  return ranges;
+}
+
+// 배경 타일 없이도 위치와 축척을 읽을 수 있는 좌표 격자
+function drawGrid(L, map, grid) {
+  grid.clearLayers();
+  const bounds = map.getBounds();
+  const {x,y} = map.getSize();
+  function ticks(min, max, pixels, draw) {
+    const span = (max-min)*125/pixels;
+    if (!Number.isFinite(span) || span<=0) return;
+    const unit = 10**Math.floor(Math.log10(span));
+    const step = [1,2,5,10].find(v => v*unit>=span)*unit;
+    for (let t=Math.ceil(min/step)*step; t<max; t+=step) draw(t);
+  }
+  const style = {color:"#8ba8ac", opacity:0.45, weight:1, interactive:false};
+  function line(start,end,point,angle) {
+    L.polyline([start,end],style).addTo(grid);
+    const pos = map.latLngToContainerPoint(point);
+    if (pos.x+40>x || pos.y+36>y || (pos.x<90 && pos.y<95)) return;
+    L.marker(point,{interactive:false,keyboard:false,icon:L.divIcon({
+      className:"degree",iconSize:[80,18],html:angle.toFixed(4)+"°"
+    })}).addTo(grid);
+  }
+  const n = bounds.getNorth(), s = bounds.getSouth(), w = bounds.getWest(), e = bounds.getEast();
+  ticks(w,e,x,lon => line([s,lon],[n,lon],[map.containerPointToLatLng([0,16]).lat,lon],world(lon)));
+  ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([42,0]).lng],lat));
+}
+
+export function showForecast(plan) {
+  const L = globalThis.L;
+  if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
+  const model = createSearch(plan);
+  const rows = localMinutes(plan.date,plan.timeZone);
+  const start = rows.findIndex(r => r.label === plan.startTime);
+  if (start<0) throw new Error("지정한 현지 시각이 없습니다. 날짜와 시간대를 확인하세요.");
+  for (const row of rows) {
+    row.sky = model.sky(row.time);
+    row.c = model.candidate(row.sky);
+  }
+  const anchor = [plan.latitude,plan.longitude];
+  const display = ([lat,lon]) => [lat,plan.longitude+world(lon-plan.longitude)];
+  const name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
+  const body = plan.target==="moon" ? "달" : "M31";
+  const mode = plan.offsetXDeg===0 && plan.offsetYDeg===0 ? "중심 겹침" :
+    `좌우 ${plan.offsetXDeg}° · 상하 ${plan.offsetYDeg}°`;
+  el("summary").textContent = `${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
+  const clock = el("clock");
+  clock.max = rows.length-1;
+  let timer, pin, ring, tiles, map, ranges;
+  const offline = "좌표 지도 · 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.";
+  el("tileNote").textContent = offline;
+  el("tiles").setAttribute("aria-pressed",false);
+  el("tiles").textContent = "배경 지도 켜기";
+  el("editor").hidden = true;
+  el("forecast").hidden = false;
+
+  function pause() {
+    clearInterval(timer);
+    timer = null;
+    el("animate").textContent = "재생";
+  }
+  function close() {
+    pause();
+    map?.remove();
+    el("forecast").hidden = true;
+    el("editor").hidden = false;
+    el("calculate").focus();
+  }
+  try {
+    map = L.map("geo",{minZoom:4,maxZoom:21,zoomAnimation:false}).setView(anchor,12);
+    L.control.scale({imperial:false}).addTo(map);
+    const grid = L.layerGroup().addTo(map);
+    const view = L.layerGroup().addTo(map);
+    const refresh = () => { if (!tiles) drawGrid(L,map,grid); };
+    map.on("moveend",refresh);
+    map.on("resize",() => { if (tracking()) near(); else refresh(); });
+    el("tiles").onclick = () => {
+      pause();
+      if (tiles) {
+        tiles.off("tileerror").remove();
+        tiles = null;
+        refresh();
+        el("tileNote").textContent = offline;
+      } else {
+        grid.clearLayers();
+        el("tileNote").textContent = "OpenStreetMap 배경 · 지형과 출입 가능 여부는 별도 확인이 필요합니다.";
+        tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+          maxZoom:21,maxNativeZoom:19,
+          attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+        }).on("tileerror",() => {
+          el("tileNote").textContent = "배경 일부를 읽지 못했습니다. 배경을 끄면 좌표 격자를 볼 수 있습니다.";
+        }).addTo(map);
+      }
+      el("tiles").setAttribute("aria-pressed",!!tiles);
+      el("tiles").textContent = tiles ? "배경 지도 끄기" : "배경 지도 켜기";
+    };
+
+    const follow = on => el("track").setAttribute("aria-pressed",on);
+    const tracking = () => el("track").getAttribute("aria-pressed")==="true";
+    const index = () => Number(clock.value);
+    const here = () => rows[index()].c;
+    const fit = points => map.fitBounds(points,{padding:[42,48],maxZoom:20,animate:false});
+    function near() {
+      follow(true);
+      if (here()) fit([display(here().ll),...ring]);
+      else fit(L.latLng(anchor).toBounds(plan.radiusKm*2000));
+    }
+    function stopAndGo(i) {
+      pause();
+      draw(i);
+    }
+    function pick(ll) {
+      pause();
+      pin = ll;
+      el("unfix").hidden = !pin;
+      const box = el("ranges");
+      box.replaceChildren();
+      ranges = intervals(rows,r => pin ? model.matches(r.sky,pin)?.error : r.c?.error);
+      for (const range of ranges) {
+        const {start,end,best} = range;
+        const button = document.createElement("button");
+        const span = start===end ? rows[start].label : rows[start].label+"–"+rows[end].label;
+        button.textContent = pin ? span+" · 최소 오차 "+rows[best].label : span;
+        button.onclick = () => {
+          stopAndGo(pin ? best : start);
+          if (pin) map.panTo(display(pin),{animate:false});
+          else near();
+        };
+        box.append(button);
+      }
+      if (!ranges.length) box.textContent = "이 날짜에 조건을 만족하는 시각이 없습니다.";
+      draw(index());
+    }
+    function dot(ll,color,radius,fill,weight=2) {
+      return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
+    }
+    function draw(i) {
+      clock.value = i;
+      const {label,sky,c,time} = rows[i];
+      const sun = model.sunAltitude(time);
+      const light = sun>=0 ? "낮" : sun>=-18 ? "박명" : "밤";
+      el("light").classList.toggle("warn",sun>=-18);
+      el("light").textContent = `전경 기준 ${light} · 태양 고도 ${sun.toFixed(1)}°` +
+        (sun>=-18 ? " · 밝은 하늘에서는 구도가 맞아도 대상이 보이지 않을 수 있습니다." : "");
+      clock.setAttribute("aria-valuetext",label);
+      el("when").textContent = label;
+      el("previous").disabled = i===0;
+      el("forward").disabled = i===rows.length-1;
+      el("fixCandidate").disabled = el("near").disabled = !c;
+      const next = ranges.find(range => range.start>i);
+      el("nextMatch").disabled = !next;
+      el("nextMatch").textContent = (pin ? "고정 위치 다음 일치" : "다음 후보 구간") +
+        (next ? " "+rows[next.start].label : " 없음");
+      el("nextMatch").onclick = () => {
+        if (!next) return;
+        stopAndGo(next.start);
+        if (pin) map.panTo(display(pin),{animate:false});
+        else near();
+      };
+      view.clearLayers();
+      ring = c ? model.region(sky,c).map(display) : [];
+      if (c) {
+        const point = display(c.ll);
+        L.polyline([anchor,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
+        if (ring.length) L.polygon(ring,{color:"#006862",weight:2,fillColor:"url(#estimated)",
+          fillOpacity:1,interactive:false,smoothFactor:0}).addTo(view);
+        dot(point,"#92390c",8,"#ff9b34",3);
+        if (tracking()) map.panTo(point,{animate:false});
+        el("candidate").textContent = `예상 촬영지  ${coords(c.ll)} · ${name}까지 ${Math.round(c.metres).toLocaleString("ko")} m · 방위각 ${c.bearing.toFixed(2)}°`+
+          (ring.length ? "" : " · 오차 0°로 지점만 표시") + " · 접근 미확인";
+      } else {
+        el("candidate").textContent = "이 시각에는 탐색 반경 안에 예상 후보가 없습니다.";
+      }
+      dot(anchor,"white",7,"#183d50").bindTooltip(name,{permanent:true,direction:"top",offset:[0,-8]});
+      if (pin) {
+        dot(display(pin),"white",5,"#6a2ead");
+        const hit = model.matches(sky,pin);
+        el("pinText").textContent = `고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
+      } else {
+        el("pinText").textContent = "하루 중 후보가 있는 시간대 · 지도에서 한 곳을 누르면 그 자리의 시간을 확인합니다.";
+      }
+    }
+
+    map.on("click",e => pick([e.latlng.lat,world(e.latlng.lng)]));
+    map.on("dragstart",() => follow(false));
+    el("edit").onclick = close;
+    el("near").onclick = near;
+    el("both").onclick = () => {
+      follow(false);
+      const points = [anchor];
+      if (here()) points.push(display(here().ll));
+      if (pin) points.push(display(pin));
+      if (points.length===1) fit(L.latLng(anchor).toBounds(plan.radiusKm*2000));
+      else fit(points);
+    };
+    el("track").onclick = () => { if (tracking()) follow(false); else near(); };
+    el("fixCandidate").onclick = () => { if (here()) pick(here().ll); };
+    el("unfix").onclick = () => pick(null);
+    clock.oninput = () => stopAndGo(index());
+    el("previous").onclick = () => stopAndGo(index()-1);
+    el("forward").onclick = () => stopAndGo(index()+1);
+    el("animate").onclick = () => {
+      if (timer) return pause();
+      if (index()===rows.length-1) draw(0);
+      el("animate").textContent = "일시정지";
+      timer = setInterval(() => {
+        draw(index()+1);
+        if (index()===rows.length-1) pause();
+      },1000);
+    };
+    follow(true);
+    clock.value = start;
+    pick(null);
+    near();
+    refresh();
+    el("title").focus({preventScroll:true});
+    window.scrollTo(0,0);
+  } catch (error) {
+    close();
+    throw error;
+  }
+}

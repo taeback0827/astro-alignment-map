@@ -1,4 +1,5 @@
 import { readPlan } from "./plan.js";
+import { localMinutes } from "./alignment.mjs";
 import { terrain, viewpoint, alignment } from "./alignment.js";
 import { playback, rangesBetween } from "./timeline.js";
 
@@ -11,21 +12,6 @@ const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
 
-// UTC 순서로 현지 날짜를 골라 일광 절약 시간 전환 때도 실제 1분씩 진행한다.
-function localDay() {
-  const clock = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: plan.timeZone, dateStyle: "short", timeStyle: "short",
-  });
-  const midnight = Date.parse(plan.date + "T00:00Z");
-  const day = [];
-  for (let i = -14 * 60; i < 36 * 60; i++) {
-    const date = new Date(midnight + i * 60000);
-    const stamp = clock.format(date);
-    if (stamp.startsWith(plan.date + " ")) day.push({ date, label: stamp.slice(-5) });
-  }
-  return day;
-}
-
 async function load() {
   if (!plan) {
     summary.textContent = "촬영 구도 설정에서 유효한 계획을 먼저 저장하세요.";
@@ -37,11 +23,7 @@ async function load() {
   }
   // SIMBAD M 31 (ICRS J2000): 적경은 시간, 적위는 도.
   Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
-  const day = localDay();
-  if (!day.length) {
-    summary.textContent = "선택한 시간대에 해당 날짜가 없습니다.";
-    return;
-  }
+  const day = localMinutes(plan.date, plan.timeZone);
   const target = plan.target === "moon" ? "달" : "M31";
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
   summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${mode} · ${plan.focalLengthMm} mm · ` +
@@ -98,7 +80,7 @@ async function load() {
     }));
     frames = new Map();
     for (let m = start; m <= end; m++) {
-      frames.set(m, sites.map(site => alignment(plan, site, day[m].date)));
+      frames.set(m, sites.map(site => alignment(plan, site, day[m].time)));
     }
     jump(start);
   }
@@ -131,7 +113,7 @@ async function load() {
       const r = frame[selected];
       $("#detail").textContent = `지면 ${(site.eye - 1.6).toFixed(2)} m · 전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
-        `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].date.toISOString()}`;
+        `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
     }
     const ranges = rangesBetween(+slider.min, +slider.max, minute => {
       const results = frames.get(minute);
