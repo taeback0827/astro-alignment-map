@@ -400,6 +400,25 @@ class MapTests(unittest.TestCase):
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
+    def test_frame_placement_keeps_gap_and_restores(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("4")
+        expect(self.q("#marker")).to_be_hidden()
+        self.q("#placeFront").click()
+        frame = self.q("#frame")
+        size = frame.bounding_box()
+        frame.click(position={"x": size["width"] / 3, "y": size["height"] * 2 / 3})
+        expect(self.q("#marker")).to_be_visible()
+        self.assertAlmostEqual(float(self.q("[name=frameX]").input_value()), 100 / 3, delta=0.5)
+        self.q("[name=frameY]").fill("66.6667")
+        self.page.reload()
+        expect(self.q("[name=frameY]")).to_have_value("66.6667")
+        expect(self.q("#marker")).to_be_visible()
+        self.q("#resetFront").click()
+        expect(self.q("#marker")).to_be_hidden()
+        expect(self.q("[name=offsetXDeg]")).to_have_value("0")
+        expect(self.q("[name=offsetYDeg]")).to_have_value("4")
+
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
         lens = self.q('[name="focalLengthMm"]')
@@ -2641,6 +2660,8 @@ class MapTests(unittest.TestCase):
                                                    headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
         self.q("#pointName").fill("후지 <b>정상</b>")
+        self.q("[name=frameX]").fill("25")
+        self.q("[name=frameY]").fill("75")
         self.open_map("fuji.html")
         self.q("#minute").fill("41")
         self.q("#grid button").nth(17).click()
@@ -2663,6 +2684,15 @@ class MapTests(unittest.TestCase):
             expect(self.page.get_by_text(item).first).to_be_visible()
         image = self.page.locator("img")
         self.assertGreater(image.evaluate("img => img.naturalWidth"), 0)
+        cross = image.evaluate("""img => {
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+            return [...ctx.getImageData(canvas.width / 4, canvas.height * 3 / 4, 1, 1).data];
+        }""")
+        self.assertEqual(cross, [255, 255, 255, 255])
         expect(self.page.get_by_role("button", name="인쇄")).to_have_count(0)
 
     def test_ground_access_does_not_change_terrain(self):

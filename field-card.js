@@ -25,7 +25,7 @@ export function lastCard(readPlan) {
 }
 
 // 지도 대신 직접 그린 눈높이 사진과 화면에서 겹쳐 보이던 기준점만 담는다.
-function picture(preview, marker, blocked) {
+function picture(preview, marker, blocked, { frameX = 50, frameY = 50 }) {
   const canvas = document.createElement("canvas");
   canvas.width = preview.width;
   canvas.height = preview.height;
@@ -33,7 +33,8 @@ function picture(preview, marker, blocked) {
   ctx.fillStyle = "#142f3d";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(preview, 0, 0);
-  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.save();
+  ctx.translate(canvas.width * frameX / 100, canvas.height * frameY / 100);
   ctx.fillStyle = "#fff";
   ctx.fillRect(-14, -1, 28, 2);
   ctx.fillRect(-1, -14, 2, 28);
@@ -45,10 +46,11 @@ function picture(preview, marker, blocked) {
     ctx.arc(0, 0, 20, 0, 2 * Math.PI);
     ctx.stroke();
   }
+  ctx.restore();
   if (marker.x !== undefined) {
     ctx.fillStyle = "#ffcd63";
     ctx.beginPath();
-    ctx.arc((marker.x / 100 - 0.5) * canvas.width, (marker.y / 100 - 0.5) * canvas.height, 5, 0, 2 * Math.PI);
+    ctx.arc(marker.x / 100 * canvas.width, marker.y / 100 * canvas.height, 5, 0, 2 * Math.PI);
     ctx.fill();
   }
   return canvas.toDataURL();
@@ -99,7 +101,7 @@ ${sky.hidden ? "" : `<p>${content("#skyNow")}</p>
 <p>${escape(limits)} · ${content("#skyPass")} ${content("#skyExcluded")}</p>`}
 <strong>접근 근거는 선택 시각 기준 · 날씨와 밝기 미확인</strong>
 <h2>${escape(time)} 예상 구도 · ${escape(plan.focalLengthMm)} mm</h2>
-${site.observer ? `<img alt="전경과 천체의 눈높이 예상 구도" src="${picture(document.querySelector("#preview"), marker, site.foreground === "가림")}">` : ""}
+${site.observer ? `<img alt="전경과 천체의 눈높이 예상 구도" src="${picture(document.querySelector("#preview"), marker, site.foreground === "가림", plan)}">` : ""}
 <small>${content("#fixedCaption")}</small>
 <h2>기하 추정 및 지형 검사</h2>
 <p>${content("#clearance")}</p>

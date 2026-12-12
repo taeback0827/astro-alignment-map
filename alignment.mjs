@@ -9,6 +9,34 @@ const unit = p => p.map(v => v / Math.hypot(...p));
 const cross = ([x,y,z],[X,Y,Z]) => [y*Z-z*Y, z*X-x*Z, x*Y-y*X];
 const deg = v => v / rad;
 
+// 전경을 향한 좌표계에서 상하 회전 후 좌우 회전한다. 전경 (0,0,1)이
+// 센서의 지정 위치에 맺히도록 좌우 회전에 따른 깊이 변화까지 반영한다.
+export function framing(plan) {
+  const { frameX = 50, frameY = 50, sensorWidthMm, sensorHeightMm, focalLengthMm: focal } = plan;
+  const yaw = frameX === 50 ? 0 : Math.atan((frameX / 100 - 0.5) * sensorWidthMm / focal);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const pitch = frameY === 50 ? 0 : Math.atan((frameY / 100 - 0.5) * sensorHeightMm * c / focal);
+  const a = Math.cos(pitch), b = Math.sin(pitch);
+  function rotate(x, y, z) {
+    const depth = b * y + a * z;
+    return [c * x + s * depth, a * y - b * z, c * depth - s * x];
+  }
+  function inverse(x, y, z) {
+    const depth = c * z + s * x;
+    return [c * x - s * z, a * y + b * depth, a * depth - b * y];
+  }
+  function project(x, y) {
+    if (Math.abs(x) >= 90 || Math.abs(y) >= 90) return;
+    const [u, v, z] = rotate(Math.tan(x * rad), Math.tan(y * rad), 1);
+    if (z > 0) return [focal * u / z, -focal * v / z];
+  }
+  function offsets(u, v) {
+    const [x, y, z] = inverse(u, -v, focal);
+    if (z > 0) return [deg(Math.atan2(x, z)), deg(Math.atan2(y, z))];
+  }
+  return { rotate, inverse, project, offsets, pitch, c, s };
+}
+
 function basis(lat, lon) {
   const x = lat*rad, y = lon*rad;
   const up = [Math.cos(x)*Math.cos(y), Math.cos(x)*Math.sin(y), Math.sin(x)];
@@ -105,9 +133,13 @@ export function createSearch(plan) {
     throw new Error("경도, 허용 오차, 렌즈와 센서 크기를 확인하세요.");
   if (Math.abs(latitude)>83 || radiusKm>100 || radiusKm<=0)
     throw new Error("위도 ±83° 이내, 반경 100 km 이내의 구역을 선택하세요.");
-  const halfX = deg(Math.atan(sensorWidthMm/(2*focalLengthMm)));
-  const halfY = deg(Math.atan(sensorHeightMm/(2*focalLengthMm)));
-  if (Math.abs(x)>halfX || Math.abs(y)>halfY) throw new Error("천체 중심을 화각 안에 놓으세요.");
+  const lens = framing(plan);
+  function inside(dx,dy) {
+    const p = lens.project(dx,dy);
+    return p && Math.abs(p[0]) <= sensorWidthMm/2 + focalLengthMm*epsilon*rad &&
+      Math.abs(p[1]) <= sensorHeightMm/2 + focalLengthMm*epsilon*rad;
+  }
+  if (!inside(x,y)) throw new Error("천체 중심을 화각 안에 놓으세요.");
   if (plan.mode==="outline") throw new Error("전체 윤곽은 아직 판정할 수 없습니다. 중심 정렬로 바꿔 주세요.");
   const anchor = ecef(latitude,longitude,elevationM);
   const {up,east,north} = basis(latitude,longitude);
@@ -187,7 +219,14 @@ export function createSearch(plan) {
   function offset(s,i,n) {
     const a = 2*Math.PI*i/n, cx = Math.cos(a), cy = Math.sin(a);
     const r = Math.min(limit(s),tol/Math.max(Math.abs(cx),Math.abs(cy)));
-    return [clamp(x+r*cx,halfX),clamp(y+r*cy,halfY)];
+    let lo=0, hi=r;
+    if (inside(x+r*cx,y+r*cy)) return [x+r*cx,y+r*cy];
+    for (let j=0;j<24;j++) {
+      const mid=(lo+hi)/2;
+      if (inside(x+mid*cx,y+mid*cy)) lo=mid;
+      else hi=mid;
+    }
+    return [x+lo*cx,y+lo*cy];
   }
   function candidate(s) {
     const center = solve(s,x,y);
@@ -219,7 +258,7 @@ export function createSearch(plan) {
     return ring;
   }
   function accepted(s,p) {
-    if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
+    if (!p || !inside(p.x,p.y)) return null;
     return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
   }
   const matches = (s,ll) => accepted(s,project(s,ll));
