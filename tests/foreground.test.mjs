@@ -5,6 +5,7 @@ import { alignment, sightSections } from "../alignment.js";
 import { match, profile, segmentPoint } from "../foreground.js";
 import { outlineSuggestions, terrainSuggestions } from "../ridge.js";
 import { buildings, latLon } from "../roof.js";
+import { boundaryError } from "../shape-map.js";
 import { facingWall } from "../direction.js";
 
 test("남쪽 외벽을 정면으로 보는 방향은 외곽선 순서와 무관하게 북쪽이다", () => {
@@ -24,6 +25,21 @@ const plan = {
 };
 const south = { lat: 0, lon: 0 };
 const time = new Date("2026-12-20T13:40Z");
+
+test("경계 오류는 문제 번호를 가리키고 같은 위치의 서로 다른 높이는 보존한다", () => {
+  const a = [0, 0, 10], b = [0, 1, 11], c = [1, 1, 12], d = [1, 0, 13];
+  const check = vertices => boundaryError({ type: "area", vertices });
+  assert.match(check([a, b]), /3번/);
+  assert.match(check([a, b, b, c]), /2–3번.*중복/);
+  assert.match(check([a, b, c, a]), /4–1번.*중복/);
+  assert.match(check([a, b, [0, 2, 12]]), /면적이 0/);
+  assert.match(check([a, c, b, d]), /1–2번.*3–4번.*교차/);
+  assert.match(check([a, b, d, c]), /2–3번.*4–1번.*교차/);
+  const vertical = [a, b, [0, 1, 15], c, d];
+  assert.equal(check(vertical), "");
+  assert.deepEqual(vertical.slice(1, 3), [[0, 1, 11], [0, 1, 15]]);
+  assert.equal(boundaryError({ type: "line", vertices: [a, c, b, d] }), "");
+});
 
 test("실제 처마 중점은 화면 중앙과 다르고 옆자리와 가림에서도 고정된다", () => {
   const vertices = [[100 * m, -50 * m, 10], [200 * m, 50 * m, 20]];
