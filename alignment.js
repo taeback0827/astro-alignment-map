@@ -129,7 +129,7 @@ export function surveyGrid(sample, spacing) {
     sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
 }
 
-const skyLimit = site => Math.max(15000, site.distance + 2000);
+export const skyLimit = site => Math.max(15000, site.distance + 2000);
 
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
 export function sightSections(site, target, contact = false, limitM = skyLimit(site)) {
