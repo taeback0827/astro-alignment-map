@@ -6,6 +6,15 @@ import { match, profile, segmentPoint } from "../foreground.js";
 import { outlineSuggestions, terrainSuggestions } from "../ridge.js";
 import { buildings, latLon } from "../roof.js";
 import { boundaryError } from "../shape-map.js";
+import { facingWall } from "../direction.js";
+
+test("남쪽 외벽을 정면으로 보는 방향은 외곽선 순서와 무관하게 북쪽이다", () => {
+  const ring = [[0, 0], [10, 0], [10, 5], [0, 5]];
+  assert.equal(facingWall(ring, 0), 0);
+  assert.equal(facingWall(ring, 1), 270);
+  assert.equal(facingWall(ring.reverse(), 2), 0);
+  assert.equal(facingWall([[0, 0], [1, 0], [2, 0]], 0), undefined);
+});
 
 globalThis.Astronomy = Astronomy;
 const m = 1 / 111195;
