@@ -119,6 +119,16 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   return trace;
 }
 
+export function sampleAt(plan, lat, lon, height, east, south, tripodM, errorM) {
+  return viewpoint(plan, lat - south / 111195,
+    lon + east / (111195 * Math.cos(lat * Math.PI / 180)), height, tripodM, errorM);
+}
+
+export function surveyGrid(sample, spacing) {
+  return Array.from({ length: 77 }, (_, i) =>
+    sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
+}
+
 const skyLimit = site => Math.max(15000, site.distance + 2000);
 
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
