@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
+import { alignment } from "../alignment.js";
 import { createSearch, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
 
 globalThis.Astronomy = Astronomy;
@@ -36,6 +37,35 @@ test("지원하지 않는 기준과 좌표 범위, 불완전한 타원은 거부
     {majorArcmin:2},{majorArcmin:1,minorArcmin:2,paDeg:0}]) {
     assert.throws(()=>createSearch({...manual,...change}), /직접 입력/);
   }
+});
+
+test("진북 양쪽 경계는 포함하고 촬영 방향과 천체 간격은 따로 판정한다", () => {
+  const settings = {...plan,target:"M31",offsetXDeg:1};
+  for (const az of [359,1,5,355,6,180]) {
+    const site = {az,alt:0,observer:{},foreground:"통과",height:()=>0,eye:10,distance:1000};
+    const sky = {azimuth:az+1,altitude:0};
+    const check = direction => alignment({...settings,direction},site,sample,sky);
+    assert.ok(check().error < 1e-9);
+    const r = check({az:0,width:5});
+    if ([6,180].includes(az)) {
+      assert.equal(r.state,"방향 불일치");
+      assert.equal(r.error,undefined);
+    } else assert.ok(r.error < 1e-9);
+  }
+});
+
+test("대표 후보와 고정 위치에 같은 촬영 방향을 적용한다", () => {
+  const search = az => createSearch({...plan,direction:{az,width:5}});
+  const model = search(280), sky = model.sky(sample);
+  const candidate = model.candidate(sky);
+  assert.ok(model.matches(sky,candidate.ll));
+  const opposite = search(100);
+  assert.equal(opposite.candidate(sky),null);
+  assert.equal(opposite.matches(sky,candidate.ll),null);
+  assert.equal(opposite.inspect(sky,candidate.ll).bearing,candidate.bearing);
+  const restricted = createSearch({...plan,direction:{az:100,width:5},dateDirection:{az:280,width:5}});
+  assert.equal(restricted.candidate(sky),null);
+  assert.equal(restricted.inspect(sky,candidate.ll).matched,false);
 });
 
 test("현지 날짜, 자정, 서머타임 누락과 중복", () => {

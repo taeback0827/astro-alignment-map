@@ -134,8 +134,9 @@ export function equatorial(plan, time, observer, body) {
   return A.Equator(body, time, observer, true, true);
 }
 
-export function inDirection(bearing, direction) {
-  return !direction || Math.abs((bearing - direction.az + 540) % 360 - 180) <= direction.width + epsilon;
+export function inDirection(bearing, direction, dateDirection) {
+  const inside = d => !d || Math.abs((bearing - d.az + 540) % 360 - 180) <= d.width + epsilon;
+  return inside(direction) && inside(dateDirection);
 }
 
 export function createSearch(plan) {
@@ -214,7 +215,7 @@ export function createSearch(plan) {
     const z = dot(line,f);
     if (!(z>0 && dot(line,local.up)>0)) return null;
     const X = deg(Math.atan2(dot(line,right),z)), Y = deg(Math.atan2(dot(line,top),z));
-    if (!inDirection(bearing, plan.direction)) return null;
+    if (!details && !inDirection(bearing, plan.direction, plan.dateDirection)) return null;
     const result = {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
     if (details) {
       result.altitude = altitude;
@@ -270,7 +271,7 @@ export function createSearch(plan) {
   const matches = (s,ll) => accepted(s,project(s,ll));
   function inspect(s,ll) {
     const p=project(s,ll,true);
-    return p && {...p,matched:Boolean(accepted(s,p))};
+    return p && {...p,matched:inDirection(p.bearing,plan.direction,plan.dateDirection) && Boolean(accepted(s,p))};
   }
   const sunAltitude = time => sky(time,A.Body.Sun).altitude;
   return {sky, candidate, region, matches, inspect, sunAltitude};

@@ -20,8 +20,8 @@ export function readPlan(id = null) {
   if (!plan?.options) return id === null ? plan : null;
   const active = plan.options.points.filter(p => p.active && (id === null || p.id === id));
   if (active.length !== 1 || !verifiedRoof(active[0])) return null;
-  const { latitude, longitude, elevationM, foreground, shape } = active[0];
-  return { ...plan, latitude, longitude, elevationM, foreground, shape };
+  const { latitude, longitude, elevationM, foreground, shape, direction } = active[0];
+  return { ...plan, latitude, longitude, elevationM, foreground, shape, direction };
 }
 
 function withSelectedShape(plan) {
@@ -38,6 +38,7 @@ export function saveReference(plan, id, source, placement) {
   const saved = readStored();
   const point = saved?.options?.points.find(p => p.id === id && p.active);
   if (!point) return false;
+  point.direction = plan.direction;
   if (plan.shape) point.shape = plan.shape;
   else delete point.shape;
   if (source) {
@@ -60,6 +61,9 @@ function readStored() {
     const plan = JSON.parse(localStorage.getItem(key));
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || targetError(plan) || !(plan.focalLengthMm > 0)) return null;
+    const validDirection = d => d == null || (Number.isFinite(d.az) && d.az >= 0 && d.az < 360 &&
+      Number.isFinite(d.width) && d.width >= 0 && d.width <= 180);
+    if (!validDirection(plan.direction)) return null;
     if (plan.placement) {
       const { x, y, gap, unit, segment } = plan.placement;
       if (![x, y, gap].every(Number.isFinite) || !["deg", "diameter"].includes(unit)) return null;
@@ -73,7 +77,7 @@ function readStored() {
         || points.some(p => !Number.isSafeInteger(p.id) || p.id < 1 || p.id >= nextId
           || ![1, 2, 3, 4].includes(p.number) || typeof p.name !== "string"
           || typeof p.source !== "string" || typeof p.manual !== "boolean" || typeof p.active !== "boolean"
-          || !["building", "mountain"].includes(p.foreground)
+          || !["building", "mountain"].includes(p.foreground) || !validDirection(p.direction)
           || !Number.isFinite(p.latitude) || Math.abs(p.latitude) > 90
           || !Number.isFinite(p.longitude) || Math.abs(p.longitude) > 180
           || !Number.isFinite(p.elevationM) || p.elevationM < -500 || p.elevationM > 10000)

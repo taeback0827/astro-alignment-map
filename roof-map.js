@@ -2,8 +2,8 @@ import { currentPlan, saveOptions } from "./plan.js";
 import { setupArea } from "./area-editor.js";
 import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
 import { buildingCheck, buildingText, targetEllipse } from "./alignment.js";
-import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { buildings, delftScene, latLon, loadDelftGrid, localPoint, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
+import { createSearch, foregroundAngles, localMinutes, minuteIndex } from "./alignment.mjs";
+import { buildings, delftScene, latLon, loadDelftGrid, localPoint, north, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
@@ -51,6 +51,8 @@ function inspectRoof() {
   const blocks = demo ? [sample] : buildings;
   const block = blocks.find(b => b.id === model.value);
   const fixed = demo ? trial : editedRoof();
+  const option = currentPlan?.options.points.find(p => p.id === currentPlan.options.editing);
+  $("#applyRoofView").disabled = demo || !fixed || !option?.active || pitch.valueAsNumber === 90;
   const site = demo ? [0, -20] : cameras[selected].map((v, i) => v + offset[i]);
   const height = mode.value === "direct" ? fields.cameraM.valueAsNumber : tripod.valueAsNumber;
   const eye = demo ? 1.65 : mode.value === "ground" && !tripod.validity.valid ? null :
@@ -131,6 +133,12 @@ function resetView() {
 }
 
 picker.ontoggle = inspectRoof;
+function openDirection(angle, position) {
+  const bearing = position ? foregroundAngles(currentPlan, ...latLon(position), 0).bearing
+    : (angle - north * 180 / Math.PI + 360) % 360;
+  location.href = `fuji.html?point=${currentPlan.options.editing}&viewBearing=${+bearing.toFixed(4) % 360}#shootingDirection`;
+}
+$("#applyRoofView").onclick = () => openDirection(yaw.valueAsNumber);
 model.onchange = resetView;
 for (const input of [yaw, pitch, zoom]) input.oninput = inspectRoof;
 for (const button of $("#topRules").children) button.onclick = () => {
@@ -203,7 +211,7 @@ function setup() {
     const position = cameras[selected].map((n, i) => n + offset[i]);
     const height = mode.value === "direct" ? fields.cameraM.valueAsNumber : tripod.valueAsNumber;
     return { position, mode: mode.value, height, plan: currentPlan, fixed: editedRoof()?.point };
-  }, choose);
+  }, choose, openDirection);
   for (const { id, ring, ground } of buildings) {
     const shape = L.polygon(ring.map(latLon), {
       color: ring[0].length === 3 ? "#365961" : "#737578", weight: 1.5,
