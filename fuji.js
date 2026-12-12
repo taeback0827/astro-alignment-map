@@ -1,6 +1,6 @@
 import { readPlan, storePlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
-import { terrain, viewpoint, alignment, skyEdge, sightSections } from "./alignment.js";
+import { terrain, viewpoint, alignment, skyEdge, refineRow, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { profile, match } from "./foreground.js";
@@ -189,10 +189,11 @@ async function load() {
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const survey = () => Array.from({ length: 77 }, (_, i) => viewpoint(plan,
-    lat + (3 - Math.floor(i / 11)) * spacing / 111195,
-    lon + (i % 11 - 5) * spacing / (111195 * Math.cos(lat * Math.PI / 180)), height,
-    tripodM.valueAsNumber, errorM.valueAsNumber));
+  const metresPerDegree = 111195 * Math.cos(lat * Math.PI / 180);
+  const sample = (east, south) => viewpoint(plan, lat - south / 111195,
+    lon + east / metresPerDegree, height, tripodM.valueAsNumber, errorM.valueAsNumber);
+  const survey = () => Array.from({ length: 77 }, (_, i) =>
+    sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
   let sites = survey();
   function heights(site) {
     return Number.isFinite(site.eye)
@@ -222,6 +223,121 @@ async function load() {
   inspection.ontoggle = inspect;
   function resultAt(i, time) {
     return profiles ? match(plan, profiles[i], time) : alignment(plan, sites[i], time);
+  }
+  function heightUncertain(site, result) {
+    const anchor = result.anchor ?? site;
+    return !!anchor.uncertain || anchor.trace?.range === "경계" ||
+      (result.trace ?? result.skyTrace)?.range === "경계";
+  }
+  const refine = $("#refine");
+  const south = $("#south");
+  const plot = $("#plot");
+  const refineLabel = refine.textContent;
+  let pendingCell;
+  function clearCell() {
+    pendingCell = undefined;
+    refine.textContent = refineLabel;
+    $("#counts").textContent = "";
+    $("#fine").hidden = true;
+    south.onchange = null;
+    plot.replaceChildren();
+    $("#section").textContent = "";
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === "shootingPlan" || event.key === null) {
+      clearCell();
+      location.reload();
+    }
+  });
+  function showCell(frame, minute) {
+    if (roof) return;
+    clearCell();
+    for (const dot of grid.querySelectorAll("[data-corner]")) dot.removeAttribute("data-corner");
+    $("#cell").hidden = selected === undefined;
+    if (selected === undefined) return;
+    const col = Math.min(selected % 11, 9);
+    const row = Math.min(Math.floor(selected / 11), 5);
+    const nw = row * 11 + col;
+    const corners = [nw, nw + 1, nw + 11, nw + 12];
+    for (const i of corners) grid.children[i].setAttribute("data-corner", "");
+    $("#extent").textContent = `${label(minute)} · 250 × 250 m · 북서 ${coordinates(sites[nw])} → 남동 ${coordinates(sites[nw + 12])}`;
+    const matches = corners.filter(i => frame[i].error !== undefined).length;
+    const unchecked = corners.filter(i => ["자료 부족", "반경 밖"].includes(frame[i].state)).length;
+    $("#coarse").textContent = `최초 250 m 간격 · 표본 4곳 · 검사 완료 ${4 - unchecked}곳 · 일치 ${matches}곳 · ` +
+      `미검사 ${unchecked}곳 · 원본 DEM 간격 약 ${resolution}\u00a0m`;
+    refine.onclick = async () => {
+      if (pendingCell) return clearCell();
+      pause();
+      clearCell();
+      const rows = [];
+      pendingCell = rows;
+      try {
+        for (let y = 0; y <= 250; y += 10) {
+          refine.textContent = `재탐색 중 ${rows.length} / 26행 · 취소`;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (pendingCell !== rows) return;
+          const results = [];
+          let lastYield = performance.now();
+          for (let x = 0; x <= 250; x += 10) {
+            const site = sample((col - 5) * spacing + x, (row - 3) * spacing + y);
+            const time = day[minute].time;
+            const result = plan.shape ? match(plan, profile(plan, site, height), time) : alignment(plan, site, time);
+            results.push({ state: result.state, error: result.error,
+              uncertain: heightUncertain(site, result), location: coordinates(site) });
+            if (performance.now() - lastYield > 40) {
+              await new Promise(resolve => setTimeout(resolve, 0));
+              if (pendingCell !== rows) return;
+              lastYield = performance.now();
+            }
+          }
+          rows.push(refineRow(east => results[east / 10]));
+        }
+        const total = rows.flatMap(r => r.matches).length;
+        const missing = rows.flatMap(r => r.unchecked).length;
+        $("#counts").textContent = `재탐색 10 m 간격 · 표본 676곳 · 검사 완료 ${676 - missing}곳 · 일치 ${total}곳 · 미검사 ${missing}곳`;
+        south.replaceChildren();
+        for (const [i, r] of rows.entries()) {
+          south.add(new Option(`${i * 10} m · 일치 ${r.matches.length}곳`, i));
+          const line = document.createElement("div");
+          for (const p of r.points) {
+            const dot = document.createElement("i");
+            dot.className = p.match ? "match" : p.unknown ? "unknown" : "";
+            dot.classList.toggle("uncertain", p.uncertain && !p.unknown);
+            dot.title = `${p.location} · 동 ${p.east} m · 남 ${i * 10} m · ${p.state}` +
+              (p.uncertain && !p.unknown ? " · 높이 불확실" : "");
+            line.append(dot);
+          }
+          plot.append(line);
+        }
+        south.selectedIndex = Math.max(0, rows.findIndex(r => r.matches.length));
+        south.onchange = () => {
+          const i = south.selectedIndex;
+          const r = rows[i];
+          plot.querySelector(".current")?.classList.remove("current");
+          plot.children[i].classList.add("current");
+          const distances = values => values.length ? values.join(", ") + "\u00a0m" : "없음";
+          const uncertain = r.points.filter(p => p.match && p.uncertain).map(p => p.east);
+          const affected = uncertain.length === r.matches.length ? `전체 ${uncertain.length}곳` : distances(uncertain);
+          $("#section").textContent = `서쪽 끝에서 동쪽으로\n기준 표고 일치 · ${distances(r.matches)}\n` +
+            (uncertain.length ? `그중 높이 불확실 · ${affected}\n` : "") +
+            `경계 오차 구간 · ${distances(r.boundaries.map(pair => pair.join("~")))}\n` +
+            `미검사(자료 부족·반경 밖) · ${distances(r.unchecked)}`;
+        };
+        south.onchange();
+        $("#fine").hidden = false;
+      } catch (error) {
+        if (pendingCell === rows) {
+          clearCell();
+          $("#counts").textContent = "재탐색을 완료하지 못했습니다. 다시 시도하세요.";
+          console.error(error);
+        }
+      } finally {
+        if (pendingCell === rows) {
+          pendingCell = undefined;
+          refine.textContent = refineLabel;
+        }
+      }
+    };
   }
   let seconds = [];
   const scan = $("#scan");
@@ -440,6 +556,8 @@ async function load() {
   async function calculate(minute = Number(period.value)) {
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
+    clearCell();
+    $("#cell").hidden = true;
     describePlan();
     cancelScan();
     const job = ++generation;
@@ -508,6 +626,7 @@ async function load() {
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
+    showCell(frame, m);
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");

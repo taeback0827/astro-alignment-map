@@ -594,6 +594,7 @@ class MapTests(unittest.TestCase):
         self.q("#all").click()
         self.q('[aria-label^="촬영 표본 39 "]').click()
         expect(self.q("#location")).to_contain_text("일치")
+        expect(self.q("#cell")).to_be_hidden(timeout=15000)
         expect(self.q("#windows")).to_contain_text("최적 14:40")
         expect(self.q("#inspection")).to_be_hidden()
         self.q("#scan").click()
@@ -825,6 +826,96 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
 
+    def test_fuji_refine_empty_cell(self):
+        tile = "\n".join([",".join(["858.99"] * 256)] * 256)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                     headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#minute").fill("36")
+        self.q("#grid button").nth(2).click()
+        expect(self.q("#coarse")).to_contain_text("검사 완료 4곳 · 일치 0곳")
+        self.q("#refine").click()
+        expect(self.q("#counts")).to_contain_text("검사 완료 676곳")
+        expect(self.q("#plot div").first.locator("i").nth(15)).to_have_class("match")
+        expect(self.q("#section")).to_contain_text("150")
+        self.q("[name=errorM]").fill("12")
+        self.q("[name=errorM]").press("Enter")
+        expect(self.q("#fine")).to_be_hidden()
+        self.q("#refine").click()
+        expect(self.q("#plot i").nth(15)).to_have_class("match uncertain")
+        expect(self.q("#section")).to_contain_text("높이 불확실")
+        self.page.evaluate("""() => {
+            document.querySelector('#refine').click();
+            const minute = document.querySelector('#minute');
+            minute.value = 37;
+            minute.dispatchEvent(new Event('input'));
+        }""")
+        expect(self.q("#extent")).to_contain_text("00:37")
+        expect(self.q("#grid button").nth(2)).to_have_attribute("aria-pressed", "true")
+        self.q("#refine").click()
+        expect(self.q("#fine")).to_be_visible()
+        expect(self.q("#plot i")).to_have_count(676)
+        expect(self.q("#plot .match")).to_have_count(0)
+
+    def test_fuji_refine_fixed_vertex_and_cancel_on_undo(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.shape = {type: "line", source: "manual", rule: "fixed", index: 0,
+                          vertices: [[35.361, 138.73, 3776], [35.36, 138.73, 3776]],
+                          percent: 50, tie: "left", errorM: 0};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.goto(self.root + "fuji.html")
+        minute = self.q("#minute")
+        expect(minute).to_be_enabled(timeout=30000)
+        minute.fill("41")
+        self.q("#anchor").select_option("1")
+        expect(minute).to_be_enabled(timeout=30000)
+        corner = self.q("#grid button").nth(17)
+        corner.click()
+        expect(self.q("#summary")).to_contain_text("2번 꼭짓점 고정")
+        expect(self.q("#detail")).to_contain_text("35.360000, 138.730000 / 3776.00 m")
+        saved = "JSON.parse(localStorage.shootingPlan).shape"
+        before = self.page.evaluate(saved)
+        self.assertEqual(before["index"], 1)
+
+        # 북서 모서리는 원래 격자와 재탐색 격자가 공유하는 촬영점
+        for state, css in [("일치", "match"), ("자료 부족", "unknown")]:
+            if state == "자료 부족":
+                self.q("#vertex").select_option("1")
+                self.q("#z").fill("")
+                self.q("#z").blur()
+                self.assertIsNone(self.page.evaluate(saved)["vertices"][1][2])
+            expect(self.q("#location")).to_contain_text(" · " + state, timeout=30000)
+            expect(corner).to_have_class(re.compile(rf"\b{css}\b"))
+            self.q("#refine").click()
+            expect(self.q("#fine")).to_be_visible(timeout=60000)
+            expect(self.q("#plot i")).to_have_count(676)
+            expect(self.q("#plot i").first).to_have_class(re.compile(rf"\b{css}\b"))
+
+        self.assertTrue(self.page.evaluate("""() => {
+            const button = document.querySelector("#refine");
+            button.click();
+            const running = button.textContent.includes("취소");
+            document.querySelector("#undo").click();
+            return running;
+        }"""))
+        expect(self.q("#location")).to_contain_text(" · 일치", timeout=30000)
+        expect(self.q("#fine")).to_be_hidden()
+        expect(self.q("#counts")).to_be_empty()
+        expect(self.q("#plot i")).to_have_count(0)
+        expect(corner).to_have_attribute("aria-pressed", "true")
+        expect(minute).to_have_value("41")
+        self.assertEqual(self.page.evaluate(saved), before)
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False
@@ -881,6 +972,9 @@ class MapTests(unittest.TestCase):
         expect(self.q("#grid .match")).to_have_count(0)
         expect(self.q("#windows button")).to_have_count(0)
         self.q("#grid button").nth(17).click()
+        self.q("#refine").click()
+        expect(self.q("#counts")).to_contain_text("검사 완료 0곳 · 일치 0곳 · 미검사 676곳")
+        expect(self.q("#plot .unknown")).to_have_count(676)
         self.q("#add-site").click()
         self.q("#open-compare").click()
         expect(self.q("#views")).to_contain_text("지형 미확인")
