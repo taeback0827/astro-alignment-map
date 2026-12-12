@@ -1,4 +1,5 @@
 import { playback, rangesBetween } from "./timeline.js";
+import { comparison } from "./compare.js";
 
 const slider = document.querySelector("#minute");
 const button = document.querySelector("#play");
@@ -39,13 +40,18 @@ function intersectsWalkway(ring, path) {
   return false;
 }
 
+function offset(ring, xy) {
+  const xs = ring.map(([x]) => x);
+  return (Math.min(...xs) + Math.max(...xs)) / 2 - xy[0];
+}
+
+function errorAt(frames, xy, minute) {
+  const frame = frames.get(`20:${minute}`);
+  if (frame && contains(frame.ring, xy)) return Math.abs(offset(frame.ring, xy));
+}
+
 function shootingWindows(frames, xy) {
-  return rangesBetween(Number(slider.min), Number(slider.max), minute => {
-    const frame = frames.get(`20:${minute}`);
-    if (!frame || !contains(frame.ring, xy)) return;
-    const xs = frame.ring.map(([x]) => x);
-    return Math.abs(xy[0] - (Math.min(...xs) + Math.max(...xs)) / 2);
-  });
+  return rangesBetween(+slider.min, +slider.max, m => errorAt(frames, xy, m));
 }
 
 async function loadMap() {
@@ -180,6 +186,8 @@ async function loadMap() {
   }
 
   const { pause, jump } = playback(slider, button, showMinute);
+  const compare = comparison(slider, pause, m => `20:${m}`,
+    "가상 예시 · 북향, 눈높이 1.6 m 가정 · 같은 가로 500 m 축척에서 전경 기준(+)과 범위 중심(노란 점)의 좌우 차이만 표시합니다. 실제 렌즈·천체 계산은 후지산 지도를 이용하세요.");
   let ranges = [];
 
   function select(xy, place) {
@@ -192,6 +200,28 @@ async function loadMap() {
       ? `${place?.name ?? "고정 위치"} · ${xy[0]}, ${xy[1]} m`
       : "지도를 눌러 위치를 고정하세요.";
     ranges = xy && !restriction ? (placeRanges.get(place) ?? shootingWindows(frames, xy)) : [];
+    compare(xy && !restriction ? {
+      key: xy.join(","),
+      name: place?.name ?? `고정 위치 ${xy.join(", ")} m`,
+      aspect: 3 / 2,
+      access: (place?.access === "mapped" && place.evidence ? `접근 근거: ${place.evidence}` : "접근 미확인") +
+        (place?.nightAccess === "open" ? " · 야간 개방" : " · 야간 개방 미확인"),
+      errorAt: m => errorAt(frames, xy, m),
+      view(m) {
+        const frame = frames.get(`20:${m}`);
+        const direction = `${xy.join(", ")} m · 북향 · 눈높이 1.6 m · 지형·건물 미확인`;
+        if (!frame?.ring.length) {
+          const state = !frame ? "미계산" : frame.invalid ? "자료 오류" : "후보 없음";
+          return { state, direction, error: "정렬 오차 미확인" };
+        }
+        const dx = offset(frame.ring, xy);
+        return {
+          state: contains(frame.ring, xy) ? "구도 일치" : "범위 밖",
+          direction, x: 50 + dx / 5, y: 50,
+          error: `좌우 오차 ${Math.abs(dx)} m` + (Math.abs(dx) > 250 ? " · 화면 밖" : ""),
+        };
+      },
+    } : null);
     windows.replaceChildren();
     for (const { start, best, end } of ranges) {
       const row = document.createElement("button");

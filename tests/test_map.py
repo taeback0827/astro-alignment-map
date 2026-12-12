@@ -105,6 +105,38 @@ class MapTests(unittest.TestCase):
         expect(self.q("#availability")).to_contain_text("출입 금지")
         expect(self.q("#windows button")).to_have_count(0)
 
+    def test_compare_shared_time_without_moving_map(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.lake()
+        self.minute(15)
+        self.q("#add-site").click()
+        expect(self.q("#add-site")).to_be_disabled()
+        self.q("#open-compare").click()
+        expect(self.q("#views article")).to_have_count(1)
+        expect(self.q("#common")).to_be_hidden()
+        self.q("#comparison header button").click()
+        self.q('[data-site="lot"]').press("Enter")
+        self.q("#add-site").click()
+        before = self.q("#map").get_attribute("viewBox"), self.q("#pin").get_attribute("transform")
+        self.q("#open-compare").click()
+        expect(self.q("#common")).to_contain_text("20:14–20:16")
+        cards = self.q("#views article")
+        expect(cards).to_have_count(2)
+        for i, name in enumerate(["전망대", "공터"]):
+            expect(cards.nth(i).locator("h3")).to_have_text(name)
+            expect(cards.nth(i).locator("strong")).to_have_text("20:15 · 구도 일치")
+            expect(cards.nth(i).locator("button")).to_contain_text("최적 20:15")
+        self.q("#compare-minute").fill("12")
+        expect(cards.nth(0)).to_contain_text("20:12 · 구도 일치")
+        expect(cards.nth(1)).to_contain_text("20:12 · 범위 밖")
+        self.assertLessEqual(self.page.evaluate("document.querySelector('dialog').scrollWidth"), 390)
+        self.q("#comparison header button").click()
+        expect(self.q("#minute")).to_have_value("15")
+        self.assertEqual(before, (self.q("#map").get_attribute("viewBox"), self.q("#pin").get_attribute("transform")))
+        self.q('[data-site="closed"]').press("Enter")
+        self.q("#saved-sites button").first.click()
+        expect(self.q("#add-site")).to_be_disabled()
+
     def test_missing_empty_and_corrupt_frame(self):
         def serve(route):
             route.fulfill(json=self.data)
@@ -125,6 +157,14 @@ class MapTests(unittest.TestCase):
             expect(self.q("#area")).to_have_attribute("points", "")
             expect(self.q("#path-info")).to_be_hidden()
             expect(self.q("#windows button")).to_have_count(2)
+            self.q("#add-site").click()
+            self.q('[data-site="lot"]').press("Enter")
+            self.q("#add-site").click()
+            self.q("#open-compare").click()
+            expect(self.q("#common")).to_have_text("공통 시간대 · 20:14, 20:16")
+            expect(self.q("#views strong").first).to_contain_text(status)
+            expect(self.q(".photo i").first).to_be_hidden()
+            self.q("#comparison header button").click()
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
@@ -150,6 +190,7 @@ class MapTests(unittest.TestCase):
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()
+        expect(self.q("#angles")).to_contain_text("10.29°")
         self.q("#overlap").click()
         self.q("#calculate").click()
         expect(self.q("#when")).to_have_text("01:12")
@@ -223,6 +264,33 @@ class MapTests(unittest.TestCase):
         expect(self.q('[name="elevationM"]')).to_have_value("")
         self.assertIsNone(self.page.evaluate("localStorage.getItem('shootingPlan')"))
 
+    def test_m31_outline_and_comparison(self):
+        tile = "\n".join([",".join(["858.99"] * 256)] * 256)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q('[name="target"]').select_option("M31")
+        self.q('[name="mode"]').select_option("outline")
+        self.q('[name="date"]').fill("2026-12-19")
+        self.q('[name="toleranceDeg"]').fill("0.25")
+        for focal, state in [("330", "윤곽 잘림"), ("150", "일치")]:
+            self.q('[name="focalLengthMm"]').fill(focal)
+            self.page.goto(self.root + "fuji.html?lat=35.2958&lon=138.8255")
+            expect(self.q("#minute")).to_be_enabled()
+            self.q("#minute").fill("77")
+            self.q("#grid button").nth(38).click()
+            expect(self.q("#location")).to_contain_text(state)
+            expect(self.q("#light")).to_contain_text("밤")
+            self.q("#add-site").click()
+            self.q("#open-compare").click()
+            expect(self.q("#comparison > p")).to_contain_text("전체 윤곽 판정")
+            expect(self.q("#views strong")).to_have_text("01:17 · " + state)
+            expect(self.q("#views .direction")).to_contain_text("태양 고도")
+            self.q("#comparison header button").click()
+            self.page.goto(self.root + "plan.html")
+            expect(self.q("[name=target]")).to_have_value("M31")
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False
@@ -244,6 +312,17 @@ class MapTests(unittest.TestCase):
         expect(self.q("#location")).to_contain_text("일치")
         expect(self.q("#detail")).to_contain_text("전경 방향 마지막 검사")
         expect(self.q("#windows button").first).to_be_visible()
+        window = re.findall(r"\d\d:\d\d", self.q("#windows button").first.inner_text())
+        self.q("#add-site").click()
+        self.q("#grid button").nth(18).click()
+        self.q("#add-site").click()
+        self.q("#open-compare").click()
+        expect(self.q("#views .direction").first).to_contain_text("해발 860.59 m")
+        expect(self.q("#views .direction").first).to_contain_text("달 방위 276.018°")
+        expect(self.q("#views button").first).to_contain_text(f"최적 {window[1]}")
+        expect(self.q(".photo i").first).to_be_visible()
+        self.q("#comparison header button").click()
+        self.q("#grid button").nth(17).click()
         self.q("#minute").fill("43")
         expect(self.q("#grid button").nth(17)).to_have_attribute("aria-pressed", "true")
         missing = True
@@ -252,6 +331,12 @@ class MapTests(unittest.TestCase):
         expect(self.q("#status")).to_contain_text("미확인 77곳")
         expect(self.q("#grid .match")).to_have_count(0)
         expect(self.q("#windows button")).to_have_count(0)
+        self.q("#grid button").nth(17).click()
+        self.q("#add-site").click()
+        self.q("#open-compare").click()
+        expect(self.q("#views")).to_contain_text("지형 미확인")
+        expect(self.q(".photo i")).to_be_hidden()
+        expect(self.q("#views button")).to_have_count(0)
 
     def test_playback_stops_and_restarts(self):
         self.page.clock.install()
