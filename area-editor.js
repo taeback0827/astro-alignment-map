@@ -48,7 +48,7 @@ export function setupArea(map, corners, snapshot, apply) {
     shot.points = points;
     shot.selection = points.includes(origin) ? origin : active;
     shot.center = [...origin.slice(0, 2), 0];
-    shot.target = active ?? points[0];
+    shot.target = shot.fixed ?? active ?? points[0];
     el("areaSource").value = "delft";
     dialog.showModal();
     load();
@@ -140,8 +140,9 @@ export function setupArea(map, corners, snapshot, apply) {
     close();
     pick.checked = false;
     pick.onchange();
-    apply(point, { ...source, vertex: corners.indexOf(point), rdX: 85000 + point[0],
-      rdY: 446000 + point[1], napM: point[2] });
+    const origin = { ...source, vertex: corners.indexOf(point), rdX: 85000 + point[0],
+      rdY: 446000 + point[1], napM: point[2] };
+    apply(point, { id: buildings[0].id, kind: "꼭짓점", point, origin });
     map.panTo(latLon(point));
   };
   return selectArea;
