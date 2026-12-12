@@ -177,9 +177,10 @@
           <label>중심 위도 <input type="number" name="lat" min="35" max="35.7" step="any" required value="35.345"></label>
           <label>경도 <input type="number" name="lon" min="138.4" max="139.1" step="any" required value="138.85"></label>
           <button>구역 검사</button>
-          <span>250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
+          <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
+          <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
-        <p><strong id="surveyRule"></strong> · 건물 가림 미확인 · 접근 미확인<br>✓ 구도·지형 통과　× 지형 가림　? 자료 부족　− 구도 밖　○ 미검사</p>
+        <p><strong id="surveyRule"></strong> · 접근 미확인<br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</p>
         <div id="sampleInfo" role="status"></div>
       </form>
       <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>

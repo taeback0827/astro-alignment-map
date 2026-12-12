@@ -28,12 +28,31 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #base { display: inline-block; width: 18px; height: 18px; vertical-align: middle; }
 #shapeMap { height: clamp(260px, 38vh, 400px); border-radius: 8px; background: #e6efec; margin-bottom: 10px; }
 #shapeMap button { min-height: 0; }
+#suggestions { max-height: 20rem; overflow: auto; }
+#suggestions > div { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #ccdcd8; line-height: 1.5; }
+#suggestions button { flex: none; width: auto; padding-inline: 12px; }
+#suggestions small { display: block; color: #405d59; overflow-wrap: anywhere; }
 #selection p, #outline p { text-align: left; line-height: 1.6; margin: 8px 0; }
 #storage:empty { display: none; }
 #fixedPhoto { max-width: min(100%, 620px); margin: 12px auto; border-radius: 8px; }
 #preview { display: block; position: static; width: 100%; height: auto; }
 #fixedCaption { text-align: left; word-break: keep-all; overflow-wrap: anywhere; }
 #preview[hidden] { display: none; }
+#fixedPhoto:has(~ #depth:not([hidden])), #depthPlot canvas { cursor: crosshair; }
+#depthLabel {
+  position: absolute; z-index: 1; transform: translate(-50%, -50%); pointer-events: none;
+  color: white; background: #97380a; padding: 4px 8px; border-radius: 6px; white-space: nowrap;
+}
+#depth { margin: 16px auto; max-width: 740px; text-align: left; }
+#depthMap, #depthPlot { position: relative; background: #e6efec; border-radius: 8px; margin: 12px 0; }
+#depthMap { height: 300px; isolation: isolate; }
+#depthPlot canvas { display: block; width: 100%; min-height: 155px; }
+#depthPlot button { position: absolute; transform: translate(-50%, -50%); }
+#depthPlot button, .depth-pin button { width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; font-size: 20px; }
+#depthList { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#depthList button { flex: 1 1 310px; padding: 8px; }
+#depth [data-depth] { background: white; color: #005452; border: 1px solid; }
+#depth [aria-pressed="true"] { background: #97380a; color: white; z-index: 2; }
 .photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .photo i { width: 6px; height: 6px; box-shadow: 0 0 0 1px #152f38; }
 .photo.obscured::after { border: 2px dashed #ff9271; border-radius: 50%; }

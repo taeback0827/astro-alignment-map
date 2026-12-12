@@ -1,6 +1,7 @@
 import { currentPlan, storePlan } from "./plan.js";
+import { buildingCheck, buildingText } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { buildings, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
+import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
@@ -162,9 +163,9 @@ function draw(plan, target) {
       (mode.value === "flat" ? "" : `${terrain} · `) +
       "표본 건물 통과 · 구도 " + (matched ? "일치" : "불일치"));
     const color = blocked ? "#ce4421" : unknown ? "#798692" : matched ? "#008074" : "white";
-    return { ll, result, status, unknown, matched, color, eye, ground };
+    return { ll, result, status, unknown, matched, color, eye, ground, point };
   }
-  function describe({ ll, status, result, eye, ground }) {
+  function describe({ ll, status, result, eye, ground, point }) {
     const pin = plan.roofPin;
     $("#clearRoof").hidden = !pin;
     $("#roofPin").textContent = pin ? `저장한 촬영지 ${pin.index + 1}번 · NAP ${pin.cameraM} m` :
@@ -187,6 +188,12 @@ function draw(plan, target) {
       ? ` · 지붕 방위 ${result.bearing.toFixed(1)}° / 고도 ${result.altitude.toFixed(1)}°` : "") +
       (!visible && result ? " · 천체 중심은 화면 밖" : "") +
       ` · 촬영점 ${ll[0].toFixed(7)}°, ${ll[1].toFixed(7)}°`;
+    if (result) {
+      const scene = { ...delftScene(point, eye, target), blocks: buildings, contains: () => true };
+      const check = buildingCheck(scene, { azimuth: result.skyAzimuth, altitude: result.skyAltitude,
+        radiusDeg: plan.target === "moon" ? Math.asin(1737400 / sky.distance) * 180 / Math.PI : 0 });
+      $("#sightline").textContent += ` · 예제 4동: ${buildingText(check)} · 접근 미확인`;
+    }
   }
   let count = 0, missing = 0;
   for (let dx = -5; dx <= 5; dx++) for (let dy = -5; dy <= 5; dy++) {

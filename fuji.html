@@ -73,6 +73,15 @@
             <label><input type="checkbox" id="base"> 도로 지도 (온라인)</label>
           </div>
           <p>주황선은 전경, 노란 점은 선택한 기준점입니다. 촬영 표본은 청록이 일치, 갈색이 가림, 회색이 자료 부족입니다. 검은 테두리는 고정 위치, 점선은 높이가 불확실한 표본입니다.</p>
+          <section id="ridgeSuggestions" hidden aria-label="능선 기준점 추천">
+            <div class="tools">
+              <strong>봉우리와 안부</strong>
+              <button id="suggest">다시 추천</button>
+            </div>
+            <p id="pinState" role="status"></p>
+            <p id="ridgeBasis"></p>
+            <div id="suggestions"></div>
+          </section>
           <p id="credit" hidden>© 3DBAG by tudelft3d and 3DGI · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 델프트 지붕 좌표 변환 · 평지 0.05 m 가정</p>
         </div>
         <p id="storage" role="status"></p>
@@ -113,6 +122,23 @@
         <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
         <div id="clearance"></div>
         <div id="detail"></div>
+        <details id="low" class="section-view" hidden>
+          <summary>지상 25~75 cm 비교</summary>
+          <p>삼각대 다리 길이가 아니라 촬영지 지면에서 렌즈 광학 중심까지의 수직 거리를 잽니다. 닫으면 일반 높이만 표시합니다.</p>
+          <p id="low-direct" hidden>카메라 해발을 직접 입력한 상태입니다. 비교하려면 위에서 델프트 높이 기준을 ‘AHN 지면 + 지상 높이’로 바꾸세요.</p>
+          <div id="low-controls">
+            <p>한 높이만 보려면 시작과 끝에 같은 값을 입력하세요. 장비 한계는 선택 사항입니다.</p>
+            <form class="tools" id="low-form">
+              <label>시작 (cm) <input type="number" name="start" min="25" max="75" step="any" required value="25"></label>
+              <label>끝 (cm) <input type="number" name="end" min="25" max="75" step="any" required value="75"></label>
+              <label>간격 (cm) <input type="number" name="step" min="0" step="any" required value="25"></label>
+              <label>장비 최저 (cm) <input type="number" name="min" min="0" step="any"></label>
+              <label>장비 최고 (cm) <input type="number" name="max" min="0" step="any"></label>
+              <button>고정 위치에서 비교</button>
+            </form>
+            <div id="low-results" role="status"></div>
+          </div>
+        </details>
         <details class="section-view" id="inspection" hidden>
           <summary>전경과 천체 중심 가림 상세 검사</summary>
           <p>고정한 촬영지의 전경과 천체 중심을 각각 검사합니다. 단면의 가로·세로 축척은 두 그림이 같고, 방위는 다를 수 있습니다.</p>
@@ -136,8 +162,27 @@
         <div id="fixedPhoto" class="photo" hidden>
           <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
           <i hidden></i>
+          <strong id="depthLabel" hidden></strong>
         </div>
         <p id="fixedCaption" hidden></p>
+        <section id="depth" hidden aria-label="전경 깊이 선택">
+          <h3>같은 방향의 전경 고르기</h3>
+          <p>예상 사진을 누르면 가까운 표면부터 표시합니다. 지도에서는 지면을, 단면에서는 지형선의 표본이나 교차 번호를 누르세요.</p>
+          <div class="tools">
+            <button id="centerRay">사진 중심 보기</button>
+            <button id="depthBase" aria-pressed="false">배경 지도</button>
+          </div>
+          <div id="depthMap" aria-label="촬영지와 전경 교차점 지도"></div>
+          <div id="depthPlot" hidden>
+            <canvas width="960" height="280" aria-label="촬영지부터의 거리와 해발, 주황색 시선"></canvas>
+          </div>
+          <p id="depthInfo" role="status"></p>
+          <div id="depthList"></div>
+          <div class="tools">
+            <button id="useDepth" disabled>단일 전경으로 확정하고 탐색</button>
+            <button id="cancelDepth">취소</button>
+          </div>
+        </section>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
