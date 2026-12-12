@@ -4,7 +4,31 @@ import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch, framing } from "../alignment.mjs";
 import { alignment, pixel, refineRow, sight, sightSections, terrain, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project, skyBetween } from "../silhouette.js";
-import { moonWindows } from "../timeline.js";
+import { moonWindows, exposureStarts, exposureShots } from "../timeline.js";
+
+test("14:36:56부터 14:37:05까지 접촉할 때 노출 끝과 연사 각 장을 포함한다", () => {
+  const first = 14 * 3600 + 36 * 60 + 56;
+  const samples = [];
+  for (let s = 0; s <= 11; s++) samples[first + s] = s <= 9 ? 0 : null;
+  const { windows } = moonWindows(samples);
+  assert.deepEqual(exposureStarts(windows, 4, 1, 0), [{ start: first, end: first + 5 }]);
+  assert.equal(exposureShots(samples, first + 5, 4, 1, 0)[0].state, "전체 일치");
+  assert.equal(exposureShots(samples, first + 7, 4, 1, 0)[0].matched, 2);
+  assert.deepEqual(exposureShots(samples, first, 2, 3, 4).map(s => s.state),
+    ["전체 일치", "전체 일치", "일부 일치"]);
+  assert.deepEqual(exposureStarts(windows, 2, 3, 4), []);
+});
+
+test("셔터가 닫힌 사이의 가림은 제외하고 결측과 미검사는 일치로 간주하지 않는다", () => {
+  const samples = [0, 0, 0, "전경 가림", 0, 0, 0, undefined, , null];
+  const { windows } = moonWindows(samples);
+  assert.deepEqual(exposureStarts(windows, 2, 2, 4), [{ start: 0, end: 0 }]);
+  assert.deepEqual(exposureShots(samples, 0, 2, 2, 4).map(s => s.state), ["전체 일치", "전체 일치"]);
+  assert.deepEqual(exposureShots(samples, 2, 1, 3, 3).map(s => s.state),
+    ["전경 가림", "전체 일치", "미검사"]);
+  assert.equal(exposureShots(samples, 6, 0.5, 1, 0)[0].state, "자료 부족");
+  assert.equal(exposureShots(samples, 0, 1.5, 1, 0)[0].matched, 1.5);
+});
 
 globalThis.Astronomy = Astronomy;
 Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);

@@ -1,6 +1,5 @@
-import { framing, inDirection } from "./alignment.mjs";
+import { foregroundAngles, framing, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
-import { foregroundAngles } from "./alignment.mjs";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -620,6 +619,7 @@ export function alignment(plan, site, date, position, columns = []) {
       matches &&= result.overlap;
     }
   }
+  if (!inDirection(site.az, plan.direction, plan.dateDirection)) return { ...result, state: "방향 불일치" };
   if (site.scene) {
     const contact = moon && matches && (plan.moonCriterion === "lower" || plan.moonCriterion === "disk");
     const check = buildingCheck(site.scene, result, outline, contact, false);
@@ -630,7 +630,7 @@ export function alignment(plan, site, date, position, columns = []) {
     result.state = site.foreground === "가림" ? "전경 가림" : site.foreground;
     return result;
   }
-  if (forward <= 0 || !matches || !inDirection(site.az, plan.direction)) return result;
+  if (forward <= 0 || !matches) return result;
   if (result.frame === "중심 화면 밖" || (outline && result.frame === "원반 일부 잘림")) return result;
   const overlap = moon && result.overlap;
   const limit = skyLimit(site);

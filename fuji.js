@@ -3,11 +3,12 @@ import { pointLabel } from "./points.js";
 import { framing as cameraFraming, localMinutes } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
-import { playback, rangesBetween, moonWindows } from "./timeline.js";
+import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
+import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
 import { placementEditor } from "./placement.js";
@@ -145,7 +146,7 @@ async function load() {
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
-    const direction = searchPlan.direction;
+    const direction = searchPlan.dateDirection;
     if (direction) summary.textContent += ` · 전경 방위 ${direction.az}° ±${direction.width}°`;
   }
   if (!plan.shape) describePlan();
@@ -429,6 +430,11 @@ async function load() {
   let seconds = [];
   const scan = $("#scan");
   const precision = $("#precision");
+  const burst = $("#burst");
+  const shutter = $("#shutter");
+  const sequence = $("#sequence");
+  const startMinute = $("#start-minute");
+  const startSecond = $("#start-second");
   const scanLabel = scan.textContent;
   let pendingScan;
   function cancelScan() {
@@ -439,13 +445,54 @@ async function load() {
     cancelScan();
     seconds = [];
     precision.replaceChildren();
+    burst.hidden = true;
+    sequence.replaceChildren();
+    startMinute.replaceChildren();
   }
   function stamp(s) {
     return label(Math.floor(s / 60)).replace(/^(\d\d:\d\d)(?::\d\d)?/, (_, time) =>
-      `${time}:${String(s % 60).padStart(2, "0")}`);
+      `${time}:${String(Math.floor(s % 60)).padStart(2, "0")}${(s % 1).toFixed(3).slice(1).replace(/\.000$/, "")}`);
   }
+  function showSequence() {
+    sequence.replaceChildren();
+    const duration = $("#duration").valueAsNumber;
+    const count = $("#shots").valueAsNumber;
+    const interval = $("#shot-spacing").valueAsNumber;
+    const first = Number(startMinute.value) * 60 + startSecond.valueAsNumber;
+    if (count > 1 && interval < duration) {
+      sequence.textContent = "각 장의 시작 간격을 노출 시간 이상으로 설정하세요.";
+      return;
+    }
+    const starts = exposureStarts(moonWindows(seconds).windows, duration, count, interval);
+    const heading = document.createElement("strong");
+    heading.textContent = "모든 장이 일치하는 첫 장 시작 · " +
+      (starts.map(r => r.start === r.end ? stamp(r.start) : `${stamp(r.start)}–${stamp(r.end)}`).join(", ") || "확인된 구간 없음");
+    sequence.append(heading);
+    if (first + (count - 1) * interval + duration >= day.length * 60) {
+      sequence.append("마지막 장 종료가 선택한 날짜를 벗어납니다.");
+      return;
+    }
+    const shots = exposureShots(seconds, first, duration, count, interval);
+    drawSequence(shots);
+    shots.forEach(({ start, end, state, matched }, i) => {
+      if (i && start > shots[i - 1].end) {
+        const gap = document.createElement("div");
+        gap.className = "gap";
+        gap.textContent = `촬영 공백 ${stamp(shots[i - 1].end)}–${stamp(start)}`;
+        sequence.append(gap);
+      }
+      const row = document.createElement("div");
+      row.textContent = `${i + 1}장 ${stamp(start)}–${stamp(end)} · ${state} · 확인된 일치 ${Number(matched.toFixed(3))}초`;
+      sequence.append(row);
+    });
+  }
+  shutter.oninput = () => sequence.replaceChildren();
+  shutter.onsubmit = event => {
+    event.preventDefault();
+    showSequence();
+  };
   function showScan() {
-    const { checked, windows, missing } = moonWindows(seconds);
+    const { checked, windows, missing, blocked } = moonWindows(seconds);
     precision.replaceChildren();
     function line(text) {
       const row = document.createElement("div");
@@ -454,6 +501,7 @@ async function load() {
     }
     const spans = ranges => ranges.map(r => `${stamp(r.start)}–${stamp(r.end)}`).join(", ");
     line("1초 간격 · 검사 완료 " + (spans(checked) || "없음"));
+    if (blocked.length) line("전경·천체 가림 " + spans(blocked));
     if (missing.length) line("자료 부족 · 미확인 " + spans(missing));
     if (checked.length && !windows.length) line("검사한 범위에서 일치 없음");
     for (const { start, best, end, startKnown, endKnown } of windows) {
@@ -462,6 +510,14 @@ async function load() {
       line(`${from} ${stamp(start)} · 최소 오차 ${stamp(best)} · ${to} ${stamp(end)}` +
         (endKnown ? "" : " · 종료 미확인"));
     }
+    if (!startMinute.length) {
+      day.forEach(({ label }, i) => startMinute.add(new Option(label, i)));
+    }
+    const first = windows[0]?.start ?? Number(slider.value) * 60;
+    startMinute.value = Math.floor(first / 60);
+    startSecond.value = first % 60;
+    burst.hidden = false;
+    if (shutter.checkValidity()) showSequence();
   }
   scan.onclick = async () => {
     if (pendingScan) return cancelScan();
@@ -483,7 +539,8 @@ async function load() {
           if (pendingScan !== batch) return;
           result = resultAt(selected, time);
         }
-        batch.push(result.state === "자료 부족" ? undefined : result.error ?? null);
+        batch.push(result.state === "자료 부족" ? undefined :
+          result.state.endsWith("가림") ? result.state : result.error ?? null);
         if (performance.now() - lastPaint > 32) {
           scan.textContent = `탐색 중 ${Math.floor(100 * batch.length / (until - first))}% · 취소`;
           await new Promise(resolve => setTimeout(resolve, 0));
@@ -575,8 +632,88 @@ async function load() {
     const y = 50 + 100 * point[1] / heightMm;
     return x >= 0 && x <= 100 && y >= 0 && y <= 100 ? { x, y } : {};
   }
-  function paint(canvas, i, minute, refresh) {
-    const r = frames.get(minute)[i];
+  function drawSequence(shots) {
+    const time = s => new Date(day[0].time.getTime() + Math.round(s * 1000));
+    const first = resultAt(selected, time(shots[0].start));
+    const anchor = first.anchor ?? sites[selected];
+    if (!anchor.observer) {
+      sequence.append("촬영지 자료 부족 · 경로 미확인");
+      return;
+    }
+    const photo = document.createElement("div");
+    photo.className = "photo";
+    photo.style.aspectRatio = `${width} / ${heightMm}`;
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-label", "첫 장 시작의 달과 고정 방향에서 본 중심·원반 가장자리 경로");
+    photo.append(canvas);
+    sequence.append(photo);
+    const disk = new Path2D();
+    paint(canvas, selected, first, showSequence, disk);
+    const scale = 960 / Math.max(width, heightMm);
+    const pixel = direction => project(anchor, direction, focal * scale, lens);
+    const ctx = canvas.getContext("2d");
+    const paths = [];
+    // 전경 구간에서 최적 기준점이 바뀌어도 첫 장의 광축을 유지한다.
+    function trace(start, end, gap) {
+      const tracks = Array.from({ length: 5 }, () => new Path2D());
+      for (let s = start; ; s = Math.min(end, s + 1)) {
+        const r = s === shots[0].start ? first : alignment(plan, anchor, time(s));
+        const points = [pixel({ az: r.azimuth, alt: r.altitude })];
+        for (let j = 0; j < 4; j++) points.push(pixel(skyEdge(anchor, r, j * Math.PI / 2)));
+        points.forEach((point, j) => {
+          if (point) tracks[j].lineTo(...point);
+        });
+        if (s === end) break;
+      }
+      paths.push({ tracks, gap });
+    }
+    shots.forEach(({ start, end }, i) => {
+      if (i && start > shots[i - 1].end) trace(shots[i - 1].end, start, true);
+      trace(start, end, false);
+    });
+    function overlay(c, zoom) {
+      for (const { tracks, gap } of paths) {
+        c.setLineDash(gap ? [3 / zoom, 3 / zoom] : []);
+        tracks.forEach((path, j) => {
+          c.strokeStyle = "#102c40";
+          c.lineWidth = 5 / zoom;
+          c.stroke(path);
+          c.strokeStyle = gap ? "#fff" : j ? "#65fff2" : "#ff7858";
+          c.lineWidth = 3 / zoom;
+          c.stroke(path);
+        });
+      }
+    }
+    const center = pixel({ az: first.azimuth, alt: first.altitude });
+    const end = shots.at(-1).end;
+    // 수 초의 이동은 원본 사진에서 한 화소보다 작아 확대도에 다시 투영한다.
+    const zoom = 200 / (scale * focal * Math.tan(first.radiusDeg * Math.PI / 180));
+    const enlarge = center && zoom > 2 && end - shots[0].start <= 60 &&
+      Math.abs(center[0]) < canvas.width / 2 && Math.abs(center[1]) < canvas.height / 2;
+    if (enlarge) {
+      const detail = document.createElement("canvas");
+      detail.width = detail.height = 640;
+      detail.setAttribute("aria-label", "첫 장의 달 중심 부근 경로 확대");
+      const c = detail.getContext("2d");
+      c.translate(320, 320);
+      c.scale(zoom, zoom);
+      c.translate(-center[0], -center[1]);
+      c.beginPath();
+      c.rect(-canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
+      c.clip();
+      c.fillStyle = "#ffcd63";
+      c.fill(disk);
+      c.drawImage(layers.get(canvas).layer, -canvas.width / 2, -canvas.height / 2);
+      overlay(c, zoom);
+      sequence.append(detail);
+    }
+    overlay(ctx, 1);
+    const legend = document.createElement("p");
+    legend.textContent = "첫 장 시작 기준 · 주황은 중심, 민트는 상하좌우 가장자리, 흰 점선은 촬영 공백입니다. 가려진 경로도 표시합니다." +
+      (enlarge ? " 오른쪽 또는 아래는 달 주변 확대입니다." : "");
+    sequence.append(legend);
+  }
+  function paint(canvas, i, r, refresh, disk = new Path2D()) {
     const a = r.anchor ?? sites[i];
     const photo = canvas.closest(".photo");
     photo.classList.toggle("obscured", a.foreground === "가림");
@@ -593,18 +730,17 @@ async function load() {
     const pixel = direction => project(a, direction, focal * scale, lens);
     ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
     ctx.lineWidth = 2;
-    ctx.beginPath();
     let connected = false;
     for (let j = 0; j <= 120; j++) {
       const p = pixel(skyEdge(a, r, j * Math.PI / 60));
       if (p) {
-        if (connected) ctx.lineTo(...p);
-        else ctx.moveTo(...p);
+        if (connected) disk.lineTo(...p);
+        else disk.moveTo(...p);
       }
       connected = !!p;
     }
-    if (moon && connected) ctx.fill();
-    else ctx.stroke();
+    if (moon && connected) ctx.fill(disk);
+    else ctx.stroke(disk);
     let scene = layers.get(canvas);
     if (scene?.anchor !== a) {
       scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens) };
@@ -733,7 +869,7 @@ async function load() {
         key: i, name: coordinates(site), aspect: width / heightMm,
         access: "접근·야간 개방 미확인 · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
-        paint: (canvas, m, refresh) => paint(canvas, i, m, refresh),
+        paint: (canvas, m, refresh) => paint(canvas, i, frames.get(m)[i], refresh),
         view(m) {
           const r = frames.get(m)[i];
           const site = r.anchor ?? sites[i];
@@ -799,7 +935,7 @@ async function load() {
   function selectDates(selection, direction) {
     clearDates();
     dates = selection;
-    searchPlan = { ...plan, direction };
+    searchPlan = { ...plan, dateDirection: direction };
     $("#dayMap").replaceChildren(...dates.map(d => {
       const button = document.createElement("button");
       button.textContent = d;
@@ -877,6 +1013,12 @@ async function load() {
     }
   };
   const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
+  const showDirection = directionEditor(plan, revise, option?.roof, query.get("viewBearing"));
+  if (query.has("viewBearing")) {
+    const url = new URL(location.href);
+    url.searchParams.delete("viewBearing");
+    history.replaceState(history.state, "", url);
+  }
   $("#geometry").disabled = $("#sample").disabled = false;
   function changes(minute) {
     const recommend = rows => {
@@ -914,7 +1056,7 @@ async function load() {
     } : null);
   }
   async function calculate(minute = Number(period.value)) {
-    searchPlan = { ...plan, direction:searchPlan.direction };
+    searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
     checkDates.disabled = true;
     clearLow();
     inspection.hidden = true;
@@ -985,7 +1127,7 @@ async function load() {
       const dot = grid.children[i];
       const { state, error } = result;
       dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-        : state === "반경 밖" ? "outside" : state === "불일치" || state === "윤곽 잘림" ? "" : "unknown";
+        : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림"].includes(state) ? "" : "unknown";
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
@@ -1003,6 +1145,7 @@ async function load() {
     drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
+    showDirection(site);
     inspection.hidden = roof || !site?.observer;
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
     else inspect();
@@ -1022,7 +1165,7 @@ async function load() {
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {
-      const text = paint($("#preview"), selected, m, show);
+      const text = paint($("#preview"), selected, frame[selected], show);
       caption.textContent = photo.hidden ? text : text +
         " · 십자는 전경 기준점, 점선 원은 가림, 노란 점은 가려져도 표시하는 천체 중심입니다." +
         (plan.shape ? " 흰 점은 보이는 윤곽입니다." : "");
@@ -1036,6 +1179,9 @@ async function load() {
     }
     scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
+    if (frame[selected]?.state === "방향 불일치") {
+      $("#location").textContent += ` · 실제 방위 ${site.az.toFixed(3)}° · 위치를 바꾸거나 촬영 방향 제한을 해제하세요.`;
+    }
     $("#detail").textContent = "";
     $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {
