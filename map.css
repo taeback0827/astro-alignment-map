@@ -99,6 +99,25 @@ p { text-align: center; word-break: keep-all; }
 
 #access { word-break: keep-all; }
 #access h2 { font-size: 18px; margin: 0 0 8px; }
+#trip { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+#trip label { flex: 1 1 130px; min-width: 0; font-size: 14px; }
+#trip input, #trip select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: 1px solid #789391;
+  border-radius: 6px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  cursor: auto;
+}
+#trip select { cursor: pointer; }
+#access .short { color: #943e20; }
 #segment { cursor: pointer; }
 #places .selected circle { stroke: #153a40; stroke-width: 7; }
 #candidates { margin: 0; padding-left: 1.8rem; font-weight: bold; }
