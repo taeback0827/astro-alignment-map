@@ -84,6 +84,20 @@
           <p id="drawingHint" role="status"></p>
           <div id="shapeMap" aria-label="주황색 전경과 청록색 촬영 표본"></div>
           <div class="tools">
+            <label>실제 선분 <select id="edge"></select></label>
+            <button id="reverseEdge" hidden>방향 바꾸기</button>
+          </div>
+          <div id="segmentEditor" hidden>
+            <div class="tools">
+              <label>시작점부터 <input id="along" type="number" min="0" step="any" required></label>
+              <select id="alongUnit" aria-label="시작점부터의 단위">
+                <option value="percent">선분 비율 %</option><option value="meters">수평거리 m</option>
+              </select>
+              <button id="fixSegment">이 위치 고정</button>
+            </div>
+            <p id="segmentPreview" role="status"></p>
+          </div>
+          <div class="tools">
             <button id="near">전경 확대</button><button id="all">촬영지 함께 보기</button>
             <label><input type="checkbox" id="base"> 도로 지도 (온라인)</label>
           </div>
@@ -163,6 +177,7 @@
           <div class="tools">
             <label>기준 <select id="rule">
               <option value="fixed">특정 꼭짓점 고정</option><option value="highest">보이는 최고점</option>
+              <option value="segment" disabled>실제 선분 위치 고정</option>
               <option value="position">윤곽 가로 위치</option><option value="any">구간 안 어디든</option>
             </select></label>
             <label>고정점 <select id="anchor"></select></label>
@@ -170,7 +185,7 @@
           </div>
           <div class="tools">
             <button data-at="0">왼쪽 끝</button><button data-at="50">중앙</button><button data-at="100">오른쪽 끝</button>
-            <label>가로 % <input id="percent" type="number" min="0" max="100" step="any"></label>
+            <label>화면 가로 % <input id="percent" type="number" min="0" max="100" step="any"></label>
           </div>
           <p id="delta" role="status"></p>
         </section>

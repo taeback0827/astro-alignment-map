@@ -35,7 +35,8 @@ function drawSections(panel, sections, elevationM, name) {
     element.textContent = text;
     view.append(element);
   };
-  row(`가로 0~${distance(sections[1].limit)} · 해발 ${low}~${distance(high)} · 30\u00a0m 간격과 끝점 직전 검사`);
+  row(`가로 0~${distance(sections[1].limit)} · 해발 ${low}~${distance(high)} · ` +
+    (panel.id === "basin" ? "30\u00a0m 간격과 끝점 직전 검사" : "통과한 표고 셀마다 시선 최저점 검사"));
   for (const [i, { az, limit, samples, blocks, gaps, first, shapeBlock }] of sections.entries()) {
     const title = i ? `${name} 중심` : "전경";
     const entry = shapeBlock ?? blocks[0]?.entry;
@@ -123,6 +124,7 @@ async function load() {
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
       : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
+      : shape.rule === "segment" ? `전경 실제 선분 ${shape.segment.start + 1}번 → ${shape.segment.end + 1}번 · ${+(shape.segment.ratio * 100).toFixed(5)}% 고정`
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
     summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
@@ -204,7 +206,7 @@ async function load() {
   let profiles;
   const resolution = Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
   $("#sampling").textContent = roof ? "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다." :
-    `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 시선 검사 간격 30 m · ` +
+    `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 통과한 표고 셀마다 검사 · ` +
     "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   let height;
