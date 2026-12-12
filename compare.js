@@ -73,7 +73,7 @@ export function comparison(slider, pause, label, equipment) {
         <p class="direction"></p><p class="error"></p><p class="access"></p>
         <h4>촬영 시간대</h4>`;
       card.querySelector("h3").textContent = site.name;
-      card.querySelector(".access").textContent = site.access;
+      const access = card.querySelector(".access");
       const ranges = rangesBetween(+clock.min, +clock.max, site.errorAt);
       if (!ranges.length) card.append("확인된 구간 없음");
       for (const range of ranges) {
@@ -92,6 +92,8 @@ export function comparison(slider, pause, label, equipment) {
       const marker = photo.querySelector("i");
       return minute => {
         const { state, direction, error, x, y } = site.view(minute);
+        const range = ranges.find(r => r.start <= minute && minute <= r.end);
+        access.textContent = site.access + (range && site.timing ? ` · ${site.timing(minute, range)}` : "");
         const status = card.querySelector("strong");
         status.textContent = `${label(minute)} · ${state}`;
         status.classList.toggle("matched", site.errorAt(minute) !== undefined);

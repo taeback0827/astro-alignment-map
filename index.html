@@ -102,6 +102,17 @@
     </section>
     <section id="access" aria-label="촬영지 접근 정보">
       <h2>① 앞턱 촬영 후보</h2>
+      <div id="trip">
+        <label>예제 시간대
+          <select id="period">
+            <option value="1215">저녁 20:10–20:20</option>
+            <option value="360">아침 05:55–06:05</option>
+          </select>
+        </label>
+        <label>당일 출발<input id="departure" type="time"></label>
+        <label>장비 준비(분)<input id="setup" type="number" min="0" max="1440" placeholder="미입력"></label>
+      </div>
+      <small>시간 막대에서 목표 시각을 고르세요. 이동 시간은 직접 예상한 값이며 빈칸은 미확인입니다.</small>
       <button id="path-info" hidden>보행로 · 지도에 표시된 경로 · 야간 개방 미확인</button>
       <ol id="candidates"></ol>
       <div id="excluded"></div>

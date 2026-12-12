@@ -171,6 +171,39 @@ async function loadMap() {
   }
   const siteMarkers = new Map();
   const placeRanges = new Map();
+  const trip = document.querySelector("#trip");
+  const period = document.querySelector("#period");
+  const departure = document.querySelector("#departure");
+  const setup = document.querySelector("#setup");
+  const travel = new Map();
+  const clock = m => Number(period.value) + m - 15;
+  function label(m) {
+    const minutes = clock(m);
+    return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
+  }
+  const knownAccess = place => place?.access === "mapped" && typeof place.evidence === "string" && !!place.evidence.trim();
+  function accessInfo(place) {
+    const access = place?.access === "prohibited" ? "" : knownAccess(place) ? "접근 근거 있음" : "접근 미확인";
+    const night = place?.nightAccess === "prohibited" ? "야간 출입 금지" :
+      place?.nightAccess === "open" ? "야간 개방" : "야간 개방 미확인";
+    return [access, place?.evidence, `출처: ${place?.source || "미확인"}`, night].filter(Boolean).join(" · ");
+  }
+  const measured = minute => {
+    const frame = frames.get(`20:${minute}`);
+    return frame && !frame.invalid;
+  };
+  function timing(place, minute, range) {
+    const input = travel.get(place);
+    const move = input?.validity.valid ? input.valueAsNumber : NaN;
+    const ready = departure.valueAsNumber / 60000 + move + setup.valueAsNumber;
+    if (!Number.isFinite(ready) || !setup.validity.valid || !departure.validity.valid) {
+      return { text: `${Number.isFinite(move) ? "출발·준비 시간 확인 필요" : "이동 시간 미확인"} · 시간 여유 미확인` };
+    }
+    const margin = clock(minute) - ready;
+    const describe = n => n < 0 ? `${-n}분 부족` : `${n}분 여유`;
+    const end = measured(range.end + 1) ? `${label(range.end)}까지 ${describe(clock(range.end) - ready)}` : "미확인";
+    return { margin, text: `목표 ${label(minute)}까지 ${describe(margin)} · 촬영 종료 ${end}` };
+  }
   const reasonFor = (xy, place) => {
     if (place?.access === "prohibited" || place?.nightAccess === "prohibited") return "출입 금지";
     if (place?.surface === "water" || contains(lake, xy)) return "수면";
@@ -180,6 +213,15 @@ async function loadMap() {
   for (const place of places) {
     const { name, xy } = place;
     placeRanges.set(place, shootingWindows(frames, xy));
+    if (!reasonFor(xy, place)) {
+      const field = document.createElement("label");
+      const input = setup.cloneNode();
+      input.value = "";
+      input.id = `travel-${place.id}`;
+      field.append(`${name} 이동(분)`, input);
+      trip.append(field);
+      travel.set(place, input);
+    }
     const marker = document.createElementNS(map.namespaceURI, "g");
     marker.setAttribute("transform", `translate(${point(xy)})`);
     marker.setAttribute("tabindex", "0");
@@ -189,11 +231,11 @@ async function loadMap() {
     dot.setAttribute("fill", "#183a40");
     const label = document.createElementNS(map.namespaceURI, "text");
     label.setAttribute("y", "-25");
-    label.textContent = name;
+    label.textContent = !reasonFor(xy, place) && !knownAccess(place) ? `${name} · 접근 미확인` : name;
     marker.append(dot, label);
     marker.classList.toggle("restricted", !!reasonFor(xy, place));
     marker.dataset.site = place.id;
-    marker.setAttribute("aria-label", name);
+    marker.setAttribute("aria-label", label.textContent);
     markers.append(marker);
     siteMarkers.set(place, marker);
     marker.addEventListener("click", (event) => {
@@ -227,35 +269,36 @@ async function loadMap() {
       const reason = reasonFor(place.xy, place);
       if (reason) {
         const row = document.createElement("div");
-        row.textContent = place.name + " · 추천 제외: " + reason;
+        row.textContent = `${place.name} · 추천 제외: ${reason} · ${accessInfo(place)}`;
         excluded.append(row);
         continue;
       }
       const range = placeRanges.get(place).find(r => r.start <= minute && r.end >= minute);
       if (!range) continue;
-      const unknown = m => !frames.has("20:" + m) || frames.get("20:" + m).invalid;
-      const span = range.start === range.end ||
-        (range.start > +slider.min && unknown(range.start - 1)) ||
-        (range.end < +slider.max && unknown(range.end + 1)) ? null : range.end - range.start;
-      ranked.push({place, known: Boolean(place.access === "mapped" && place.evidence), span});
+      const span = range.start === range.end || !measured(range.start - 1) || !measured(range.end + 1)
+        ? null : range.end - range.start;
+      ranked.push({place, known: knownAccess(place), span, ...timing(place, minute, range)});
     }
-    ranked.sort((a, b) => b.known - a.known ||
+    const readiness = margin => margin == null ? 0 : margin >= 0 ? 1 : -1;
+    ranked.sort((a, b) => readiness(b.margin) - readiness(a.margin) || b.known - a.known ||
       (b.span ?? -1) - (a.span ?? -1) ||
       (b.place.widthMeters ?? -1) - (a.place.widthMeters ?? -1));
 
-    for (const { place, known, span } of ranked) {
-      const { id, name, evidence, nightAccess, widthMeters } = place;
+    for (const { place, span, text, margin } of ranked) {
+      const { id, name, widthMeters } = place;
       const row = document.createElement("li");
       const choice = document.createElement("button");
       choice.value = id;
       const title = document.createElement("strong");
       title.textContent = name;
       const detail = document.createElement("small");
-      const night = nightAccess === "open" ? "야간 개방" : "야간 개방 미확인";
+      const result = document.createElement("small");
+      result.textContent = text;
+      result.classList.toggle("short", margin < 0);
       const length = span === null ? "미확인" : `${span}분`;
       const width = widthMeters == null ? "미확인" : `${widthMeters} m`;
-      detail.textContent = `${night} · 구도 유지 ${length} · 설 수 있는 폭 ${width}`;
-      choice.append(title, known ? `접근 근거: ${evidence}` : "접근 미확인", detail);
+      detail.textContent = `구도 유지 ${length} · 설 수 있는 폭 ${width}`;
+      choice.append(title, accessInfo(place), result, detail);
       choice.setAttribute("aria-pressed", String(selectedSite === place));
       choice.onclick = () => {
         pause();
@@ -269,7 +312,7 @@ async function loadMap() {
   }
 
   const { pause, jump } = playback(slider, button, showMinute);
-  const compare = comparison(slider, pause, m => `20:${m}`,
+  const compare = comparison(slider, pause, label,
     "가상 예시 · 북향, 눈높이 1.6 m 가정 · 같은 가로 500 m 축척에서 전경 기준(+)과 범위 중심(노란 점)의 좌우 차이만 표시합니다. 실제 렌즈·천체 계산은 후지산 지도를 이용하세요.");
   let ranges = [];
 
@@ -288,8 +331,8 @@ async function loadMap() {
       key: xy.join(","),
       name: place?.name ?? `고정 위치 ${xy.join(", ")} m`,
       aspect: 3 / 2,
-      access: (place?.access === "mapped" && place.evidence ? `접근 근거: ${place.evidence}` : "접근 미확인") +
-        (place?.nightAccess === "open" ? " · 야간 개방" : " · 야간 개방 미확인"),
+      access: accessInfo(place),
+      timing: (m, range) => timing(place, m, range).text,
       errorAt: m => errorAt(frames, xy, m),
       view(m) {
         const frame = frames.get(`20:${m}`);
@@ -306,15 +349,28 @@ async function loadMap() {
         };
       },
     } : null);
+    showWindows();
+    showMinute();
+  }
+
+  function showWindows() {
+    document.querySelectorAll(".ticks span").forEach((tick, i) => tick.textContent = label(10 + i * 5));
     windows.replaceChildren();
     for (const { start, best, end } of ranges) {
       const row = document.createElement("button");
-      row.innerHTML = `<span>시작 20:${start}</span><strong>최적 20:${best}</strong><span>종료 20:${end}</span>`;
+      const from = measured(start - 1) ? "시작" : "첫 확인";
+      const until = measured(end + 1) ? "종료" : "마지막 확인";
+      row.innerHTML = `<span>${from} ${label(start)}</span><strong>최적 ${label(best)}</strong><span>${until} ${label(end)}</span>`;
       row.addEventListener("click", () => jump(best));
       windows.append(row);
     }
-    showMinute();
   }
+
+  trip.addEventListener("input", event => {
+    pause();
+    if (event.target === period) showWindows();
+    showMinute();
+  });
 
   map.addEventListener("click", (event) => {
     const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(map.getScreenCTM().inverse());
@@ -324,8 +380,8 @@ async function loadMap() {
   clear.addEventListener("click", () => select(null));
 
   function showMinute() {
-    const selected = `20:${slider.value}`;
-    const frame = frames.get(selected);
+    const selected = label(slider.valueAsNumber);
+    const frame = frames.get(`20:${slider.value}`);
     const ring = frame?.ring ?? [];
     time.value = selected;
     slider.setAttribute("aria-valuetext", selected);
@@ -339,6 +395,7 @@ async function loadMap() {
       availability.textContent = "추천 제외 · " + restriction;
     } else if (!clear.disabled) {
       availability.textContent = !frame ? "현재 미계산" : frame.invalid ? "자료 오류" : current ? "현재 구도 일치" : "현재 후보 없음";
+      if (!selectedSite) availability.append(" · 접근 미확인 · 이동 시간 미확인");
     }
     if (!restriction && (clear.disabled ? !ring.length : !current)) {
       let next = ranges.find(({ start }) => start > minute)?.start;
@@ -352,7 +409,7 @@ async function loadMap() {
       }
       if (next) {
         const link = document.createElement("button");
-        link.textContent = `다음 가능 시각 20:${next}`;
+        link.textContent = `다음 가능 시각 ${label(next)}`;
         link.addEventListener("click", () => jump(next));
         availability.append(link);
       }
