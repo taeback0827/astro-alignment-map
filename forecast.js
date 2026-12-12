@@ -1,5 +1,6 @@
 import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
+import { skyPanel } from "./m31-sky.js";
 import { alignment, buildingText, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
@@ -180,6 +181,9 @@ export function showForecast(settings) {
       pause();
       draw(i);
     }
+    el("m31Sky").hidden = true;
+    const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), minutes, stopAndGo);
+    let skySite;
     let holdTime = false;
     function comparePin(i) {
       el("pinCompare").hidden = !pin || results.length < 2;
@@ -238,6 +242,7 @@ export function showForecast(settings) {
         fixed = viewpoint(terrainPlan, ...pin, survey.height, survey.tripod);
       }
       el("unfix").hidden = !pin;
+      if (showSky) skySite = pin && (fixed || { observer: new Astronomy.Observer(...pin, plan.cameraM) });
       el("usePin").disabled = !pin;
       const box = el("ranges");
       box.replaceChildren();
@@ -439,6 +444,7 @@ export function showForecast(settings) {
     };
     function draw(i) {
       clock.value = i;
+      if (showSky) showSky(skySite, ranges, i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
       const sun = model.sunAltitude(time);
