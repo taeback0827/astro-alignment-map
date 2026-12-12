@@ -1072,9 +1072,10 @@ class MapTests(unittest.TestCase):
         self.page.evaluate("""() => {
             const plan = JSON.parse(localStorage.shootingPlan);
             const [a, b] = plan.shape.vertices;
-            plan.shape = {...plan.shape, vertices: [a, [b[0], b[1], 12], [a[0], a[1], null]],
+            plan.shape = {...plan.shape, type: "line", vertices: [a, [b[0], b[1], 12], [a[0], a[1], null]],
                           rule: 'fixed', index: 2};
             delete plan.shape.vertexData;
+            plan.options.points.find(p => p.active).shape = plan.shape;
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
         self.page.reload()
@@ -1184,6 +1185,83 @@ class MapTests(unittest.TestCase):
         expect(self.q("#grid button").nth(38)).to_have_attribute("aria-pressed", "true")
         expect(self.q("#detail")).to_contain_text("아래 가장자리 접촉")
         expect(self.q("#summary")).not_to_contain_text("계산할 수 없습니다")
+
+    def test_boundary_edits_keep_fixed_vertex(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.goto(self.root + "fuji.html")
+        saved = "JSON.parse(localStorage.shootingPlan).shape"
+        self.q("#geometry").select_option("area")
+        self.assertIsNone(self.page.evaluate(saved))
+        self.q("#sample").click()
+        self.q("#anchor").select_option("2")
+        original = self.page.evaluate(saved)
+        self.q("#edge").select_option("0")
+        self.q("#insertVertex").click()
+        inserted = self.page.evaluate(saved)
+        self.assertEqual(inserted["index"], 3)
+        self.assertEqual(inserted["vertices"][1], [
+            (a + b) / 2 for a, b in zip(*original["vertices"][:2])
+        ])
+        self.q("#vertex").select_option("2")
+        self.q("#deleteVertex").click()
+        self.page.reload()
+        expect(self.q("#anchor")).to_have_value("2")
+        edited = self.page.evaluate(saved)
+        self.assertEqual(edited["vertices"][2:], original["vertices"][2:])
+        self.assertEqual(edited["vertexData"][2:], original["vertexData"][2:])
+        self.q("#vertex").select_option("2")
+        self.q("#deleteVertex").click()
+        self.q("#replacement").select_option("1")
+        self.q("#cancelDelete").click()
+        self.assertEqual(self.page.evaluate(saved), edited)
+        self.q("#deleteVertex").click()
+        self.q("#replacement").select_option("1")
+        self.q("#confirmDelete").click()
+        expect(self.q("#anchor")).to_have_value("1")
+        self.q("#undo").click()
+        self.assertEqual(self.page.evaluate(saved), edited)
+        self.q("#edge").select_option("4")
+        self.q("#insertVertex").click()
+        self.assertEqual(self.page.evaluate(saved)["vertices"][:-1], edited["vertices"])
+        self.q("#undo").click()
+        self.q("#grid button").nth(38).click()
+        expect(self.q("#detail")).to_contain_text("51.998184, 4.367776 / 10.771 m")
+        self.q("#edge").select_option("2")
+        self.q("#fixSegment").click()
+        point = self.page.evaluate(saved)["segment"]["point"]
+        self.q("#edge").select_option("0")
+        self.q("#insertVertex").click()
+        segment = self.page.evaluate(saved)["segment"]
+        self.assertEqual((segment["start"], segment["end"]), (3, 4))
+        self.assertEqual(segment["point"], point)
+        self.q("#insertVertex").click()
+        split = self.page.evaluate(saved)
+        self.assertEqual((split["rule"], split["index"], split["pin"]), ("fixed", -1, point))
+
+    def test_crossing_boundary_stays_out_of_plan(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.shape = {type:"line", source:"manual", index:1, rule:"fixed", percent:50,
+                          tie:"left", errorM:0, vertices:[[51.998,4.367,11],[51.999,4.368,12],
+                          [51.998,4.368,13],[51.999,4.367,14]]};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled()
+        before = self.page.evaluate("localStorage.shootingPlan")
+        self.q("#geometry").select_option("area")
+        expect(self.q("#drawingHint")).to_contain_text("교차")
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), before)
+        self.q("#undo").click()
+        expect(self.q("#geometry")).to_have_value("line")
+        expect(self.q("#anchor")).to_have_value("1")
 
     def test_independent_ridge_and_roof_references(self):
         tile = ",".join(["858.99"] * 65536)
