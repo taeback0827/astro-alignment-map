@@ -438,6 +438,61 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
 
+    def test_place_preview_cancel_and_adjust(self):
+        self.settings()
+        features = [{"properties": {"name": "백산", "city": city, "osm_value": "peak"},
+                     "geometry": {"coordinates": [lon, 37]}}
+                    for city, lon in [("가시", 127), ("나시", 128)]]
+        self.page.route("https://photon.komoot.io/**",
+                        lambda route: route.fulfill(json={"features": features}))
+        self.page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+        before = self.page.evaluate("JSON.stringify(localStorage)")
+        self.q("#findPlace").click()
+        self.q("#placeQuery").fill("백산")
+        self.q("#placeQuery").press("Enter")
+        second = self.q("#placeResults button").nth(1)
+        expect(second).to_contain_text("나시")
+        expect(second).to_contain_text("산 정상")
+        second.click()
+        expect(self.q("#placeReference")).to_contain_text("128.000000")
+        expect(self.q("#applyPlace")).to_be_disabled()
+        self.q("#placeMap").click(position={"x": 105, "y": 110})
+        expect(self.q("#placePicked")).to_contain_text("미확인")
+        self.q("#cancelPlace").click()
+        self.assertEqual(self.page.evaluate("JSON.stringify(localStorage)"), before)
+
+    def test_offline_coordinates_and_manual_point(self):
+        self.settings()
+        self.page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+        self.page.route("https://photon.komoot.io/**", lambda route: route.abort())
+        self.q("#findPlace").click()
+        query = self.q("#placeQuery")
+        for text in ["백산", "99, 200", "52, 4", "35.360738, 138.727373"]:
+            query.fill(text)
+            query.press("Enter")
+            if text == "백산":
+                expect(self.q("#placeStatus")).to_contain_text("실패")
+                self.q("#placeMap").click(position={"x": 115, "y": 110})
+                expect(self.q("#placePicked")).to_contain_text("미확인")
+            elif text == "99, 200":
+                expect(self.q("#placeStatus")).to_contain_text("범위")
+                expect(self.q("#applyPlace")).to_be_disabled()
+            elif text == "52, 4":
+                choices = self.q("#placeResults button")
+                expect(choices).to_have_count(2)
+                choices.last.click()
+                expect(self.q("#placePicked")).to_contain_text("4.000000, 52.000000")
+        expect(self.q("#placePicked")).to_contain_text("35.360738, 138.727373")
+        latitude = self.q('[name="latitude"]')
+        expect(latitude).to_have_value("35.36")
+        self.q("#applyPlace").click()
+        expect(latitude).to_have_value("35.36")
+        self.q("#placeHeight").fill("3776")
+        self.q("#applyPlace").click()
+        expect(latitude).to_have_value("35.360738")
+        self.page.reload()
+        expect(self.q('[name="longitude"]')).to_have_value("138.727373")
+
     def test_stale_lens_edit_keeps_latest_foreground(self):
         self.settings()
         other = self.context.new_page()
@@ -1227,6 +1282,41 @@ class MapTests(unittest.TestCase):
         self.q("#calculate").click()
         expect(self.q("#when")).to_have_text("02:30 (두 번째)")
 
+    def test_m31_sky_at_pin(self):
+        self.settings()
+        self.q('[name="target"]').select_option("M31")
+        self.q('[name="date"]').fill("2026-12-19")
+        self.q('[name="startTime"]').fill("01:17")
+        self.q('[name="toleranceDeg"]').fill("0.25")
+        self.q('[name="focalLengthMm"]').fill("150")
+        self.q("#calculate").click()
+        expect(self.q("#m31Sky")).to_be_hidden()
+        self.q("#fixCandidate").click()
+        expect(self.q("#light")).to_contain_text("전경 기준")
+        expect(self.q("#skyNow")).to_contain_text("지평선 아래")
+        original = self.q("#ranges").inner_text()
+        toggle = self.q("#m31Sky button[aria-pressed]")
+        toggle.click()
+        expect(self.q("#skyPass")).to_contain_text("01:16–01:18")
+        self.q("#m31Sky [name=sun]").fill("-90")
+        expect(self.q("#skyExcluded")).to_contain_text("태양 고도 초과")
+        expect(self.q("#skyPass button")).to_have_count(0)
+        self.assertEqual(self.q("#ranges").inner_text(), original)
+        toggle.click()
+        self.q("#skyPass button").click()
+        expect(self.q("#when")).to_have_text("01:16")
+        first = self.q("#skyNow").inner_text()
+        self.q("#dates summary").click()
+        self.q("#dates [name=until]").fill("2026-12-20")
+        self.q("#dates form button").first.click()
+        self.q("#dayMap button").nth(1).click()
+        expect(self.q("#when")).to_have_text("01:16")
+        expect(self.q("#skyNow")).not_to_have_text(first)
+        self.q("#dayMap button").first.click()
+        expect(self.q("#skyNow")).to_have_text(first)
+        self.q("#unfix").click()
+        expect(self.q("#m31Sky")).to_be_hidden()
+
     def test_m31_outline_and_comparison(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
@@ -1244,6 +1334,13 @@ class MapTests(unittest.TestCase):
             self.q("#grid button").nth(38).click()
             expect(self.q("#location")).to_contain_text(state)
             expect(self.q("#light")).to_contain_text("밤")
+            expect(self.q("#skyNow")).to_contain_text("M31 중심과 각거리")
+            if state == "일치":
+                original = self.q("#windows").inner_text()
+                self.q("#m31Sky [name=sun]").fill("-90")
+                self.q("#m31Sky button[aria-pressed]").click()
+                expect(self.q("#skyExcluded")).to_contain_text("태양 고도 초과")
+                expect(self.q("#windows")).to_have_text(original)
             self.q("#add-site").click()
             self.q("#open-compare").click()
             expect(self.q("#comparison > p")).to_contain_text("전체 윤곽 판정")

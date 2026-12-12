@@ -1,4 +1,27 @@
 a, #angles, #result { color: #00645e; }
+#placeDialog {
+  box-sizing: border-box; width: min(696px, 94vw); max-height: 94dvh; padding: 18px;
+  border: 0; border-radius: 12px; color: #153a40;
+}
+#placeDialog::backdrop { background: #102b36a8; }
+#placeDialog h2 { margin: 0 0 12px; }
+#placeDialog p { margin: 8px 0; overflow-wrap: anywhere; }
+#placeSearch { display: flex; gap: 8px; }
+#placeSearch input { flex: 1; min-width: 0; margin: 0; }
+#placeResults { display: grid; gap: 4px; max-height: 16dvh; overflow: auto; }
+#placeResults button {
+  background: #edf5f4; color: #164943; text-align: left; overflow-wrap: anywhere;
+}
+#placeResults button:hover, #placeResults button:focus { background: #cee8e4; }
+#placeMap { height: clamp(210px, 34dvh, 360px); border-radius: 8px; cursor: crosshair; }
+#placeReference { color: #854506; }
+#placePicked { color: #00645e; font-weight: bold; }
+#placeDialog .tools label { flex: 1; min-width: 115px; }
+#placeDialog .tools #applyPlace { background: #00645e; color: white; }
+#applyPlace:disabled { opacity: .5; }
+@media (max-width: 540px) {
+  #placeDialog .tools { display: grid; grid-template-columns: 1fr 1fr; }
+}
 #roofs { margin-bottom: 20px; padding: 14px; background: white; border-radius: 12px; }
 #streets { width: auto; height: auto; vertical-align: middle; }
 .roofLayout { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
