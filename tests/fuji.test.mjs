@@ -97,6 +97,43 @@ test("후지산 지형 표본에서 달의 방향과 중심 겹침을 구별", (
   assert.equal(centered.error, undefined);
 });
 
+const moon = { ...m31, target: "moon", focalLengthMm: 200, offsetYDeg: 0, toleranceDeg: 4 };
+const point = viewpoint(moon, 35.349496605, 138.852756342, () => 860.59);
+
+test("달 중심은 ±4° 안이지만 전경점과 원반 사이에 빈 하늘이 남는다", () => {
+  const center = alignment({ ...moon, moonCriterion: "center" }, point, sample);
+  assert.equal(center.state, "일치");
+  assert.ok(Math.abs(center.y - 2.03858) < 0.00001);
+  assert.ok(center.separationDeg > center.y && center.separationDeg < 2.039);
+  assert.ok(center.radiusDeg > 0.24 && center.radiusDeg < 0.29);
+  assert.equal(center.overlap, false);
+  for (const moonCriterion of ["disk", "lower"]) {
+    const r = alignment({ ...moon, moonCriterion, contactToleranceDeg: 0.02 }, point, sample);
+    assert.equal(r.state, "불일치");
+    assert.equal(r.error, undefined);
+  }
+});
+
+test("달 아래쪽 접촉은 위쪽 경계와 접촉 오차 밖을 제외하고 다른 능선도 검사한다", () => {
+  const eq = Astronomy.Equator(Astronomy.Body.Moon, sample, point.observer, true, true);
+  const { azimuth, altitude } = Astronomy.Horizon(sample, point.observer, eq.ra, eq.dec);
+  const radius = Math.asin(1737.4 / (eq.dist * Astronomy.KM_PER_AU)) * 180 / Math.PI;
+  const contact = { ...moon, moonCriterion: "lower", contactToleranceDeg: 0.01 };
+  const at = (dy, options = {}) => alignment(contact,
+    { ...point, az: azimuth, alt: altitude - dy, ...options }, sample);
+  assert.ok(at(radius).error < 1e-9);
+  assert.equal(at(-radius).error, undefined);
+  assert.equal(at(radius + 0.011).error, undefined);
+  assert.ok(at(radius + 0.009).error < 0.01);
+  assert.equal(at(radius, { az: azimuth + 0.1 }).error, undefined);
+  assert.equal(at(radius, { height: () => 5500 }).state, "천체 가림");
+  const disk = { ...moon, moonCriterion: "disk" };
+  for (const sign of [-1, 1]) {
+    const site = { ...point, az: azimuth, alt: altitude + sign * radius };
+    assert.equal(alignment(disk, site, sample).state, "전경 겹침");
+  }
+});
+
 test("전경과 다른 방향의 장애물은 천체 가림으로 판정", () => {
   const fuji = { ...plan, latitude: 35.36, longitude: 138.73, elevationM: 3776 };
   const site = viewpoint(fuji, 35.349496605, 138.852756342,

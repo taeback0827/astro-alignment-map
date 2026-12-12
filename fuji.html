@@ -21,7 +21,17 @@
         <label>중심 위도 <input required type="number" name="lat" min="35" max="35.7" step="any" value="35.345"></label>
         <label>경도 <input required type="number" name="lon" min="138.4" max="139.1" step="any" value="138.85"></label>
         <button>구역 이동</button>
-        <select aria-label="탐색 시간대"></select>
+        <select id="period" aria-label="탐색 시간대"></select>
+        <label id="moon-rule" hidden>달 판정
+          <select name="moonCriterion">
+            <option value="center">중심 허용 범위</option>
+            <option value="disk">원반 안에 전경점 포함</option>
+            <option value="lower">아래 가장자리 접촉</option>
+          </select>
+        </label>
+        <label id="contact" hidden>접촉 허용 오차 (°)
+          <input name="contactToleranceDeg" type="number" min="0" max="0.2" step="any" required value="0.02" disabled>
+        </label>
       </form>
       <div class="scale"><span>↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
       <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>

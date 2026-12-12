@@ -339,6 +339,32 @@ class MapTests(unittest.TestCase):
             self.page.goto(self.root + "plan.html")
             expect(self.q("[name=target]")).to_have_value("M31")
 
+    def test_fuji_moon_criteria(self):
+        tile = ",".join(["860.59"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("0")
+        self.q("[name=toleranceDeg]").fill("4")
+        self.page.goto(self.root + "fuji.html?lat=35.349496605&lon=138.852756342")
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#minute").fill("41")
+        point = self.q("#grid button").nth(38)
+        point.click()
+        self.q("#add-site").click()
+        for criterion in ("center", "disk", "lower"):
+            self.q("[name=moonCriterion]").select_option(criterion)
+            state = "일치" if criterion == "center" else "불일치"
+            expect(point).to_have_attribute("class", "match" if criterion == "center" else "")
+            expect(self.q("#location")).to_contain_text(" · " + state)
+            expect(self.q("#detail")).to_contain_text("원반 분리")
+            expect(self.q("#windows button")).to_have_count(1 if criterion == "center" else 0)
+            self.q("#open-compare").click()
+            expect(self.q("#views strong")).to_have_text("00:41 · " + state)
+            expect(self.q("#views .error")).to_contain_text("중심 각거리 2.0386°")
+            self.q("#comparison header button").click()
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False
