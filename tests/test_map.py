@@ -445,6 +445,67 @@ class MapTests(unittest.TestCase):
         expect(choices).to_have_text(["② 사면 2"])
         expect(self.q("#candidate")).to_have_text(second)
 
+    def test_direction_excludes_only_the_restricted_layer(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("#pointList input").last.check()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.options.points[1].direction = {bearing: 100, tolerance: 5};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        self.q("#calculate").click()
+        expect(self.q("#geo .forecast-area")).to_have_count(1)
+        self.q("#fixCandidate").click()
+        hits = self.q("#verdicts li")
+        expect(hits.first).to_contain_text("기하 추정 일치")
+        expect(hits.last).to_contain_text("방향 불일치 · 실제 방위 280.26")
+
+    def test_forecast_layers_share_minute_and_pin(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q('[name="longitude"]').fill("138.7302")
+        self.q("#pointList input").last.check()
+        self.q("#calculate").click()
+        areas = self.q("#geo .forecast-area")
+        self.assertEqual(areas.count(), 2)
+        paths = [area.get_attribute("d") for area in areas.all()]
+        self.q("#fixCandidate").click()
+        hits = self.q("#verdicts li")
+        expect(hits).to_have_text([re.compile(f"{n}.*기하 추정 일치.*미검사") for n in "①②"])
+        self.q("#forward").click()
+        expect(self.q("#when")).to_have_text("01:13")
+        for area, old in zip(areas.all(), paths, strict=True):
+            expect(area).not_to_have_attribute("d", old)
+        expect(hits.first).to_contain_text("기하 추정 일치")
+        expect(hits.last).to_contain_text("기하 추정 밖")
+        self.q("#layers button").nth(1).click()
+        expect(areas).to_have_count(1)
+        expect(hits).to_have_count(1)
+        expect(hits).to_contain_text("②")
+        expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
+        expect(self.q("#when")).to_have_text("01:13")
+        self.q("#layers button").first.click()
+        expect(areas).to_have_count(2)
+        self.q("#terrain").click()
+        samples = self.q("#geo .sample")
+        expect(samples).to_have_count(77)
+        samples.nth(17).click()
+        expect(hits.first).not_to_contain_text("미검사")
+        expect(hits.last).to_contain_text("미검사")
+        self.q("#forward").click()
+        expect(samples.nth(17)).to_have_attribute("title", re.compile("01:14"))
+        self.q("#layers button").nth(1).click()
+        expect(samples).to_have_count(0)
+        expect(hits).to_contain_text("미검사")
+
     def test_compare_wait_and_distance_from_same_pin(self):
         self.settings()
         self.q("#overlap").click()
