@@ -143,6 +143,37 @@
           </section>
           <p id="credit" hidden>© 3DBAG by tudelft3d and 3DGI · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 델프트 지붕 좌표 변환 · 평지 0.05 m 가정</p>
         </div>
+        <details id="shootingDirection">
+          <summary>촬영 방향 · <strong id="directionState">방향 제한 없음</strong></summary>
+          <p id="directionCenter"></p>
+          <div class="directionPlots">
+            <div>
+              <strong>전경 지도 · 위가 진북</strong>
+              <canvas id="directionMap" width="240" height="240" aria-label="카메라에서 기준점을 향하는 화살표"></canvas>
+              청록색 손잡이를 끌어 설 쪽을 정하세요. 거리는 고정되지 않습니다.
+            </div>
+            <div>
+              <strong>입체 시점 · <span id="viewAngle"></span></strong>
+              <canvas id="directionView" width="240" height="240" aria-label="선택한 기준점 중심의 전경 형상"></canvas>
+              <label>시점 회전 <input id="orbit" type="range" min="0" max="359" value="0"></label>
+              <button id="useView">현재 시점 적용</button>
+            </div>
+          </div>
+          <div class="tools">
+            <label>외벽 <select id="wall"></select></label>
+            <button id="useWall">정면 방향 제안</button>
+            <button id="usePin">고정 위치 방위 가져오기</button>
+          </div>
+          <div class="tools">
+            <label>진북에서 시계방향 (°) <input id="bearing" type="number" min="0" max="360" required step="any"></label>
+            <label>허용 각도 (±°) <input id="spread" type="number" min="0" max="180" required step="any"></label>
+          </div>
+          <p>확정 전 · <strong id="directionDraft" aria-live="polite"></strong></p>
+          <div class="tools">
+            <button id="applyDirection">촬영 방향 확정</button>
+            <button id="clearDirection">방향 제한 해제</button>
+          </div>
+        </details>
         <p id="storage" role="status"></p>
       </section>
       <p id="sampling"></p>

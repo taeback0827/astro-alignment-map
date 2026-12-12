@@ -33,6 +33,15 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #base { display: inline-block; width: 18px; height: 18px; vertical-align: middle; }
 #shapeMap { height: clamp(260px, 38vh, 400px); border-radius: 8px; background: #e6efec; margin-bottom: 10px; }
 #shapeMap button { min-height: 0; }
+#shootingDirection { margin-block: 12px; padding: 12px; border: 1px solid #849b98; border-radius: 8px; }
+#shootingDirection summary { cursor: pointer; }
+#shootingDirection .tools { margin-top: 12px; }
+.directionPlots { display: flex; flex-wrap: wrap; gap: 16px; }
+.directionPlots > div { flex: 1 1 240px; min-width: 0; text-align: center; }
+.directionPlots canvas { display: block; width: min(100%, 240px); margin: 8px auto; background: #e6efec; border-radius: 50%; }
+#directionMap { touch-action: none; cursor: grab; }
+#orbit { max-width: 60%; vertical-align: middle; }
+#useView { width: auto; padding-inline: 14px; }
 #segmentEditor { margin-top: 8px; }
 #alongUnit { margin-left: 0; }
 #suggestions { max-height: 20rem; overflow: auto; }
