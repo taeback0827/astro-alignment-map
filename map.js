@@ -148,7 +148,8 @@ async function loadMap() {
     const choice = document.createElement("button");
     choice.hidden = true;
     document.querySelector("#choices").append(choice);
-    return { ...option, input, number, dash, invalid, choice };
+    const lineName = ["실선", "파선", "점선", "일점쇄선"][i];
+    return { ...option, input, number, dash, lineName, invalid, choice };
   });
   const spotMode = document.querySelector("#spot-mode");
   const timeMode = document.querySelector("#time-mode");
@@ -170,6 +171,7 @@ async function loadMap() {
       fixedTime = mode === timeMode;
       spotMode.setAttribute("aria-pressed", String(!fixedTime));
       timeMode.setAttribute("aria-pressed", String(fixedTime));
+      showPosition();
       showMinute();
     };
   }
@@ -221,7 +223,7 @@ async function loadMap() {
   function showPlans(minute) {
     move.setAttribute("visibility", "hidden");
     preview.hidden = true;
-    focusLayer.textContent = focused ? `${focused.number} ${focused.name}` : "";
+    focusLayer.textContent = focused ? `${focused.number} ${focused.name} · ${focused.lineName}` : "전경 숨김";
     const basis = document.querySelector("#basis");
     basis.textContent = !focused ? "비교할 전경을 선택하세요." : !pinned ? "지도에서 출발점을 고르세요."
       : restriction ? `추천 제외 · ${restriction} · 다른 출발점을 선택하세요.`
@@ -300,7 +302,7 @@ async function loadMap() {
     all.checked = active.length === layers.length;
     all.indeterminate = active.length > 0 && !all.checked;
     overlay.replaceChildren();
-    verdicts.textContent = !active.length ? "표시할 전경을 선택하세요." : pinned ? "고정 위치" : "지도를 눌러 전경별 판정을 확인하세요.";
+    verdicts.textContent = !active.length ? "표시할 전경을 선택하세요." : pinned ? "" : "위치를 고르면 전경별 판정이 표시됩니다.";
     area.setAttribute("points", layers[0].input.checked ? points(ring) : "");
     let hasRange = false;
     let hasUnknown = false;
@@ -326,7 +328,8 @@ async function loadMap() {
       }
       if (shapes[0]?.ring.length && (!scene || layer === focused)) {
         const [x, y] = shapes[0].ring[0];
-        const anchor = y < walkway[0][1] ? [x + 38, y - 36] : [x + 38, y + 16];
+        // 이동점과 지점 이름을 피해 호수 쪽 또는 북쪽 여백에 번호를 맞춘다.
+        const anchor = [x + 38, y < walkway[0][1] ? bottom + 85 : top - 90];
         const tag = document.createElementNS(map.namespaceURI, "text");
         tag.classList.toggle("focused", layer === focused);
         tag.setAttribute("transform", `translate(${point(anchor)})`);
@@ -339,7 +342,6 @@ async function loadMap() {
         verdicts.append(row);
       }
     }
-    status.classList.toggle("active", hasRange);
     const summary = hasRange ? "후보 범위" : hasUnknown ? "미확인" : active.length ? "후보 없음" : "전경 숨김";
     status.textContent = active.length === 1 && active[0] === layers[0] ? state
       : [hasRange || !errors.length ? summary : "", ...errors].filter(Boolean).join(" · ");
@@ -406,14 +408,18 @@ async function loadMap() {
     dot.setAttribute("r", "10");
     dot.setAttribute("fill", "#183a40");
     const label = document.createElementNS(map.namespaceURI, "text");
-    label.setAttribute("y", "-25");
+    label.setAttribute("y", place.id === "deck" ? "68" : "-25");
     label.textContent = !reasonFor(xy, place) && !knownAccess(place) ? `${name} · 접근 미확인` : name;
     marker.append(dot, label);
     marker.classList.toggle("restricted", !!reasonFor(xy, place));
     marker.dataset.site = place.id;
     marker.setAttribute("aria-label", label.textContent);
     markers.append(marker);
-    siteMarkers.set(place, marker);
+    const shortcut = document.createElement("button");
+    shortcut.textContent = name;
+    shortcut.onclick = () => select(xy, place);
+    document.querySelector("#shortcuts").append(shortcut);
+    siteMarkers.set(place, { marker, shortcut });
     marker.addEventListener("click", (event) => {
       event.stopPropagation();
       select(xy, place);
@@ -441,7 +447,9 @@ async function loadMap() {
     if (pathInfo.hidden && pathSelected) highlightPath();
     const ranked = [];
     for (const place of places) {
-      siteMarkers.get(place).classList.toggle("selected", selectedSite === place);
+      const { marker, shortcut } = siteMarkers.get(place);
+      marker.classList.toggle("selected", selectedSite === place);
+      shortcut.setAttribute("aria-pressed", String(selectedSite === place));
       const reason = reasonFor(place.xy, place);
       if (reason) {
         const row = document.createElement("div");
@@ -488,9 +496,20 @@ async function loadMap() {
   }
 
   const { pause, jump } = playback(slider, button, showMinute);
+  const earlier = document.querySelector("#earlier");
+  const later = document.querySelector("#later");
+  earlier.onclick = () => jump(slider.valueAsNumber - 1);
+  later.onclick = () => jump(slider.valueAsNumber + 1);
   const compare = comparison(slider, pause, label,
     "가상 예시 · 북향, 눈높이 1.6 m 가정 · 같은 가로 500 m 축척에서 전경 기준(+)과 범위 중심(노란 점)의 좌우 차이만 표시합니다. 실제 렌즈·천체 계산은 후지산 지도를 이용하세요.");
   let ranges = [];
+
+  function showPosition() {
+    const target = fixedTime ? "출발점" : "고정 위치";
+    document.querySelector("#location").textContent = pinned
+      ? [target, selectedSite?.name, `${pinned.join(", ")} m`].filter(Boolean).join(" · ")
+      : "지도나 좌표로 위치를 고르세요.";
+  }
 
   function select(xy, place) {
     pause();
@@ -500,9 +519,7 @@ async function loadMap() {
     clear.disabled = !xy;
     pin.setAttribute("visibility", xy ? "visible" : "hidden");
     if (xy) pin.setAttribute("transform", `translate(${point(xy)})`);
-    document.querySelector("#location").textContent = xy
-      ? `${place?.name ?? "고정 위치"} · ${xy[0]}, ${xy[1]} m`
-      : "지도를 눌러 위치를 고정하세요.";
+    showPosition();
     ranges = xy && !restriction ? (placeRanges.get(place) ?? shootingWindows(frames, xy)) : [];
     compare(xy && !restriction ? {
       key: xy.join(","),
@@ -550,12 +567,34 @@ async function loadMap() {
     showMinute();
   });
 
+  function selectPoint(xy) {
+    select(xy, places.find(p => p.xy[0] === xy[0] && p.xy[1] === xy[1]));
+  }
+  const coordinates = document.querySelector("#coordinates");
+  const enterPoint = document.querySelector("#enter-point");
+  const { east, north } = coordinates.querySelector("form").elements;
+  east.min = left;
+  east.max = right;
+  north.min = bottom;
+  north.max = top;
+  east.before(` · ${left}–${right}`);
+  north.before(` · ${bottom}–${top}`);
+  enterPoint.disabled = false;
+  enterPoint.onclick = () => {
+    pause();
+    [east.value, north.value] = pinned ?? ["", ""];
+    coordinates.showModal();
+  };
+  document.querySelector("#cancel-point").onclick = () => coordinates.close();
+  coordinates.onsubmit = () => selectPoint([east.valueAsNumber, north.valueAsNumber]);
   map.addEventListener("click", (event) => {
     const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(map.getScreenCTM().inverse());
-    const xy = [Math.round(left + x), Math.round(top - y)];
-    select(xy, places.find(p => p.xy[0] === xy[0] && p.xy[1] === xy[1]));
+    selectPoint([Math.round(left + x), Math.round(top - y)]);
   });
-  clear.addEventListener("click", () => select(null));
+  clear.addEventListener("click", () => {
+    select(null);
+    enterPoint.focus();
+  });
 
   function showMinute() {
     const selected = label(slider.valueAsNumber);
@@ -565,6 +604,8 @@ async function loadMap() {
     slider.setAttribute("aria-valuetext", selected);
     const state = frameState(frame);
     const minute = slider.valueAsNumber;
+    earlier.disabled = minute === +slider.min;
+    later.disabled = minute === +slider.max;
     map.setAttribute("aria-label", `가상 호숫가 · ${focused?.number ?? "전경 숨김"} ${selected} · 보행로와 촬영 지점, 후보 범위`);
     showLayers(minute, ring, state);
     showPlans(minute);
