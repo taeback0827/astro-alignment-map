@@ -415,6 +415,7 @@ class MapTests(unittest.TestCase):
     def test_different_targets_and_narrow_layout(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.settings()
+        self.assertEqual(self.q("#plan").evaluate("p=>getComputedStyle(p).gridTemplateColumns.split(' ').length"), 1)
         self.q("#overlap").click()
         self.q('[name="target"]').select_option("M31")
         self.q("#calculate").click()
@@ -862,6 +863,102 @@ class MapTests(unittest.TestCase):
             self.q("#comparison header button").click()
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
+
+    def test_fuji_samples_on_forecast(self):
+        flat = ["858.99"] * 65536
+        cells = flat.copy()
+        # 19번 표본 서쪽의 장애물과 20번 표본의 결측 셀.
+        cells[198 * 256 + 237] = "5000"
+        cells[198 * 256 + 243] = "e"
+
+        def dem(route):
+            tile = cells if route.request.url.endswith("/1813/808.txt") else flat
+            route.fulfill(body=",".join(tile), content_type="text/plain",
+                          headers={"Access-Control-Allow-Origin": "*"})
+
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#clock").fill("41")
+        self.q("#terrain").click()
+        samples = self.q("#geo .sample")
+        expect(self.q("#survey")).to_contain_text("건물 가림 미확인 · 접근 미확인")
+        expect(samples).to_have_count(77)
+        passed = samples.nth(17)
+        expect(passed).to_have_attribute("title", re.compile("00:41 · 35.349497, 138.852756 · 통과"))
+        expect(samples.nth(18)).to_have_attribute("title", re.compile("전경 가림"))
+        expect(samples.nth(19)).to_have_attribute("title", re.compile("자료 부족"))
+        self.assertEqual(samples.all_text_contents()[17:20], ["✓", "×", "?"])
+        passed.click()
+        info = self.q("#sampleInfo")
+        expect(info).to_contain_text("지면 해발 858.99 m + 지상 1.6 m = 눈높이 해발 860.59 m · 접근 미확인")
+        expect(self.q("#pinText")).to_contain_text("기하 추정(해발 901.6 m)")
+        expect(passed).to_have_attribute("aria-pressed", "true")
+        self.q("#survey button").click()
+        expect(passed).to_have_attribute("aria-pressed", "true")
+        expect(info).to_contain_text("통과 · 지면")
+        samples.nth(18).press("Enter")
+        expect(samples.nth(18)).to_be_focused()
+        expect(info).to_contain_text("전경 가림")
+        passed.press("Space")
+        expect(passed).to_be_focused()
+        expect(self.q('#geo .sample[aria-pressed=true]')).to_have_count(1)
+        before = passed.bounding_box()
+        self.q("#estimate").click()
+        expect(self.q('#geo path[fill="url(#estimated)"]')).to_have_count(0)
+        self.assertEqual(passed.bounding_box(), before)
+        expect(info).to_contain_text("통과")
+        other = samples.nth(18).bounding_box()
+        self.page.mouse.click((before["x"] + other["x"] + before["width"]) / 2,
+                              before["y"] + before["height"] / 2)
+        expect(info).to_contain_text("고정 위치 미검사")
+        self.q("#geo").click(position={"x": 100, "y": 120})
+        expect(info).to_contain_text("고정 위치 미검사")
+        self.q("#terrain").click()
+        expect(samples).to_have_count(0)
+        self.q("#clock").fill("400")
+        self.q("#terrain").click()
+        expect(passed).to_have_attribute("title", re.compile("06:40 .*구도 밖"))
+        self.q("#survey [name=lat]").fill("35.35")
+        expect(samples).to_have_count(0)
+        expect(info).to_contain_text("미검사")
+        self.q("#survey button").click()
+        expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
+
+    def test_terrain_rule_and_failed_request(self):
+        flat = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=flat, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("#overlap").click()
+        self.q("[name=toleranceDeg]").fill("4")
+        self.q("[name=startTime]").fill("00:41")
+        self.q("#calculate").click()
+        self.page.evaluate("""() => {
+            const fetch = window.fetch;
+            window.fetch = (...args) => {
+                window.fetch = fetch;
+                return Promise.reject(new DOMException("cancelled", "AbortError"));
+            };
+        }""")
+        self.q("#terrain").click()
+        expect(self.q("#sampleInfo")).to_contain_text("다시 시도")
+        expect(self.q("#geo .sample")).to_have_count(0)
+        self.q("#survey button").click()
+        expect(self.q("#surveyRule")).to_contain_text("달 중심 허용 범위")
+        expect(self.q('#geo [data-state="passed"]')).to_have_count(51)
+        site = self.q("#geo .sample").nth(17)
+        expect(site).to_have_attribute("title", re.compile("00:41 .*통과"))
+        self.q("#clock").fill("400")
+        expect(site).to_have_attribute("title", re.compile("06:40 .*구도 밖"))
+        self.page.evaluate("""localStorage.shootingPlan = JSON.stringify({
+            ...JSON.parse(localStorage.shootingPlan), moonCriterion:"disk"
+        })""")
+        self.page.reload()
+        self.q("#calculate").click()
+        self.q("#terrain").click()
+        expect(self.q("#surveyRule")).to_contain_text("원반 안에 전경점 포함")
+        expect(site).to_have_attribute("title", re.compile("00:41 .*구도 밖"))
 
     def test_fuji_refine_empty_cell(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
