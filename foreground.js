@@ -19,7 +19,7 @@ export function profile(plan, camera, height, blocks = buildings) {
     const depth = x * sin + y * cos;
     return { latitude, longitude, z, depth, u: (x * cos - y * sin) / depth };
   });
-  const missing = { lat, lon, foreground: "자료 부족" };
+  const missing = { lat, lon, ground: camera.ground, tripodM: camera.tripodM, eye: camera.eye, foreground: "자료 부족" };
   if (vertices.length < (shape.type === "area" ? 3 : shape.type === "point" ? 1 : 2) ||
       vertices.some(v => !(v.depth > 0) || !Number.isFinite(v.u))) {
     return { columns: [], anchors: [missing] };
@@ -37,7 +37,7 @@ export function profile(plan, camera, height, blocks = buildings) {
     const { latitude, longitude } = point;
     const elevationM = shape.source === "dem" ? height(latitude, longitude) : point.z;
     if (!Number.isFinite(elevationM)) return { ...missing, point };
-    const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height);
+    const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM);
     site.point = { ...point, z: elevationM };
     if (!site.observer || !roof) {
       if (shape.errorM > 0) site.uncertain = true;

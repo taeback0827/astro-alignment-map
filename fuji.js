@@ -47,7 +47,15 @@ async function load() {
   }
   const query = new URLSearchParams(location.search);
   const criterion = form.elements.moonCriterion;
+  const { tripodM, errorM } = form.elements;
   const tolerance = form.elements.contactToleranceDeg;
+  for (const field of [tripodM, errorM, tolerance]) {
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      field.blur();
+    });
+  }
   const moon = plan.target === "moon";
   const roof = plan.foreground === "building";
   if (roof && (Math.abs(plan.latitude - 51.998) > 0.002 || Math.abs(plan.longitude - 4.368) > 0.003)) {
@@ -80,21 +88,41 @@ async function load() {
   $("#survey").hidden = false;
   if (moon) readCriterion();
   if (!form.reportValidity()) {
-    status.textContent = "구역 좌표를 확인하세요.";
+    status.textContent = "구역 좌표와 높이 입력을 확인하세요.";
     return;
   }
   const lat = form.elements.lat.valueAsNumber;
   const lon = form.elements.lon.valueAsNumber;
-  criterion.disabled = tolerance.disabled = true;
+  const spacing = roof ? 10 : 250;
+  let profiles;
+  const resolution = Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
+  $("#sampling").textContent = roof ? "델프트 표본 건물 4동 · 지붕 높이 오차는 전경 설정에서 입력합니다." :
+    `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 시선 검사 간격 30 m · ` +
+    "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
+  criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   const height = roof ? () => 0.05 : await terrain(lat, lon);
+  tripodM.disabled = false;
+  errorM.disabled = roof;
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const spacing = roof ? 10 : 250;
-  const sites = Array.from({ length: 77 }, (_, i) => viewpoint(plan,
+  const survey = () => Array.from({ length: 77 }, (_, i) => viewpoint(plan,
     lat + (3 - Math.floor(i / 11)) * spacing / 111195,
-    lon + (i % 11 - 5) * spacing / (111195 * Math.cos(lat * Math.PI / 180)), height));
-  let profiles;
+    lon + (i % 11 - 5) * spacing / (111195 * Math.cos(lat * Math.PI / 180)), height,
+    tripodM.valueAsNumber, errorM.valueAsNumber));
+  let sites = survey();
+  function heights(site) {
+    return Number.isFinite(site.eye)
+      ? `지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
+      : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
+  }
+  function clearance(name, trace) {
+    const gap = Math.min(trace.clearanceM, trace.sameCellM);
+    const value = trace.missing || !Number.isFinite(gap) ? "미확인" : `${gap.toFixed(3)}\u00a0m`;
+    const range = trace.range === "경계" ? "경계 (통과·가림 모두 가능)" : trace.range;
+    return `${name} 시선 여유 ${value} · 기준 ${trace.state} · ` +
+      (range ? `±${errorM.valueAsNumber}\u00a0m 가정 시 ${range}` : "수직 오차 미확인");
+  }
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames, previous;
@@ -242,7 +270,7 @@ async function load() {
   }
   for (const [i, site] of sites.entries()) {
     const dot = document.createElement("button");
-    const shade = Math.max(55, 98 - site.eye / 70);
+    const shade = Math.max(55, 98 - site.ground / 70);
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
@@ -256,11 +284,10 @@ async function load() {
         view(m) {
           const r = frames.get(m)[i];
           const site = r.anchor ?? sites[i];
+          const direction = `${heights(site)} · 전경 방위 ${Number.isFinite(site.az) ? site.az.toFixed(3) + "°" : "미확인"}`;
           if (!site.observer) return {
-            state: r.state, direction: "지형 미확인 · 전경 기준점 확인 불가", error: "정렬 오차 미확인",
+            state: r.state, direction: `${direction} · 지형 미확인`, error: "정렬 오차 미확인",
           };
-          const eye = Number.isFinite(site.eye) ? `해발 ${site.eye.toFixed(2)} m` : "해발 미확인";
-          const direction = `눈높이 1.6 m (${eye}) · 전경 방위 ${site.az.toFixed(3)}°`;
           const x = project(r.x, width);
           const y = project(-r.y, heightMm);
           const inside = Math.abs(r.x) < 90 && Math.abs(r.y) < 90 && x >= 0 && x <= 100 && y >= 0 && y <= 100;
@@ -376,7 +403,9 @@ async function load() {
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
-      dot.title = `${coordinates(sites[i])} · ${state}`;
+      const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
+      dot.classList.toggle("boundary", boundary);
+      dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "");
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
@@ -398,9 +427,13 @@ async function load() {
     scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     $("#detail").textContent = "";
+    $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {
       const r = frame[selected];
-      $("#detail").textContent = `지면 ${(site.eye - 1.6).toFixed(2)} m · 전경 ${site.foreground} ` +
+      const sky = r.trace ?? r.skyTrace;
+      $("#clearance").textContent += "\n" + clearance("전경", site.trace) +
+        (sky ? "\n" + clearance(target, sky) : "");
+      $("#detail").textContent = `전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
       if (moon || plan.shape) $("#detail").textContent += ` · ${errors(r)}`;
@@ -433,6 +466,17 @@ async function load() {
   period.onchange = () => {
     previous = undefined;
     calculate().catch(reportError);
+  };
+  tripodM.onchange = errorM.onchange = () => {
+    if (!tripodM.reportValidity() || !errorM.reportValidity()) {
+      tripodM.value = sites[0].tripodM;
+      errorM.value = Number.isFinite(sites[0].errorM) ? sites[0].errorM : "";
+      return;
+    }
+    sites = survey();
+    resetScan();
+    previous = undefined;
+    calculate(slider.valueAsNumber).catch(reportError);
   };
   function revise() {
     resetScan();
