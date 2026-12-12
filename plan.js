@@ -3,6 +3,15 @@ import { showForecast } from "./forecast.js";
 const key = "shootingPlan";
 export let currentPlan;
 
+export function storePlan(plan) {
+  try {
+    localStorage.setItem(key, JSON.stringify(plan));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function readPlan() {
   try {
     const plan = JSON.parse(localStorage.getItem(key));
@@ -73,9 +82,15 @@ if (form) {
     const plan = Object.fromEntries(fields.map(field =>
       [field.name, field.type === "number" ? field.valueAsNumber : field.value]
     ));
+    if (saved) {
+      plan.moonCriterion = saved.moonCriterion;
+      plan.contactToleranceDeg = saved.contactToleranceDeg;
+      if (["foreground", "latitude", "longitude", "elevationM"].every(k => plan[k] === saved[k])) {
+        plan.shape = saved.shape;
+      }
+    }
     currentPlan = plan;
-    let stored = true;
-    try { localStorage.setItem(key, JSON.stringify(plan)); } catch { stored = false; }
+    const stored = storePlan(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);

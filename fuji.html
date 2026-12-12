@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>후지산 정렬 지도 · 사진구도</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="map.css">
   <link rel="stylesheet" href="fuji.css">
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
+  <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="fuji.js"></script>
 </head>
 <body>
@@ -33,7 +35,31 @@
           <input name="contactToleranceDeg" type="number" min="0" max="0.2" step="any" required value="0.02" disabled>
         </label>
       </form>
-      <div class="scale"><span>↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
+      <section id="selection">
+        <div class="tools">
+          <label>전경 <select id="geometry"><option value="point">단일 지점</option><option value="line">능선 · 처마선</option><option value="area">정상부 · 지붕 면</option></select></label>
+          <button id="sample">예제 불러오기</button>
+          <button id="undo" disabled>되돌리기</button>
+        </div>
+        <div id="drawing" hidden>
+          <div class="tools">
+            <label>지도 클릭 <select id="vertex"></select></label>
+            <label>높이 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
+            <label>해발 m <input type="number" id="z" step="any" placeholder="미확인"></label>
+            <label>높이 오차 ±m <input type="number" id="dz" min="0" step="any"></label>
+          </div>
+          <p id="drawingHint" role="status"></p>
+          <div id="shapeMap" aria-label="주황색 전경과 청록색 촬영 표본"></div>
+          <div class="tools">
+            <button id="near">전경 확대</button><button id="all">촬영지 함께 보기</button>
+            <label><input type="checkbox" id="base"> 도로 지도 (온라인)</label>
+          </div>
+          <p>주황선은 전경, 흰 원은 촬영 표본, 청록은 일치, 검은 테두리는 고정 위치입니다. 노란 점은 현재 기준점입니다.</p>
+          <p id="credit" hidden>© 3DBAG by tudelft3d and 3DGI · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 델프트 지붕 좌표 변환 · 평지 0.05 m 가정</p>
+        </div>
+        <p id="storage" role="status"></p>
+      </section>
+      <div class="scale"><span id="spacing">↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
       <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>
       <div class="legend">
         <span id="status" role="status">지형 불러오는 중</span>
@@ -52,6 +78,23 @@
       <section id="fixed" aria-label="고정 위치의 촬영 시간">
         <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
         <div id="detail"></div>
+        <section id="outline" hidden>
+          <div class="tools">
+            <label>기준 <select id="rule">
+              <option value="fixed">특정 꼭짓점 고정</option><option value="highest">보이는 최고점</option>
+              <option value="position">윤곽 가로 위치</option><option value="any">구간 안 어디든</option>
+            </select></label>
+            <label>고정점 <select id="anchor"></select></label>
+            <label>동점 <select id="tie"><option value="left">왼쪽</option><option value="right">오른쪽</option></select></label>
+          </div>
+          <div class="tools">
+            <button data-at="0">왼쪽 끝</button><button data-at="50">중앙</button><button data-at="100">오른쪽 끝</button>
+            <label>가로 % <input id="percent" type="number" min="0" max="100" step="any"></label>
+          </div>
+          <p id="delta" role="status"></p>
+          <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
+          <p>십자는 기준점, 흰 점은 보이는 윤곽, 노란색은 천체입니다. 사선은 표고 셀이나 높이 오차의 영향이며 빈 구간은 연결하지 않습니다. 가로 위치가 끊기면 다른 위치를 선택하세요.</p>
+        </section>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
       </section>

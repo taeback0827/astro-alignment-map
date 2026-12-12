@@ -101,7 +101,7 @@ export function viewpoint(plan, lat, lon, height) {
 }
 
 // M31 광학 타원 190′ × 60′, 천구 북쪽에서 동쪽으로 38° (README 출처).
-function m31Outline(plan, site, azimuth, h, da, f, limit) {
+function m31Axes(site, azimuth, h) {
   const lat = site.lat * rad;
   const az = azimuth * rad;
   // 천구 북극을 중심의 접평면에 투영한다. 화면 오른쪽은 방위각 증가 방향이다.
@@ -112,6 +112,25 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
   const b = Math.tan(30 / 60 * rad);
   const ax = a * Math.sin(angle), ay = a * Math.cos(angle);
   const bx = b * Math.cos(angle), by = -b * Math.sin(angle);
+  return { a, ax, ay, bx, by };
+}
+
+export function skyEdge(site, result, t) {
+  const h = result.altitude * rad;
+  const r = Math.tan(result.radiusDeg * rad);
+  const { ax, ay, bx, by } = result.radiusDeg ? { ax: r, ay: 0, bx: 0, by: r }
+    : m31Axes(site, result.azimuth, h);
+  const right = ax * Math.cos(t) + bx * Math.sin(t);
+  const up = ay * Math.cos(t) + by * Math.sin(t);
+  const horizontal = Math.cos(h) - up * Math.sin(h);
+  return {
+    az: result.azimuth + Math.atan2(right, horizontal) / rad,
+    alt: Math.atan2(Math.sin(h) + up * Math.cos(h), Math.hypot(horizontal, right)) / rad,
+  };
+}
+
+function m31Outline(plan, site, azimuth, h, da, f, limit) {
+  const { a, ax, ay, bx, by } = m31Axes(site, azimuth, h);
 
   // 중심 + 장축 cos(t) + 단축 sin(t). 네 프레임 경계까지의 여유 최솟값은
   // 중심 여유에서 두 축의 경계 법선 성분의 빗변 길이를 뺀 값이다.

@@ -20,7 +20,7 @@ export function profile(plan, camera, height, blocks = buildings) {
     return { latitude, longitude, z, depth, u: (x * cos - y * sin) / depth };
   });
   const missing = { lat, lon, foreground: "자료 부족" };
-  if (vertices.length < (shape.type === "area" ? 3 : 2) ||
+  if (vertices.length < (shape.type === "area" ? 3 : shape.type === "point" ? 1 : 2) ||
       vertices.some(v => !(v.depth > 0) || !Number.isFinite(v.u))) {
     return { columns: [], anchors: [missing] };
   }
@@ -61,7 +61,7 @@ export function profile(plan, camera, height, blocks = buildings) {
     return site;
   }
   const left = Math.min(...vertices.map(v => v.u)), right = Math.max(...vertices.map(v => v.u));
-  const at = percent => left + (right - left) * percent / 100;
+  const at = percent => percent === 100 ? right : left + (right - left) * percent / 100;
   const requested = at(shape.percent);
   const positions = new Set([...vertices.map(v => v.u), requested]);
   for (let i = 1; i < 48; i++) positions.add(at(100 * i / 48));
