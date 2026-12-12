@@ -60,7 +60,66 @@ function elevation(angle, height, eye) {
     (earth + height) * Math.sin(angle)) / rad;
 }
 
-// 전경 자체는 제외하되 마지막 30 m 미만 구간도 검사한다.
+// 대권과 Z11 격자선의 교차 거리를 구한다. 위도는 정점을 지나며 두 번 교차할 수 있다.
+function crossings(phi, lon, bearing, end, grid) {
+  const arc = end / earth;
+  const sin = Math.sin(phi), cos = Math.cos(phi);
+  const north = cos * Math.cos(bearing);
+  const east = Math.sin(bearing);
+  const cuts = [end];
+  // 단면의 기존 해상도와 Z11보다 촘촘한 표고 자료도 유지한다.
+  if (grid) {
+    for (let m = 30; m < end; m += 30) cuts.push(m);
+  }
+  const step = Math.PI / 262144;
+  const x0 = lon * rad / step;
+  const x1 = x0 + Math.atan2(east * Math.sin(arc),
+    cos * Math.cos(arc) - sin * Math.cos(bearing) * Math.sin(arc)) / step;
+  for (let x = Math.floor(Math.min(x0, x1)) + 1; x < Math.max(x0, x1); x++) {
+    const t = Math.tan((x - x0) * step);
+    cuts.push(earth * Math.atan(cos * t / (east + sin * Math.cos(bearing) * t)));
+  }
+
+  // sin(위도) = sin(phi) cos(a) + north sin(a). tan(a/2)의 이차식으로 푼다.
+  const z = a => sin * Math.cos(a) + north * Math.sin(a);
+  const turn = Math.atan(north / sin);
+  const values = [sin, z(arc)];
+  if (turn > 0 && turn < arc) values.push(z(turn));
+  const low = Math.atanh(Math.min(...values)) / step;
+  const high = Math.atanh(Math.max(...values)) / step;
+  for (let y = Math.floor(low) + 1; y < high; y++) {
+    const level = Math.tanh(y * step);
+    const root = Math.sqrt(north * north - (level - sin) * (level + sin));
+    const q = north + (north < 0 ? -root : root);
+    for (const t of [(level - sin) / q, q / (level + sin)]) {
+      const m = 2 * earth * Math.atan(t);
+      if (m > 0 && m < end) cuts.push(m);
+    }
+  }
+  return cuts.sort((a, b) => a - b);
+}
+
+function* sightPoints(cuts, lowest, grid) {
+  let start = 0, probe = 30;
+  for (const stop of cuts) {
+    // 모서리의 두 교차 거리에 생기는 부동소수점 차이는 한 점으로 본다.
+    if (stop - start < 1e-6) continue;
+    const minimum = Math.max(start, Math.min(stop, lowest));
+    // 셀 정보가 없는 분지 단면 등은 기존 거리 표본을 유지한다.
+    if (grid || (probe > stop && stop !== cuts.at(-1))) {
+      yield [minimum, (start + stop) / 2];
+    } else {
+      while (probe <= stop) {
+        yield [probe, probe];
+        probe += 30;
+      }
+      if (stop === cuts.at(-1) && stop !== probe - 30) yield [stop, stop];
+    }
+    start = stop;
+  }
+}
+
+// 셀 내부에서 표고를 읽고 그 구간에서 시선이 가장 낮은 위치와 비교한다.
 export function sight(site, az, alt, limit, checkTargetCell, errorM = site.errorM, previous, samples) {
   if (site.buildingTrace) {
     const ray = site.buildingTrace(az, alt, limit, checkTargetCell);
@@ -70,17 +129,19 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   }
   const phi = site.lat * rad;
   const bearing = az * rad;
-  const end = limit - 0.01;
-  const steps = Math.ceil(end / 30);
+  // 격자는 내부에서만 읽으므로 선택점 직전의 짧은 셀도 포함한다.
+  const end = limit - (site.height.cellAt ? 1e-6 : 0.01);
+  const cuts = crossings(phi, site.lon, bearing, end, site.height.cellAt);
   const trace = previous ?? { state: "통과", lastM: end, clearanceM: Infinity, sameCellM: Infinity };
   const slope = Math.tan(alt * rad);
-  for (let i = 1; i <= steps; i++) {
-    const m = Math.min(30 * i, end);
+  const lowest = -earth * Math.atan(slope);
+  for (const [m, inside] of sightPoints(cuts, lowest, site.height.cellAt)) {
     const a = m / earth;
-    const lat = Math.asin(Math.sin(phi) * Math.cos(a) +
-      Math.cos(phi) * Math.sin(a) * Math.cos(bearing));
-    const lon = site.lon + Math.atan2(Math.sin(bearing) * Math.sin(a) * Math.cos(phi),
-      Math.cos(a) - Math.sin(phi) * Math.sin(lat)) / rad;
+    const b = inside / earth;
+    const lat = Math.asin(Math.sin(phi) * Math.cos(b) +
+      Math.cos(phi) * Math.sin(b) * Math.cos(bearing));
+    const lon = site.lon + Math.atan2(Math.sin(bearing) * Math.sin(b) * Math.cos(phi),
+      Math.cos(b) - Math.sin(phi) * Math.sin(lat)) / rad;
     const h = site.height(lat / rad, lon);
     if (!Number.isFinite(h)) {
       samples?.push({ m, unknown: true });
