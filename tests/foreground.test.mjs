@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment } from "../alignment.js";
+import { alignment, sightSections } from "../alignment.js";
 import { match, profile } from "../foreground.js";
 import { buildings, latLon } from "../roof.js";
 
@@ -100,6 +100,17 @@ test("달 원반과 아래 끝의 지붕 접촉만 허용하고 뒤쪽 건물과
     assert.equal(result(rear).state, "천체 가림");
     assert.equal(result(missing, rear).trace.reason, "건물 가림 · 뒤 건물");
   }
+});
+
+test("DEM에 없는 수동 능선의 앞쪽 표본도 단면에 표시한다", () => {
+  const vertices = [[905 * m, -50 * m, 100], [905 * m, 50 * m, 100], [1200 * m, 0, 110]];
+  const shape = { type: "area", vertices, rule: "fixed", index: 2, percent: 50, source: "manual" };
+  const site = profile({ ...plan, shape }, south, () => 0).anchors[0];
+  const [front, sky] = sightSections(site, { azimuth: 0, altitude: 4 });
+  assert.equal(front.blocks.length, 0);
+  assert.equal(Math.round(front.shapeBlock.m), 905);
+  assert.equal(front.shapeBlock.height, 100);
+  assert.equal(sky.shapeBlock, undefined);
 });
 
 test("앞쪽 평탄부가 뒷봉우리를 가려도 고정점을 바꾸지 않는다", () => {

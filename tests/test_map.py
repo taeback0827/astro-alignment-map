@@ -523,6 +523,63 @@ class MapTests(unittest.TestCase):
             self.page.goto(self.root + "plan.html")
             expect(self.q("[name=target]")).to_have_value("M31")
 
+    def test_basin_distinguishes_first_block_and_earlier_gap(self):
+        self.page.goto(self.root + "fuji.html")
+        self.q("#basin summary").click()
+        view = self.q("#basin")
+        expect(view.locator("svg")).to_have_count(2)
+        expect(view).to_contain_text("전경 · 첫 가림 300 m / 해발 20 m")
+        expect(view).to_contain_text("천체 중심 · 첫 가림 900 m / 해발 80 m")
+        expect(view).to_contain_text("가림 표본 300 m → 이탈 330 m")
+        expect(view).to_contain_text("가림 표본 900 m → 이탈 930 m")
+        for index in [0, 1, 2, 3]:
+            self.q("#ridge").select_option(index=index)
+            expect(view).to_contain_text("가로 0~1500 m · 해발 0~107 m")
+            if index == 0:
+                expect(view).to_contain_text("전경 · 가림 없음")
+        self.q("#missing").check()
+        expect(view.locator("strong")).to_have_count(2)
+        for line in view.locator("strong").all():
+            expect(line).to_contain_text("최초 미확인")
+        expect(view).not_to_contain_text("첫 가림")
+
+    def test_sections_use_fixed_ridge_and_clear_on_missing_height(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.shape = {type:"line", source:"manual", index:1, rule:"fixed", percent:50,
+                          tie:"left", errorM:0, vertices:[[35.361,138.73,3776],[35.36,138.73,3650]]};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled(timeout=20000)
+        self.q("#grid button").nth(17).click()
+        panel = self.q("#inspection")
+        panel.locator("summary").click()
+        expect(panel).to_contain_text("선택점 해발 3650 m")
+        expect(panel.locator("svg")).to_have_count(2)
+        start = panel.inner_text()
+        self.q("#minute").fill("41")
+        self.assertNotEqual(start, panel.inner_text())
+        expect(panel).to_contain_text("달 중심")
+        self.q("#anchor").select_option("0")
+        expect(panel).to_contain_text("선택점 해발 3776 m", timeout=20000)
+        self.q("#vertex").select_option("0")
+        self.q("#z").fill("")
+        self.q("#z").blur()
+        expect(self.q("#location")).to_contain_text("자료 부족", timeout=20000)
+        expect(panel).to_be_hidden()
+        expect(panel.locator("svg")).to_have_count(0)
+        self.q("#undo").click()
+        expect(panel).to_contain_text("선택점 해발 3776 m", timeout=20000)
+        self.q("#clear").click()
+        expect(panel).to_be_hidden()
+        expect(panel.locator("svg")).to_have_count(0)
+
     def test_roof_outline_reference(self):
         self.settings()
         self.q('[name="foreground"]').select_option("building")
@@ -539,6 +596,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#location")).to_contain_text("일치")
         expect(self.q("#cell")).to_be_hidden(timeout=15000)
         expect(self.q("#windows")).to_contain_text("최적 14:40")
+        expect(self.q("#inspection")).to_be_hidden()
         self.q("#scan").click()
         expect(self.q("#precision")).to_contain_text("최소 오차 14:40:")
         expect(self.q("#preview")).to_be_visible()

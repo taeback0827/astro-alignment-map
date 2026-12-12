@@ -101,6 +101,11 @@
         <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
         <div id="clearance"></div>
         <div id="detail"></div>
+        <details class="section-view" id="inspection" hidden>
+          <summary>전경과 천체 중심 가림 상세 검사</summary>
+          <p>고정한 촬영지의 전경과 천체 중심을 각각 검사합니다. 단면의 가로·세로 축척은 두 그림이 같고, 방위는 다를 수 있습니다.</p>
+          <div></div>
+        </details>
         <section id="outline" hidden>
           <div class="tools">
             <label>기준 <select id="rule">
@@ -127,6 +132,20 @@
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
         <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
     </section>
+    <details class="section-view" id="basin">
+      <summary>가상 분지 단면 예제 · 전경 ①~④ 비교</summary>
+      <p>평지의 카메라 해발 1.6 m · 정북 · 천체 고도 4° · 실제 지도와 별개인 합성 지형</p>
+      <label>전경
+        <select id="ridge">
+          <option>① 앞턱</option>
+          <option>② 분지 안쪽</option>
+          <option>③ 분지 바닥</option>
+          <option selected>④ 반대 사면</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="missing"> 150 m 표고 누락</label>
+      <div></div>
+    </details>
   </main>
 </body>
 </html>
