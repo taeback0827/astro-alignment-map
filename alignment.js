@@ -80,6 +80,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
     if (same && site.sampled) {
       site.uncertain = true;
+      trace.estimated = true;
       continue;
     }
     if (gap <= 0 && trace.state !== "가림") {

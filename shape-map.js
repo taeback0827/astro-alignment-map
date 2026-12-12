@@ -154,12 +154,16 @@ export function shapeMap(plan, sites, height, change) {
     if (!frame) return;
     sites.forEach((site, i) => {
       const r = frame[i];
+      const uncertain = !!r.anchor?.uncertain;
+      const label = r.state + (uncertain ? " · 높이 불확실" : "");
       const marker = L.circleMarker([site.lat, site.lon], {
         radius: i === selected ? 8 : 5, color: i === selected ? "#102122" : "#16665f",
-        fillColor: r.error !== undefined ? "#00ceb9" : r.state === "자료 부족" ? "#859394" : "white",
+        dashArray: uncertain ? "4 2" : null,
+        fillColor: r.error !== undefined ? "#00ceb9" : r.state.endsWith("가림") ? "#73504a"
+          : r.state === "자료 부족" ? "#859394" : "white",
         fillOpacity: 1, weight: 2, bubblingMouseEvents: false,
-      }).addTo(results).bindTooltip(r.state).on("click", () => $("grid").children[i].click());
-      marker.getElement().setAttribute("aria-label", `촬영 표본 ${i + 1} · ${r.state}`);
+      }).addTo(results).bindTooltip(label).on("click", () => $("grid").children[i].click());
+      marker.getElement().setAttribute("aria-label", `촬영 표본 ${i + 1} · ${label}`);
     });
     const point = frame[selected]?.anchor?.point;
     if (point) L.circleMarker([point.latitude, point.longitude],

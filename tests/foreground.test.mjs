@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment } from "../alignment.js";
 import { match, profile } from "../foreground.js";
-import { latLon } from "../roof.js";
+import { buildings, latLon } from "../roof.js";
 
 globalThis.Astronomy = Astronomy;
 const m = 1 / 111195;
@@ -14,6 +14,23 @@ const plan = {
 };
 const south = { lat: 0, lon: 0 };
 const time = new Date("2026-12-20T13:40Z");
+
+test("델프트 33689와 33690의 공통 모서리에서 선택한 지붕 높이를 계산에 쓴다", () => {
+  const first = buildings.find(b => b.id === "33689").ring[2];
+  const second = buildings.find(b => b.id === "33690").ring.at(-1);
+  assert.deepEqual(first.slice(0, 2), second.slice(0, 2));
+  const vertices = [first, second].map(p => [...latLon(p), p[2]]);
+  const [latitude, longitude] = vertices[0];
+  const [lat, lon] = latLon([-118.39, -56.52]);
+  const shape = { type: "line", source: "3dbag", vertices, rule: "fixed", percent: 50 };
+  const roof = { ...plan, foreground: "building", latitude, longitude, shape };
+  for (const [index, z] of [10.771, 11.006].entries()) {
+    shape.index = index;
+    const result = match(roof, profile(roof, { lat, lon }, () => 0.05), time);
+    assert.equal(result.anchor.point.index, index);
+    assert.equal(result.anchor.point.z, z);
+  }
+});
 
 test("같은 평면 좌표의 두 꼭짓점과 카메라 뒤 꼭짓점이 있어도 고정 번호를 유지한다", () => {
   const vertices = [[1000 * m, 0, 10], [1000 * m, 0, 90]];
@@ -40,6 +57,8 @@ test("전경과 같은 셀의 차폐는 고정점에서 미확인, DEM 윤곽에
   const peak = anchor();
   assert.equal(peak.foreground, "통과");
   assert.equal(peak.uncertain, true);
+  assert.equal(peak.trace.estimated, true);
+  assert.ok(peak.trace.clearanceM > 0 && peak.trace.sameCellM < 0);
   assert.equal(peak.point.z, 110);
 });
 

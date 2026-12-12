@@ -48,7 +48,7 @@ async function load() {
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
   }
-  describePlan();
+  if (!plan.shape) describePlan();
   for (let i = 0; i < day.length; i += 120) {
     period.add(new Option(`${day[i].label} – ${day[Math.min(i + 119, day.length - 1)].label}`, i));
   }
@@ -124,10 +124,12 @@ async function load() {
       : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
   }
   function clearance(name, trace) {
-    const gap = Math.min(trace.clearanceM, trace.sameCellM);
+    if (roof) return `${name} 방향 · ${trace.reason ?? trace.state}`;
+    const gap = trace.estimated ? trace.clearanceM : Math.min(trace.clearanceM, trace.sameCellM);
     const value = trace.missing || !Number.isFinite(gap) ? "미확인" : `${gap.toFixed(3)}\u00a0m`;
     const range = trace.range === "경계" ? "경계 (통과·가림 모두 가능)" : trace.range;
-    return `${name} 시선 여유 ${value} · 기준 ${trace.state} · ` +
+    const scope = trace.estimated ? "전경 셀 제외 · 추정" : "기준";
+    return `${name} 시선 여유 ${value} · ${scope} ${trace.state} · ` +
       (range ? `±${errorM.valueAsNumber}\u00a0m 가정 시 ${range}` : "수직 오차 미확인");
   }
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
@@ -414,7 +416,8 @@ async function load() {
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
       const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
       dot.classList.toggle("boundary", boundary);
-      dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "");
+      dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "") +
+        (result.anchor?.uncertain ? " · 높이 불확실" : "");
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
@@ -449,7 +452,7 @@ async function load() {
       if (site.point) $("#detail").textContent += ` · 기준점 ${site.point.latitude.toFixed(6)}, ${site.point.longitude.toFixed(6)} / ${site.point.z.toFixed(roof ? 3 : 2)}\u00a0m`;
       const trace = r.trace ?? site.trace;
       const direction = r.trace ? "천체" : "전경";
-      $("#detail").textContent += ` · ${direction} 방향 ${trace.reason ?? "마지막 검사"} ${Math.round(trace.lastM)} m`;
+      if (!roof) $("#detail").textContent += ` · ${direction} 방향 ${trace.reason ?? "마지막 검사"} ${Math.round(trace.lastM)} m`;
       if (trace.state === "자료 부족") $("#detail").textContent += " (미확인)";
     }
     const ranges = rangesBetween(+slider.min, +slider.max, minute => {
