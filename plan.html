@@ -312,6 +312,10 @@
       <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
       <p id="summary"></p>
       <details id="dates"></details>
+      <div class="dateFields">
+        <button id="cancelDates" hidden>날짜 탐색 취소</button>
+        <span id="dateProgress" role="status"></span>
+      </div>
       <div id="mapResults">
       <div id="dayMap" class="tools" aria-label="지도에 표시할 날짜"></div>
       <div id="layers" class="tools" role="group" aria-label="지도에 표시할 전경"></div>
@@ -324,6 +328,10 @@
         <button id="terrain" aria-pressed="false" aria-controls="survey">후지산 지형 검사</button>
       </div>
       <form id="survey" hidden>
+        <div class="dateFields">
+          <button type="button" id="cancelSurvey" hidden>지형 검사 취소</button>
+          <span id="surveyProgress" role="status"></span>
+        </div>
         <div id="areaTools" hidden>
           <div class="tools">
             <strong>검사 중심</strong>
