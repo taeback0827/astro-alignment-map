@@ -9,6 +9,21 @@
 - 앱 구현은 첫 기여부터 시작합니다. 첫 PR에는 선택한 기술의 이유, 필요한 버전, 설치와 실행 명령, 결과 확인 방법을 README에 적어 주세요.
 - 검토를 먼저 받고 싶으면 초안 PR로 열어 주세요. 이슈를 끝내는 PR에는 `Closes #1`처럼 실제 번호를, 일부만 진행한 경우에는 `Refs #1`처럼 적습니다.
 
+## 자동 검사
+
+`main` 대상 PR과 `main` 반영 시 [CI](https://github.com/taeback0827/astro-alignment-map/actions/workflows/ci.yml)가 실행됩니다. Actions에서 수동으로 다시 실행할 수도 있습니다. Node.js 22·24에서 구문과 계산을, Chromium·Firefox·WebKit에서 실제 페이지 동작을 검사합니다. 마지막 **CI 통합 결과**로 전부 통과했는지 확인합니다. 충돌이 있는 PR은 최신 `main`과 충돌을 해소하고 새 커밋을 푸시해 주세요.
+
+로컬에서는 저장소 루트에서 Node.js와 Python 3.12로 실행합니다. 브라우저 검사용 패키지는 별도 가상 환경을 권장합니다.
+
+```sh
+node --test
+python -m pip install -r tests/requirements.txt
+python -m playwright install chromium
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+다른 브라우저는 해당 엔진을 설치하고 환경 변수 `BROWSER`를 `firefox` 또는 `webkit`으로 지정합니다. UI 검사는 임시 로컬 서버와 새 브라우저 세션을 사용하고 외부 요청은 차단합니다. 실패 화면은 `test-results/`와 해당 GitHub Actions 실행의 첨부 파일에서 확인할 수 있습니다. 외부 표고 서버 응답이나 실제 촬영지 접근성은 이 검사로 확인할 수 없습니다.
+
 ## 변경을 보여 주는 방법
 
 - **지도와 시간**　같은 확대 수준에서 전후 화면을 첨부합니다. [예제](examples/lakeside.json)의 특정 시각을 적어 두면 검토자가 같은 장면을 재현할 수 있습니다.

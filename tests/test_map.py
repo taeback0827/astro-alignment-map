@@ -1,0 +1,215 @@
+"""로컬 정적 서버만 사용하는 지도 회귀 검사."""
+import json
+import os
+from pathlib import Path
+import re
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+import unittest
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "examples/lakeside.json"
+BROWSER = os.environ.get("BROWSER", "chromium")
+if BROWSER not in {"chromium", "firefox", "webkit"}:
+    raise ValueError("BROWSER는 chromium, firefox, webkit 중 하나여야 함")
+
+
+class StaticFiles(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def log_message(self, *args):
+        pass
+
+
+class MapTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), StaticFiles)
+        cls.addClassCleanup(server.server_close)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        cls.addClassCleanup(thread.join, 5)
+        cls.addClassCleanup(server.shutdown)
+        cls.root = f"http://127.0.0.1:{server.server_port}/"
+        pw = sync_playwright().start()
+        cls.addClassCleanup(pw.stop)
+        cls.browser = getattr(pw, BROWSER).launch(headless=True)
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.errors = []
+        self.context = self.browser.new_context(locale="ko-KR", timezone_id="Asia/Seoul",
+                                                viewport={"width": 1280, "height": 960})
+        self.addCleanup(self.context.close)
+        self.context.route("**/*", self.intercept)
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(6000)
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.page.on("response", self.check_response)
+        self.q = self.page.locator
+        self.data = json.loads(DATA.read_text(encoding="utf-8"))
+        self.addCleanup(self.capture_failure)
+
+    def capture_failure(self):
+        result = self._outcome.result
+        if any(case is self for case, _ in result.failures + result.errors):
+            dest = ROOT / "test-results" / f"{BROWSER}-{self._testMethodName}.png"
+            dest.parent.mkdir(exist_ok=True)
+            self.page.screenshot(path=dest, full_page=True, timeout=5000)
+
+    def intercept(self, route):
+        url = route.request.url
+        if url.startswith(self.root):
+            route.continue_()
+        else:
+            self.errors.append(f"예기치 않은 외부 요청 {url.split('?')[0]}")
+            route.abort()
+
+    def check_response(self, response):
+        if response.status >= 400 and not response.url.endswith("/favicon.ico"):
+            self.errors.append(f"{response.status} {response.url}")
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def lake(self):
+        self.page.goto(self.root)
+        expect(self.q("#minute")).to_be_enabled()
+
+    def settings(self):
+        self.page.goto(self.root + "plan.html")
+        expect(self.q("#angles")).to_contain_text("10.29°")
+
+    def minute(self, value):
+        self.q("#minute").fill(str(value))
+        expect(self.q("output[for=minute]")).to_have_text(f"20:{value}")
+
+    def test_lake_polygons_and_recommendations(self):
+        self.lake()
+        for frame in self.data["frames"]:
+            self.minute(int(frame["time"][-2:]))
+            points = " ".join(f"{x},{600-y}" for x, y in frame["ring"])
+            expect(self.q("#area")).to_have_attribute("points", points)
+        self.minute(15)
+        order = self.q("#candidates button").evaluate_all("items => items.map(x=>x.value)")
+        self.assertEqual(order, self.data["expected"]["recommendedAt2015"])
+        for place in order:
+            self.q(f'#candidates button[value="{place}"]').click()
+            window = self.data["expected"][place]
+            self.assertEqual(re.findall("20:[0-9]+", self.q("#windows").inner_text()),
+                             [window[k] for k in ("first", "best", "last")])
+        self.q('[data-site="closed"]').press("Enter")
+        expect(self.q("#availability")).to_contain_text("출입 금지")
+        expect(self.q("#windows button")).to_have_count(0)
+
+    def test_missing_empty_and_corrupt_frame(self):
+        def serve(route):
+            route.fulfill(json=self.data)
+
+        self.page.route("**/examples/lakeside.json", serve)
+        for variant, status in [("missing", "미계산"), ("empty", "후보 없음"), ("bad", "자료 오류")]:
+            self.data = json.loads(DATA.read_text(encoding="utf-8"))
+            frames = self.data["frames"]
+            if variant == "missing":
+                frames.pop(5)
+            else:
+                frames[5]["ring"] = [] if variant == "empty" else [None]
+            self.lake()
+            self.minute(14)
+            self.assertTrue(self.q("#area").get_attribute("points"))
+            self.minute(15)
+            expect(self.q("#status")).to_have_text(status)
+            expect(self.q("#area")).to_have_attribute("points", "")
+            expect(self.q("#path-info")).to_be_hidden()
+            expect(self.q("#windows button")).to_have_count(2)
+            self.q("#availability button").click()
+            expect(self.q("#minute")).to_have_value("16")
+
+    def test_lens_storage_and_invalid_plan(self):
+        self.settings()
+        lens = self.q('[name="focalLengthMm"]')
+        lens.fill("18")
+        expect(self.q("#angles")).to_contain_text("90.00°")
+        lens.fill("36")
+        self.page.reload()
+        expect(self.q("#angles")).to_contain_text("53.13°")
+        lens.fill("0")
+        expect(self.q("#frame")).to_be_hidden()
+        expect(self.q("#result")).to_contain_text("초점거리")
+        self.page.evaluate("localStorage.setItem('shootingPlan', '{bad')")
+        self.page.reload()
+        expect(lens).to_have_value("200")
+        self.q('[name="cameraM"]').fill("4000")
+        self.q("#calculate").click()
+        expect(self.q("#problem")).to_contain_text("카메라보다")
+        expect(self.q("#forecast")).to_be_hidden()
+
+    def test_time_map_and_pin(self):
+        self.lake()
+        self.q(".find").click()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        expect(self.q("#when")).to_have_text("01:12")
+        expect(self.q("#candidate")).to_contain_text("35.335462, 138.896235")
+        area = self.q('#geo path[fill="url(#estimated)"]')
+        expect(area).to_be_visible()
+        self.q("#track").click()
+        self.q("#fixCandidate").click()
+        expect(self.q("#ranges")).to_contain_text("01:11–01:13")
+        old = area.get_attribute("d")
+        self.q("#forward").click()
+        expect(area).not_to_have_attribute("d", old)
+        self.q("#forward").click()
+        expect(self.q("#pinText")).to_contain_text("구도 밖")
+        self.q("#ranges button").first.click()
+        expect(self.q("#when")).to_have_text("01:12")
+        self.q("#clock").fill("400")
+        expect(area).to_have_count(0)
+        expect(self.q("#fixCandidate")).to_be_disabled()
+        self.q("#clock").fill("10")
+        self.q("#nextMatch").click()
+        expect(self.q("#when")).to_have_text("01:11")
+        expect(self.q("#pinText")).to_contain_text("구도 일치")
+
+    def test_different_targets_and_narrow_layout(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.settings()
+        self.q("#overlap").click()
+        self.q('[name="target"]').select_option("M31")
+        self.q("#calculate").click()
+        expect(self.q("#candidate")).to_contain_text("35.305186")
+        self.q("#edit").click()
+        self.q('[name="target"]').select_option("moon")
+        self.q('[name="foreground"]').select_option("building")
+        for key, value in {"latitude":35.681, "longitude":139.767, "cameraM":8,
+                           "elevationM":40, "radiusKm":2}.items():
+            self.q(f'[name="{key}"]').fill(str(value))
+        self.q("#calculate").click()
+        expect(self.q("#candidate")).to_contain_text("지붕 끝")
+        expect(self.q("#candidate")).to_contain_text("35.680694")
+        self.q("#fixCandidate").click()
+        for size in [16, 20]:
+            self.page.add_style_tag(content=f"body,button,p,#candidate,#key{{font-size:{size}px!important}}")
+            self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth-innerWidth"), 1)
+            expect(self.q("#clock")).to_be_visible()
+
+    def test_playback_stops_and_restarts(self):
+        self.page.clock.install()
+        self.lake()
+        self.minute(19)
+        self.q("#play").click()
+        self.page.clock.fast_forward(1100)
+        expect(self.q("#minute")).to_have_value("20")
+        expect(self.q("#play")).to_have_text("재생")
+        self.q("#play").click()
+        expect(self.q("#minute")).to_have_value("10")
+        self.q("#play").click()
+        self.page.clock.fast_forward(2100)
+        expect(self.q("#minute")).to_have_value("10")
+
+
+if __name__ == "__main__":
+    unittest.main()
