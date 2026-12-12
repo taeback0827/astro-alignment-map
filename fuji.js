@@ -117,8 +117,9 @@ function lighting(observer, time) {
 
 async function load() {
   if (!plan) {
-    summary.textContent = id === null ? "촬영 구도 설정에서 전경 한 곳만 체크하고 유효한 계획을 저장하세요."
-      : "삭제했거나 체크하지 않은 전경입니다. 촬영 구도 설정에서 다시 선택하세요.";
+    summary.textContent = id === null ? "촬영 계획에서 전경 한 곳만 체크하세요. 유효한 계획은 자동으로 저장됩니다."
+      : "삭제했거나 체크하지 않은 전경입니다. 촬영 계획에서 다시 선택하세요.";
+    $(".find").hidden = false;
     return;
   }
   if (option && id !== null) {

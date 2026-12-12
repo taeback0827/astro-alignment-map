@@ -58,7 +58,7 @@ export function saveReference(plan, id, source, placement) {
   return storePlan(withSelectedShape(saved));
 }
 
-function readStored(candidate) {
+export function readStored(candidate) {
   try {
     const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)

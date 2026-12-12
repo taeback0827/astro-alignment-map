@@ -1,5 +1,15 @@
 import { playback, rangesBetween } from "./timeline.js";
 import { comparison } from "./compare.js";
+import { readStored } from "./plan.js";
+
+function showPlanEntry() {
+  const plan = readStored();
+  document.querySelector(".find").textContent = plan
+    ? `${plan.date} 촬영 계획 이어가기` : "새 촬영 계획 시작";
+}
+
+window.addEventListener("pageshow", showPlanEntry);
+window.addEventListener("storage", showPlanEntry);
 
 const slider = document.querySelector("#minute");
 const button = document.querySelector("#play");
