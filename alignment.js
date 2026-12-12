@@ -52,7 +52,7 @@ export function pixel(lat, lon, zoom = 11) {
 const tileCache = new Map();
 
 export async function terrain(lat, lon, {
-  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11,
+  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11, signal,
 } = {}) {
   const width = 256 * 2 ** zoom;
   const [x, y] = pixel(lat, lon, zoom).map(v => Math.floor(v / 256));
@@ -66,11 +66,16 @@ export async function terrain(lat, lon, {
     let cells = tileCache.get(cacheKey);
     if (!cells) {
       try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+        const timeout = AbortSignal.timeout(15000);
+        const response = await fetch(url, {
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store",
+        });
         if (response.status === 404 || response.status === 204) return "자료 없음";
         if (response.status === 408 || response.status === 504) return "요청 시간 초과";
         if (!response.ok) return "요청 실패";
-        cells = parseTile(await response.text());
+        const text = await response.text();
+        signal?.throwIfAborted();
+        cells = parseTile(text);
         if (!cells) return "응답 형식 오류";
       } catch (error) {
         if (error.name === "TimeoutError") return "요청 시간 초과";
@@ -95,7 +100,7 @@ export async function terrain(lat, lon, {
   };
   // 같은 구역 검사에서 요청한 타일만 한 번씩 읽고, 실패는 다음 구역 검사에서 재시도한다.
   height.load = () => {
-    if (!needed.size) return;
+    if (!needed.size || signal?.aborted) return;
     const pending = Array.from(needed, key => {
       if (!requests.has(key)) requests.set(key, load(key).then(issue => {
         if (issue) issues.add(issue);

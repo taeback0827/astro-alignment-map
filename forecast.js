@@ -1,8 +1,8 @@
-import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, targetLabel } from "./alignment.mjs";
+import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
-import { dateSearch } from "./dates.js";
+import { dateProgress, dateSearch } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
@@ -92,6 +92,18 @@ export function showForecast(settings) {
   const first = valid[0];
   if (!first) throw new Error(results.map(r => `${r.label}: ${r.error}`).join(" "));
   let days, direction, searchId = 0;
+  const progress = el("dateProgress");
+  const cancelDates = el("cancelDates");
+  function stopDates() {
+    searchId++;
+    cancelDates.hidden = true;
+    progress.textContent = "";
+  }
+  cancelDates.onclick = () => {
+    const status = progress.textContent;
+    stopDates();
+    progress.textContent = `취소 · ${status}`;
+  };
   let { plan, model, delft } = first;
   let rows = first.days[0].rows;
   let detail = first;
@@ -123,6 +135,8 @@ export function showForecast(settings) {
   const basis = roof.mode === "flat" ? "평지 가정" : roof.mode === "direct" ?
     `직접 입력 NAP ${plan.cameraM} m` : `AHN + ${roof.tripod} m`;
   const form = el("survey");
+  const surveyProgress = el("surveyProgress");
+  const cancelSurvey = el("cancelSurvey");
   const [startLat, startLon] = latLon([-104, -73]);
   const info = el("sampleInfo");
   const estimate = el("estimate");
@@ -141,9 +155,9 @@ export function showForecast(settings) {
     el("animate").textContent = "재생";
   }
   function close() {
-    searchId++;
-    el("mapResults").inert = false;
+    stopDates();
     pause();
+    survey?.controller.abort();
     survey = null;
     map?.remove();
     el("forecast").hidden = true;
@@ -223,6 +237,73 @@ export function showForecast(settings) {
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
       draw(i);
     }
+    const journey = el("journey");
+    const trips = new Map();
+    const departure = el("departure");
+    const setup = el("setupMinutes");
+    const repeat = el("repeatDeparture");
+    function compareTrips(i) {
+      if (!journey.open) return;
+      repeat.hidden = !rows.some(r => r.label === departure.value + " (두 번째)");
+      if (repeat.hidden) repeat.firstElementChild.selectedIndex = 0;
+      const places = new Map();
+      function add(ll, label, result, data) {
+        const key = ll.join(",");
+        if (!places.has(key)) places.set(key, {ll, targets:[]});
+        let end = i;
+        while (end < data.length && result.model.matches(data[end].sky,ll)) end++;
+        places.get(key).targets.push({label, end:end === i ? null : end-1});
+      }
+      if (pin) add(pin,"고정 위치",detail,rows);
+      for (const result of valid) {
+        if (!result.visible) continue;
+        const data = result.days.find(d => d.plan.date === plan.date).rows;
+        if (data[i].c) add(data[i].c.ll,result.label,result,data);
+      }
+      const box = el("destinations");
+      box.replaceChildren();
+      if (!places.size) box.append("이 시각에 비교할 후보가 없습니다.");
+      for (const [key,{ll,targets}] of places) {
+        const section = el("destination").content.firstElementChild.cloneNode(true);
+        section.querySelector("strong").textContent = `${targets.map(t => t.label).join(" · ")} / ${coords(ll)}`;
+        const [travel,source] = section.querySelectorAll("input");
+        const access = accessAt(evidence,ll,rows[i].time);
+        const saved = trips.get(key);
+        if (saved) [travel.value,source.value] = saved;
+        const status = section.querySelector("[role=status]");
+        function update() {
+          const label = departure.value + (!repeat.hidden && repeat.firstElementChild.selectedIndex ? " (두 번째)" : "");
+          const start = rows.findIndex(r => r.label === label);
+          const reason = !travel.value ? "이동 시간 미확인" : !travel.validity.valid ? "이동 시간 확인 필요"
+            : !setup.value || !setup.validity.valid ? "설치 시간 확인 필요" : start < 0 ? "현지 출발 시각 확인 필요" : "";
+          status.replaceChildren(access.text);
+          if (reason) return status.append(` · ${reason} · 시간 여유 미확인`);
+          const clockAt = n => rows[n]?.label ?? new Intl.DateTimeFormat("ko-KR", {
+            timeZone:plan.timeZone, month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+          }).format(new Date(+rows[0].time+n*60000));
+          status.append(` · 이동 ${travel.value}분 (${source.value.trim() || "직접 예상"})`);
+          for (const {label,end} of targets) {
+            const {ready,deadline,margin,remaining} = shootingTime(start,travel.valueAsNumber,setup.valueAsNumber,i,end);
+            const line = document.createElement("div");
+            const target = margin < 0 ? `${-margin}분 늦음` : `${margin}분 여유`;
+            const finish = remaining == null ? "목표 시각 구도 밖 · 종료 미확인"
+              : `종료 ${clockAt(end)}까지 ` + (remaining < 0 ? `${-remaining}분 부족` : `${remaining}분 남음`);
+            line.textContent = `${label} · 출발 마감 ${clockAt(deadline)} · 준비 완료 ${clockAt(ready)} · 목표 ${clockAt(i)}보다 ${target} · ${finish}`;
+            status.append(line);
+          }
+        }
+        section.oninput = () => {
+          trips.set(key,[travel.value,source.value]);
+          update();
+        };
+        box.append(section);
+        update();
+      }
+    }
+    journey.ontoggle = () => { pause(); compareTrips(index()); };
+    journey.oninput = event => {
+      if (!event.target.closest("#destinations")) compareTrips(index());
+    };
     let holdTime = false;
     function mismatch(plan) {
       if ((!plan.direction && !direction) || (pin[0] === plan.latitude && pin[1] === plan.longitude)) return "";
@@ -277,11 +358,11 @@ export function showForecast(settings) {
     }
     el("holdSite").onclick = () => { pause(); holdTime = false; comparePin(index()); };
     el("holdTime").onclick = () => { pause(); holdTime = true; comparePin(index()); };
-    function pick(ll) {
+    function pick(ll, append = false, preferred = plan.date) {
       pause();
       if (ll) {
         for (const result of results) {
-          for (const day of result.days ?? []) {
+          for (const day of result.days?.slice(append ? -1 : 0) ?? []) {
             day.windows = intervals(day.rows,r => result.model.matches(r.sky,ll)?.error);
           }
         }
@@ -300,9 +381,11 @@ export function showForecast(settings) {
       if (showSky) skySite = pin && (fixed || { observer: new Astronomy.Observer(...pin, plan.cameraM) });
       el("usePin").disabled = !pin;
       const box = el("ranges");
-      box.replaceChildren();
-      el("dayMap").replaceChildren();
-      for (const day of days) {
+      if (!append) {
+        box.replaceChildren();
+        el("dayMap").replaceChildren();
+      }
+      for (const day of append ? days.slice(-1) : days) {
         const data = day.rows;
         const states = new Set();
         day.ranges = pin && !fixed ? day.windows : intervals(data, r => {
@@ -349,45 +432,49 @@ export function showForecast(settings) {
           : "이날 1분 간격으로 찾은 대표 후보가 없습니다.");
         box.append(section);
       }
-      const current = days.find(d => d.plan.date === plan.date) ?? days[0];
+      const current = days.find(d => d.plan.date === preferred) ?? days[0];
       const same = current.rows.findIndex(r => r.label === rows[index()].label);
       showDay(current, same < 0 ? 0 : same);
       const scope = fixed ? el("surveyRule").textContent : "기하 추정 · 지형 미검사";
       el("coverageDates").textContent = `${scope} · ${days.length}일 · 1분 간격`;
     }
     async function search(dates, filter) {
+      if (!cancelSurvey.hidden) clearSurvey();
       const id = ++searchId;
+      const preferred = plan.date;
       pause();
       const next = valid.map(result => ({
         result, days:[], model:createSearch({...result.plan, dateDirection:filter,
           mode:result.delft ? "center" : result.plan.mode})
       }));
-      el("dayMap").replaceChildren();
-      el("ranges").replaceChildren();
       el("m31Sky").hidden = true;
-      el("mapResults").inert = true;
-      el("coverageDates").textContent = "날짜별 후보 계산 중";
+      cancelDates.hidden = false;
+      progress.textContent = dateProgress(dates, 0) + " · 이전 지도 표시 중";
       try {
-        for (const date of dates) {
+        for (const [i, date] of dates.entries()) {
           await new Promise(resolve => setTimeout(resolve, 0));
           if (id !== searchId) return;
           const minutes = localMinutes(date,settings.timeZone);
-          for (const item of next) {
-            item.days.push(forecastDay(item.model, {...item.result.plan,date}, minutes));
+          const ready = [];
+          for (const {model, result} of next) {
+            ready.push(forecastDay(model, {...result.plan,date}, minutes));
           }
+          direction = filter;
+          terrainPlan.dateDirection = filter;
+          for (const [j, item] of next.entries()) {
+            item.days.push(ready[j]);
+            Object.assign(item.result, {days:item.days, model:item.model});
+          }
+          ({days, model} = detail);
+          pick(pin, i > 0, date === preferred ? date : plan.date);
+          progress.textContent = dateProgress(dates, i + 1);
         }
+        if (days.length > 1) el("both").click();
       } catch (error) {
-        el("coverageDates").textContent = `미계산 · ${error.message}`;
-        return;
+        if (id === searchId) progress.textContent += ` · 미계산 · ${error.message}`;
       } finally {
-        if (id === searchId) el("mapResults").inert = false;
+        if (id === searchId) cancelDates.hidden = true;
       }
-      direction = filter;
-      terrainPlan.dateDirection = filter;
-      for (const {result, days, model} of next) Object.assign(result, {days, model});
-      ({days, model} = detail);
-      pick(pin);
-      if (days.length > 1) el("both").click();
     }
     function dot(ll,color,radius,fill,weight=2) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
@@ -473,6 +560,8 @@ export function showForecast(settings) {
         if (survey !== current) return;
         if (fixed) pick(pin);
         else drawSamples();
+      }).catch(error => {
+        if (survey === current) info.textContent = `미검사 · ${error.message}`;
       });
     }
     map.on("zoomend",drawSamples);
@@ -498,47 +587,73 @@ export function showForecast(settings) {
       if (focus && !map.getBounds().contains(bounds)) fit(points);
     }
     function clearSurvey() {
+      survey?.controller.abort();
       survey = undefined;
+      cancelSurvey.hidden = true;
+      surveyProgress.textContent = "";
       info.textContent = "";
       if (fixed) pick(pin);
       drawSamples();
     }
+    cancelSurvey.onclick = () => {
+      const status = surveyProgress.textContent;
+      clearSurvey();
+      surveyProgress.textContent = `취소 · ${status}`;
+    };
     async function checkArea() {
       pause();
       clearSurvey();
       if (!form.reportValidity()) return;
       const lat = form.elements.lat.valueAsNumber;
       const lon = form.elements.lon.valueAsNumber;
-      const pending = {};
+      const pending = {controller:new AbortController()};
       survey = pending;
+      const { signal } = pending.controller;
+      const points = surveyGrid((east,south) => [east,south], delft ? 10 : 250);
+      function progress(count) {
+        surveyProgress.textContent = `지형 표본 ${count}/${points.length}곳 완료 · 미검사 ${points.length-count}곳`;
+      }
+      cancelSurvey.hidden = false;
+      progress(0);
       follow(false);
       previewArea(false);
       map.setView([lat,lon],delft ? 19 : 14);
       drawSamples();
       let height;
       try {
-        height = delft ? delftHeight(roof.mode === "flat" ? null : await loadDelftGrid(), roof.mode, plan.cameraM)
-          : await terrain(lat,lon);
+        height = delft ? delftHeight(roof.mode === "flat" ? null : await loadDelftGrid(signal), roof.mode, plan.cameraM)
+          : await terrain(lat,lon,{signal});
+        if (signal.aborted) return;
+        pending.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
+        const sites = [];
+        for (let i = 0; i < points.length; i += 11) {
+          const row = points.slice(i,i+11);
+          const sample = ([east,south]) => sampleAt(terrainPlan,lat,lon,height,east,south,pending.tripod);
+          let batch = row.map(sample);
+          if (await height.load?.()) {
+            if (signal.aborted) return;
+            batch = row.map(sample);
+          }
+          sites.push(...batch);
+          progress(sites.length);
+          if (sites.length < points.length) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (signal.aborted) return;
+          }
+        }
+        if (delft) survey.height = height;
+        else survey.dem = height;
+        // 일본 표고 타일의 결측값(NaN)과 타일 요청 실패(undefined)를 구분한다.
+        if (!delft && sites.every(site => site.ground===undefined)) {
+          survey.failed = true;
+          progress(0);
+        } else survey.sites = sites;
       } catch {
         if (survey!==pending) return;
         survey.failed = true;
-        drawSamples();
-        return;
+      } finally {
+        if (survey === pending) cancelSurvey.hidden = true;
       }
-      if (survey!==pending) return;
-      survey.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
-      if (delft) survey.height = height;
-      else survey.dem = height;
-      const sample = () => surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south,survey.tripod),delft ? 10 : 250);
-      let sites = sample();
-      if (await height.load?.()) {
-        if (survey!==pending) return;
-        sites = sample();
-      }
-      if (survey!==pending) return;
-      // 일본 표고 타일의 결측값(NaN)과 타일 요청 실패(undefined)를 구분한다.
-      if (!delft && sites.every(site => site.ground===undefined)) survey.failed = true;
-      else survey.sites = sites;
       if (pin) pick(pin);
       else drawSamples();
     }
@@ -569,6 +684,7 @@ export function showForecast(settings) {
     };
     toggle.onclick = () => {
       form.hidden = !form.hidden;
+      if (form.hidden && !cancelSurvey.hidden) clearSurvey();
       toggle.setAttribute("aria-pressed",!form.hidden);
       if (delft && !form.hidden && !survey) return checkArea();
       if (!delft && !form.hidden && !areaSelected) return useView();
@@ -582,6 +698,7 @@ export function showForecast(settings) {
     };
     function draw(i) {
       clock.value = i;
+      compareTrips(i);
       if (showSky) showSky(skySite, rows, ranges, i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
@@ -740,8 +857,7 @@ export function showForecast(settings) {
     };
     function select(result) {
       if (result.button.getAttribute("aria-pressed")==="true") return;
-      searchId++;
-      el("mapResults").inert = false;
+      stopDates();
       detail = result;
       ({ days, model, delft } = result);
       plan = days.find(day => day.plan.date === plan.date).plan;
