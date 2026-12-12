@@ -130,6 +130,37 @@
           </section>
           <p id="credit" hidden>© 3DBAG by tudelft3d and 3DGI · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 델프트 지붕 좌표 변환 · 평지 0.05 m 가정</p>
         </div>
+        <details id="shootingDirection">
+          <summary>촬영 방향 · <strong id="directionState">방향 제한 없음</strong></summary>
+          <p id="directionCenter"></p>
+          <div class="directionPlots">
+            <div>
+              <strong>전경 지도 · 위가 진북</strong>
+              <canvas id="directionMap" width="240" height="240" aria-label="카메라에서 기준점을 향하는 화살표"></canvas>
+              청록색 손잡이를 끌어 설 쪽을 정하세요. 거리는 고정되지 않습니다.
+            </div>
+            <div>
+              <strong>입체 시점 · <span id="viewAngle"></span></strong>
+              <canvas id="directionView" width="240" height="240" aria-label="선택한 기준점 중심의 전경 형상"></canvas>
+              <label>시점 회전 <input id="orbit" type="range" min="0" max="359" value="0"></label>
+              <button id="useView">현재 시점 적용</button>
+            </div>
+          </div>
+          <div class="tools">
+            <label>외벽 <select id="wall"></select></label>
+            <button id="useWall">정면 방향 제안</button>
+            <button id="usePin">고정 위치 방위 가져오기</button>
+          </div>
+          <div class="tools">
+            <label>진북에서 시계방향 (°) <input id="bearing" type="number" min="0" max="360" required step="any"></label>
+            <label>허용 각도 (±°) <input id="spread" type="number" min="0" max="180" required step="any"></label>
+          </div>
+          <p>확정 전 · <strong id="directionDraft" aria-live="polite"></strong></p>
+          <div class="tools">
+            <button id="applyDirection">촬영 방향 확정</button>
+            <button id="clearDirection">방향 제한 해제</button>
+          </div>
+        </details>
         <p id="storage" role="status"></p>
       </section>
       <p id="sampling"></p>
@@ -265,6 +296,19 @@
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
         <div id="precision" role="status"></div>
+        <section id="burst" hidden aria-labelledby="burst-title">
+          <h3 id="burst-title">고정 삼각대 노출·연사</h3>
+          <form id="shutter">
+            <label>노출 시간(초)<input id="duration" type="number" min="0.001" max="600" step="0.001" value="4" required></label>
+            <label>연사 매수<input id="shots" type="number" min="1" max="100" value="1" required></label>
+            <label>시작 간격(초)<input id="shot-spacing" type="number" min="1" max="3600" value="4" required></label>
+            <label>첫 장 시작<select id="start-minute"></select></label>
+            <label>초<input id="start-second" type="number" min="0" max="59" value="0" required></label>
+            <button>경로 보기</button>
+          </form>
+          <p>순간 최적은 위의 최소 오차 시각입니다. 첫 장 시작은 1초 단위이며, 1초보다 짧은 변화는 놓칠 수 있습니다.</p>
+          <div id="sequence" role="status"></div>
+        </section>
       </section>
       <p>후지산에서는 후보가 없어도 네 모서리 안쪽을 다시 탐색할 수 있습니다. 1분 간격 · 대기 굴절 제외 · 현장 접근 별도 판정, 밝기 및 날씨 미확인</p>
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
