@@ -419,6 +419,61 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
 
+    def test_place_preview_cancel_and_adjust(self):
+        self.settings()
+        features = [{"properties": {"name": "백산", "city": city, "osm_value": "peak"},
+                     "geometry": {"coordinates": [lon, 37]}}
+                    for city, lon in [("가시", 127), ("나시", 128)]]
+        self.page.route("https://photon.komoot.io/**",
+                        lambda route: route.fulfill(json={"features": features}))
+        self.page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+        before = self.page.evaluate("JSON.stringify(localStorage)")
+        self.q("#findPlace").click()
+        self.q("#placeQuery").fill("백산")
+        self.q("#placeQuery").press("Enter")
+        second = self.q("#placeResults button").nth(1)
+        expect(second).to_contain_text("나시")
+        expect(second).to_contain_text("산 정상")
+        second.click()
+        expect(self.q("#placeReference")).to_contain_text("128.000000")
+        expect(self.q("#applyPlace")).to_be_disabled()
+        self.q("#placeMap").click(position={"x": 105, "y": 110})
+        expect(self.q("#placePicked")).to_contain_text("미확인")
+        self.q("#cancelPlace").click()
+        self.assertEqual(self.page.evaluate("JSON.stringify(localStorage)"), before)
+
+    def test_offline_coordinates_and_manual_point(self):
+        self.settings()
+        self.page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+        self.page.route("https://photon.komoot.io/**", lambda route: route.abort())
+        self.q("#findPlace").click()
+        query = self.q("#placeQuery")
+        for text in ["백산", "99, 200", "52, 4", "35.360738, 138.727373"]:
+            query.fill(text)
+            query.press("Enter")
+            if text == "백산":
+                expect(self.q("#placeStatus")).to_contain_text("실패")
+                self.q("#placeMap").click(position={"x": 115, "y": 110})
+                expect(self.q("#placePicked")).to_contain_text("미확인")
+            elif text == "99, 200":
+                expect(self.q("#placeStatus")).to_contain_text("범위")
+                expect(self.q("#applyPlace")).to_be_disabled()
+            elif text == "52, 4":
+                choices = self.q("#placeResults button")
+                expect(choices).to_have_count(2)
+                choices.last.click()
+                expect(self.q("#placePicked")).to_contain_text("4.000000, 52.000000")
+        expect(self.q("#placePicked")).to_contain_text("35.360738, 138.727373")
+        latitude = self.q('[name="latitude"]')
+        expect(latitude).to_have_value("35.36")
+        self.q("#applyPlace").click()
+        expect(latitude).to_have_value("35.36")
+        self.q("#placeHeight").fill("3776")
+        self.q("#applyPlace").click()
+        expect(latitude).to_have_value("35.360738")
+        self.page.reload()
+        expect(self.q('[name="longitude"]')).to_have_value("138.727373")
+
     def test_stale_lens_edit_keeps_latest_foreground(self):
         self.settings()
         other = self.context.new_page()
