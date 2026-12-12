@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="map.css">
   <link rel="stylesheet" href="fuji.css">
+  <link rel="stylesheet" href="dates.css">
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="fuji.js"></script>
@@ -62,10 +63,14 @@
           <label hidden><input type="checkbox" id="brightOnly"> 밝은 호에만 접촉</label>
         </div>
       </div>
+      <details id="dates"></details>
+      <div class="tools" id="dayMap"></div>
+      <button id="checkDates" hidden>고정 위치의 날짜별 시간대 찾기</button>
+      <div id="dateWindows" role="status"></div>
       <section id="selection">
         <div class="tools">
-          <label>전경 <select id="geometry"><option value="point">단일 지점</option><option value="line">능선 · 처마선</option><option value="area">정상부 · 지붕 면</option></select></label>
-          <button id="sample">예제 불러오기</button>
+          <label>전경 <select id="geometry" disabled><option value="point">단일 지점</option><option value="line">능선 · 처마선</option><option value="area">정상부 · 지붕 면</option></select></label>
+          <button id="sample" disabled>예제 불러오기</button>
           <button id="undo" disabled>되돌리기</button>
         </div>
         <div id="drawing" hidden>
