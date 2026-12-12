@@ -89,9 +89,10 @@ export function profile(plan, camera, height, blocks = buildings) {
   const left = Math.min(...front.map(v => v.u)), right = Math.max(...front.map(v => v.u));
   const at = percent => percent === 100 ? right : left + (right - left) * percent / 100;
   const requested = at(shape.percent);
-  const positions = new Set([...front.map(v => v.u), requested]);
+  const positions = new Set(front.map(v => v.u));
+  if (shape.rule !== "any") positions.add(requested);
   for (let i = 1; i < 48; i++) positions.add(at(100 * i / 48));
-  const columns = [...positions].sort((a, b) => a - b).map(u => {
+  function columnAt(u) {
     const hits = front.filter(v => v.u === u);
     const crossings = [];
     for (const [a, b] of edges) {
@@ -115,7 +116,8 @@ export function profile(plan, camera, height, blocks = buildings) {
     const visible = sites.filter(s => s.foreground === "통과").sort((a, b) => b.alt - a.alt || a.distance - b.distance);
     const unknown = sites.find(s => s.foreground === "자료 부족");
     return { u, sites, top: unknown ?? visible[0] ?? sites[0] ?? missing };
-  });
+  }
+  const columns = [...positions].sort((a, b) => a - b).map(columnAt);
   const visible = columns.map(c => c.top).filter(s => s.foreground === "통과");
   let anchors;
   if (shape.rule === "fixed" || segment) {
@@ -149,17 +151,57 @@ export function profile(plan, camera, height, blocks = buildings) {
   }
   const unknown = columns.find(c => c.top.foreground === "자료 부족")?.top;
   if (!anchors[0]) anchors = [unknown ?? columns[0].top];
-  return { columns, anchors, unresolved: shape.rule === "any" ? unknown : undefined };
+  return shape.rule === "any" ? { columns, anchors, unresolved: unknown, columnAt } : { columns, anchors };
 }
 
 export function match(plan, profile, time) {
   const { anchors } = profile;
   const sky = anchors[0].observer && skyPosition(plan, anchors[0], time);
   let best;
-  for (const anchor of anchors) {
+  function check(anchor) {
     const result = alignment(plan, anchor, time, sky, profile.columns);
     if (!best || (result.error ?? Infinity) < (best.error ?? Infinity) ||
         (best.error === undefined && result.state === "자료 부족")) best = { ...result, anchor };
+    return result;
+  }
+  if (!profile.columnAt || anchors[0].foreground !== "통과") {
+    for (const anchor of anchors) check(anchor);
+  } else {
+    const disk = plan.target === "moon" && plan.moonCriterion === "disk";
+    const lower = plan.target === "moon" && plan.moonCriterion === "lower";
+    function probe({ u, top }) {
+      const r = check(top);
+      if (top.foreground !== "통과") return;
+      return { u, x: disk || lower ? r.x : r.x - (r.target?.x ?? plan.offsetXDeg),
+        y: lower ? r.y - r.radiusDeg - r.target.gap : disk ? r.y : r.y - (r.target?.y ?? plan.offsetYDeg),
+        tolerance: lower ? plan.contactToleranceDeg : disk ? r.radiusDeg : plan.toleranceDeg };
+    }
+    // 양 끝의 오차는 탐색 범위를 좁히는 데만 쓴다. 중간 열의 높이와 가림은 새로 검사한다.
+    let remaining = 64;
+    function refine(a, b) {
+      const limit = Math.min(a.tolerance, best.error ?? Infinity);
+      if (Math.min(a.x, b.x) > limit || Math.max(a.x, b.x) < -limit ||
+          Math.min(a.y, b.y) > limit || Math.max(a.y, b.y) < -limit ||
+          Math.abs(a.x - b.x) > 180 || Math.abs(a.y - b.y) > 180) return;
+      const span = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+      if (span <= a.tolerance / 4 || best.error === 0) return;
+      const u = (a.u + b.u) / 2;
+      if (!remaining || u === a.u || u === b.u) {
+        if (best.error === undefined) best = { ...best, state: "자료 부족" };
+        return;
+      }
+      remaining--;
+      const mid = probe(profile.columnAt(u));
+      if (!mid) return;
+      refine(a, mid);
+      refine(mid, b);
+    }
+    let previous;
+    for (const column of profile.columns) {
+      const current = column.top.foreground === "통과" ? probe(column) : undefined;
+      if (previous && current) refine(previous, current);
+      previous = current;
+    }
   }
   if (best.error === undefined && best.state !== "자료 부족" && profile.unresolved) {
     const anchor = profile.unresolved;
