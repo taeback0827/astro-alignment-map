@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment, sight, viewpoint } from "../alignment.js";
+import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
 Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
@@ -52,6 +53,31 @@ test("첫 가림 뒤 더 높은 능선이나 결측이 있으면 경계로 단�
     assert.equal(trace.lastM, 300);
     assert.equal(trace.range, expected);
   }
+});
+
+test("정오를 걸친 접촉과 양쪽 정각 표본이 놓친 접촉을 초 단위로 찾는다", () => {
+  const noon = 12 * 3600;
+  const samples = [];
+  for (const start of [noon, noon - 7200]) {
+    for (let s = start; s < start + 7200; s++) {
+      const t = s - noon;
+      samples[s] = t >= -18 && t <= 13 ? Math.abs(t + 4)
+        : t >= 192 && t <= 216 ? Math.abs(t - 201) : null;
+    }
+  }
+  const { windows, checked } = moonWindows(samples);
+  assert.deepEqual(windows.map(r => [r.start - noon, r.best - noon, r.end - noon]),
+    [[-18, -4, 13], [192, 201, 216]]);
+  assert.deepEqual(checked.map(r => [r.start, r.end]), [[noon - 7200, noon + 7199]]);
+});
+
+test("자료 누락과 미계산 초는 검사 범위도 끊고 불일치는 접촉만 끊는다", () => {
+  const { windows, checked, missing } = moonWindows([0, undefined, 1, , 2, null, 0]);
+  assert.deepEqual(missing.map(r => [r.start, r.end]), [[1, 1]]);
+  assert.deepEqual(windows.map(r => [r.startKnown, r.endKnown]),
+    [[false, false], [false, false], [false, true], [true, false]]);
+  assert.deepEqual(windows.map(r => [r.start, r.end]), [[0, 0], [2, 2], [4, 4], [6, 6]]);
+  assert.deepEqual(checked.map(r => [r.start, r.end]), [[0, 0], [2, 2], [4, 6]]);
 });
 
 const m31 = { ...plan, target: "M31", latitude: 35.36, longitude: 138.73, elevationM: 3776,
