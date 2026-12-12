@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment, sightSections } from "../alignment.js";
 import { match, profile } from "../foreground.js";
+import { outlineSuggestions, terrainSuggestions } from "../ridge.js";
 import { buildings, latLon } from "../roof.js";
 
 globalThis.Astronomy = Astronomy;
@@ -14,6 +15,37 @@ const plan = {
 };
 const south = { lat: 0, lon: 0 };
 const time = new Date("2026-12-20T13:40Z");
+
+test("높이 누락 너머를 잇지 않고 해발 동점과 평탄부를 그린 순서대로 남긴다", () => {
+  const vertices = [6, 3, 7, 7, 7, 3, 6, null, 1, 7].map((z, i) => [0, i * m, z]);
+  const shape = { type: "line", source: "manual", vertices };
+  const { result, missing } = terrainSuggestions(shape);
+  assert.ok(missing);
+  assert.deepEqual(result.map(s => [s.kind, s.point]), [
+    ["안부", vertices[1]], ["봉우리", vertices[3]], ["안부", vertices[5]],
+  ]);
+  assert.deepEqual(result[1].points, vertices.slice(2, 5));
+});
+
+test("윤곽은 해발이 아니라 고도각을 비교하며 가림을 건너뛰지 않는다", () => {
+  const columns = [1, 3, 1, 2, 4, 1].map((alt, i) => ({
+    top: { alt, point: { latitude: 0, longitude: i * m, z: 100 - i }, foreground: i === 3 ? "가림" : "통과" },
+  }));
+  assert.deepEqual(outlineSuggestions(columns).map(s => s.point), [[0, m, 99]]);
+});
+
+test("면 내부 DEM의 두 봉우리 사이 안부를 채택해도 원래 경계를 바꾸지 않는다", () => {
+  const unit = 360 / 524288;
+  const vertices = [[10, -3], [10, 4], [17, 4], [17, -3]].map(([y, x]) => [y * unit, x * unit, 0]);
+  const shape = { vertices, source: "dem", type: "area", rule: "fixed", percent: 50, index: -1 };
+  const height = (lat, lon) => Math.floor(lat / unit) === 13 ? [80, 50, 80][Math.floor(lon / unit) + 1] ?? 0 : 0;
+  const { result } = terrainSuggestions(shape, height);
+  assert.deepEqual(result.map(s => [s.kind, s.value]), [["봉우리", 80], ["안부", 50], ["봉우리", 80]]);
+  shape.pin = result[1].point;
+  const { point } = profile({ ...plan, shape }, south, height).anchors[0];
+  assert.deepEqual([point.latitude, point.longitude, point.z], shape.pin);
+  assert.equal(vertices.length, 4);
+});
 
 test("델프트 33689와 33690의 공통 모서리에서 선택한 지붕 높이를 계산에 쓴다", () => {
   const first = buildings.find(b => b.id === "33689").ring[2];

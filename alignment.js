@@ -1,3 +1,5 @@
+import { buildingRay } from "./roof.js";
+
 const rad = Math.PI / 180;
 const earth = 6371000;
 
@@ -38,17 +40,21 @@ function parseTile(text) {
   return cells;
 }
 
+export function pixel(lat, lon, zoom = 11) {
+  const width = 256 * 2 ** zoom;
+  return [
+    Math.floor((lon + 180) / 360 * width),
+    Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * width / 2),
+  ];
+}
+
 const tileCache = new Map();
 
 export async function terrain(lat, lon, {
   source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11,
 } = {}) {
   const width = 256 * 2 ** zoom;
-  const pixel = (lat, lon) => [
-    Math.floor((lon + 180) / 360 * width),
-    Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * width / 2),
-  ];
-  const [x, y] = pixel(lat, lon).map(v => Math.floor(v / 256));
+  const [x, y] = pixel(lat, lon, zoom).map(v => Math.floor(v / 256));
   const tiles = new Map();
   const issues = await Promise.all(Array.from({ length: 9 }, async (_, i) => {
     const key = `${x + i % 3 - 1}/${y + Math.floor(i / 3) - 1}`;
@@ -74,12 +80,12 @@ export async function terrain(lat, lon, {
     if (cells.includes(NaN)) return "일부 셀 자료 없음";
   }));
   const height = (latitude, longitude) => {
-    const [u, v] = pixel(latitude, longitude);
+    const [u, v] = pixel(latitude, longitude, zoom);
     const tile = tiles.get(`${Math.floor(u / 256)}/${Math.floor(v / 256)}`);
     return tile?.[v % 256 * 256 + u % 256];
   };
   height.cellAt = (latitude, longitude) => {
-    const [u, v] = pixel(latitude, longitude);
+    const [u, v] = pixel(latitude, longitude, zoom);
     return v * width + u;
   };
   height.notice = [...new Set(issues.filter(Boolean))].join(" · ");
@@ -126,7 +132,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (scale <= 0) break;
     const gap = (earth + site.eye) / scale - earth - h;
     const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
-    samples?.push({ m, height: h, line: h + gap, unknown: same && gap <= 0,
+    samples?.push({ m, lat: lat / rad, lon, height: h, line: h + gap, unknown: same && gap <= 0,
       estimated: same && site.sampled });
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
@@ -161,7 +167,37 @@ export function surveyGrid(sample, spacing) {
     sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
 }
 
-const skyLimit = site => Math.max(15000, site.distance + 2000);
+export const skyLimit = site => Math.max(15000, site.distance + 2000);
+
+// 표본 사이의 진입과 이탈을 모두 남긴다. 지도에서 지정한 실제 지점은
+// 30 m 격자에 맞추지 않고 그 거리에서 시선과 만나는 표본으로 넣는다.
+export function terrainDepths(site, { az, alt }, point) {
+  const samples = [{ m: 0, lat: site.lat, lon: site.lon, height: site.ground, line: site.eye }];
+  sight(site, az, alt, Math.max(skyLimit(site), (point?.m ?? 0) + 30), false, undefined, undefined, samples);
+  if (point) {
+    const i = samples.findIndex(s => s.m >= point.m - 1e-6);
+    samples.splice(i, Math.abs(samples[i].m - point.m) < 1e-6 ? 1 : 0, { ...point, line: point.height });
+  }
+  const hits = [];
+  let missing = false, blocked = false;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (b.unknown) {
+      missing = true;
+      continue;
+    }
+    const start = a.line - a.height, end = b.line - b.height;
+    if ((end === 0 && start !== 0) || start * end < 0 || b.m === point?.m) {
+      const t = end === 0 ? 1 : start / (start - end);
+      const at = key => t === 1 ? b[key] : a[key] + t * (b[key] - a[key]);
+      hits.push({ m: at("m"), lat: at("lat"), lon: at("lon"), height: at("height"),
+        state: blocked ? "가림" : missing ? "가림 미확인" : "보임", missing });
+      blocked = true;
+    }
+    if (end < 0) blocked = true;
+  }
+  return { samples, hits, missing };
+}
 
 // 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
 export function ridge(site, az) {
@@ -234,7 +270,14 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
       (targetCell != null && height.cellAt(lat, lon) === targetCell)) site.foreground = "자료 부족";
   else {
     site.observer = new Astronomy.Observer(lat, lon, eye);
-    site.trace = sight(site, az, alt, distance, true);
+    if (height.delft) {
+      site.scene = height.delft(lat, lon, eye, plan);
+      const front = site.scene.front;
+      const terrain = site.scene.terrain;
+      const state = terrain === "지형 가림" || front.hit ? "가림" :
+        terrain.includes("미확인") ? "자료 부족" : front.state;
+      site.trace = { state, reason: terrain, lastM: distance };
+    } else site.trace = sight(site, az, alt, distance, true);
     site.foreground = site.trace.state;
   }
   return site;
@@ -269,6 +312,32 @@ export function skyEdge(site, result, t) {
   };
 }
 
+export function buildingCheck(scene, body, outline = false, contact = false, inspect = true) {
+  const front = scene.front ?? buildingRay(scene);
+  const center = buildingRay(scene, { az: body.azimuth, alt: body.altitude }, contact);
+  let hit = center.hit, clear = center.state === "통과", missing = center.state === "자료 부족";
+  for (let i = 0; (outline || inspect) && i < 64; i++) {
+    const ray = buildingRay(scene, skyEdge(scene, body, i * Math.PI / 32), contact);
+    if (ray.hit && (!hit || ray.hit.distance < hit.distance)) hit = ray.hit;
+    clear ||= ray.state === "통과";
+    missing ||= ray.state === "자료 부족";
+  }
+  const extent = hit ? clear ? "부분 가림" : missing ? "가림 · 범위 미확인" : "전체 가림" :
+    missing ? "윤곽 미확인" : "윤곽 통과";
+  const state = front.hit ? "전경 가림" : center.hit || (outline && hit) ? "천체 가림" :
+    front.state === "자료 부족" || center.state === "자료 부족" || (outline && missing) ? "자료 부족" : "통과";
+  return { front, center, extent: outline || inspect ? extent : null, hit, state, limit: scene.limit, contact };
+}
+
+export function buildingText(check, site, result) {
+  if (!check) return "건물 가림 미확인";
+  if (!check.extent) check = buildingCheck(site.scene, result, false, check.contact);
+  const details = hit => `${hit.id} · ${hit.distance.toFixed(2)} m · 시선 ${hit.line.toFixed(2)} m / 건물 ${hit.height.toFixed(2)} m`;
+  const ray = r => r.hit ? `가림 ${details(r.hit)}` : r.state === "통과" ? "통과" : "미확인";
+  return `전경 건물 ${ray(check.front)} · 천체 중심(${check.limit} m) ${ray(check.center)} · ${check.extent}` +
+    (check.hit && !check.center.hit ? ` ${details(check.hit)}` : "");
+}
+
 function m31Outline(plan, site, azimuth, h, da, f, limit) {
   const { a, ax, ay, bx, by } = m31Axes(site, azimuth, h);
 
@@ -292,6 +361,7 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
       if (margin(center) < Math.hypot(margin(major), margin(minor))) return { state: "윤곽 잘림" };
     }
   }
+  if (site.scene) return {};
   // 중심선과 타원 경계 모두 검사한다. 각간격을 거리로 환산한 표본 간격이다.
   const trace = sight(site, azimuth, h / rad, limit, false);
   const steps = Math.ceil(2 * Math.PI * a * limit / 30);
@@ -360,6 +430,12 @@ export function alignment(plan, site, date, position) {
       matches &&= result.overlap;
     }
   }
+  if (site.scene) {
+    const contact = moon && matches && (plan.moonCriterion === "lower" || plan.moonCriterion === "disk");
+    const check = buildingCheck(site.scene, result, outline, contact, false);
+    result.buildings = check;
+    if (site.foreground !== "가림" && check.state !== "통과") return { ...result, state: check.state };
+  }
   if (site.foreground !== "통과") {
     result.state = site.foreground === "가림" ? "전경 가림" : site.foreground;
     return result;
@@ -375,8 +451,9 @@ export function alignment(plan, site, date, position) {
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
   const sky = !moon && outline ? m31Outline(plan, site, azimuth, h, da, f, limit)
-    : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
+    : site.scene ? {} : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
   if (sky.state) return { ...result, ...sky };
+  if (site.scene) return { ...result, state: contact ? "아래 접촉" : overlap ? "전경 겹침" : "일치", error };
   const { trace } = sky;
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
