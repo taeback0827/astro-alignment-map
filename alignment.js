@@ -620,10 +620,15 @@ export function alignment(plan, site, date, position, columns = []) {
     return result;
   }
   if (forward <= 0 || !matches || !inDirection(site.az, plan.direction)) return result;
-  const edge = outline ? radius : 0;
-  const half = size => Math.atan(size / (2 * plan.focalLengthMm)) / rad;
-  if (Math.abs(x) + edge > half(plan.sensorWidthMm) ||
-      Math.abs(y) + edge > half(plan.sensorHeightMm)) return result;
+  // 중심 방향과 안쪽 단위 법선의 내적은 경계면까지 각거리의 사인이다.
+  // 축마다 절댓값을 써서 마주 보는 두 면 중 가까운 쪽을 검사한다.
+  const edge = outline ? Math.sin(radius * rad) : 0;
+  function margin(size, axis) {
+    const slope = size / (2 * plan.focalLengthMm);
+    return (slope * forward - Math.abs(axis)) / Math.hypot(1, slope);
+  }
+  if (margin(plan.sensorWidthMm, right) < edge ||
+      margin(plan.sensorHeightMm, up) < edge) return result;
   const overlap = moon && result.overlap;
   const limit = skyLimit(site);
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
