@@ -102,7 +102,7 @@ body :is(button, input, select, summary, a, [tabindex]):focus-visible:not(#grid 
 
 .night-mode body { background: #101c21; color: var(--ink-text); }
 .night-mode :is(fieldset, dialog, .legend, .controls, .scrub, #library, #options, #planFiles,
-  #roofs, #key, #pinCompare, #fixed, #access, #selection, #outline, #cell, #references section,
+  #roofs, #key, #journey, #pinCompare, #fixed, #access, #selection, #outline, #cell, #references section,
   #conflict, #comparison .placement, ul#verdicts) {
   background: var(--panel);
   color: var(--ink-text);
