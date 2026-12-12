@@ -1,4 +1,5 @@
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
+import { alignment, surveyGrid, terrain } from "./alignment.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -66,6 +67,16 @@ export function showForecast(plan) {
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
+  let survey, selected;
+  const form = el("survey");
+  const info = el("sampleInfo");
+  const estimate = el("estimate");
+  const toggle = el("terrain");
+  estimate.setAttribute("aria-pressed",true);
+  toggle.setAttribute("aria-pressed",false);
+  toggle.hidden = plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
+    plan.longitude<138.4 || plan.longitude>139.1;
+  form.hidden = true;
   const offline = "좌표 지도 · 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.";
   el("tileNote").textContent = offline;
   el("tiles").setAttribute("aria-pressed",false);
@@ -80,6 +91,7 @@ export function showForecast(plan) {
   }
   function close() {
     pause();
+    survey = null;
     map?.remove();
     el("forecast").hidden = true;
     el("editor").hidden = false;
@@ -90,6 +102,7 @@ export function showForecast(plan) {
     L.control.scale({imperial:false}).addTo(map);
     const grid = L.layerGroup().addTo(map);
     const view = L.layerGroup().addTo(map);
+    const samples = L.layerGroup().addTo(map);
     const refresh = () => { if (!tiles) drawGrid(L,map,grid); };
     map.on("moveend",refresh);
     map.on("resize",() => { if (tracking()) near(); else refresh(); });
@@ -128,8 +141,9 @@ export function showForecast(plan) {
       pause();
       draw(i);
     }
-    function pick(ll) {
+    function pick(ll, sample) {
       pause();
+      selected = sample;
       pin = ll;
       el("unfix").hidden = !pin;
       const box = el("ranges");
@@ -153,6 +167,74 @@ export function showForecast(plan) {
     function dot(ll,color,radius,fill,weight=2) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
     }
+    function drawSamples() {
+      samples.clearLayers();
+      if (form.hidden) return;
+      const {label,time} = rows[index()];
+      info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
+      if (!survey) return;
+      if (!survey.sites) {
+        info.textContent = `${label} · 표고를 읽는 중 · 미검사`;
+        return;
+      }
+      if (map.getZoom()<14) {
+        info.textContent = `${label} · ${pin && selected==null ? "고정 위치 미검사 · " : ""}표본을 구분하려면 지도를 확대하세요.`;
+        return;
+      }
+      info.textContent = `${label} · ${pin ? "고정 위치" : "표본 사이와 구역 밖은"} 미검사 · 기호를 눌러 높이 확인`;
+      survey.sites.forEach((site,i) => {
+        const ll = [site.lat,site.lon];
+        const result = alignment(plan,site,time);
+        const [symbol,style,state] = result.error != null ? ["✓","passed","통과"] :
+          result.state.includes("가림") ? ["×","blocked",result.state] :
+          result.state==="자료 부족" ? ["?","missing",result.state] :
+          result.state==="반경 밖" ? ["○","unchecked","미검사 · 반경 밖"] : ["−","outside","구도 밖"];
+        const heights = Number.isFinite(site.eye)
+          ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
+          : "지면·눈높이 해발 미확인";
+        const title = `${label} · ${coords(ll)} · ${state} · ${heights} · 접근 미확인`;
+        if (selected===i) info.textContent = title;
+        const icon = L.divIcon({className:`sample ${style}`,html:symbol,iconSize:[18,18]});
+        const marker = L.marker(ll,{icon,title}).on("click",() => pick(ll,i)).addTo(samples);
+        marker.getElement().setAttribute("aria-label",title);
+      });
+    }
+    map.on("zoomend",drawSamples);
+    function clearSurvey() {
+      survey = selected = undefined;
+      drawSamples();
+    }
+    async function checkArea() {
+      pause();
+      clearSurvey();
+      if (!form.reportValidity()) return;
+      const lat = form.elements.lat.valueAsNumber;
+      const lon = form.elements.lon.valueAsNumber;
+      const pending = {};
+      survey = pending;
+      follow(false);
+      map.setView([lat,lon],14);
+      drawSamples();
+      const height = await terrain(lat,lon);
+      if (survey!==pending) return;
+      survey.sites = surveyGrid(plan,lat,lon,height,250);
+      drawSamples();
+    }
+    form.oninput = clearSurvey;
+    form.onsubmit = event => {
+      event.preventDefault();
+      checkArea();
+    };
+    toggle.onclick = () => {
+      form.hidden = !form.hidden;
+      toggle.setAttribute("aria-pressed",!form.hidden);
+      if (!form.hidden && !survey) checkArea();
+      else drawSamples();
+    };
+    estimate.onclick = () => {
+      estimate.setAttribute("aria-pressed",estimate.getAttribute("aria-pressed")!=="true");
+      draw(index());
+    };
     function draw(i) {
       clock.value = i;
       const {label,sky,c,time} = rows[i];
@@ -177,13 +259,17 @@ export function showForecast(plan) {
         else near();
       };
       view.clearLayers();
+      const estimated = estimate.getAttribute("aria-pressed")==="true";
+      for (const item of el("key").querySelectorAll("span:nth-child(-n+2)")) item.hidden = !estimated;
       ring = c ? model.region(sky,c).map(display) : [];
       if (c) {
         const point = display(c.ll);
-        L.polyline([anchor,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
-        if (ring.length) L.polygon(ring,{color:"#006862",weight:2,fillColor:"url(#estimated)",
-          fillOpacity:1,interactive:false,smoothFactor:0}).addTo(view);
-        dot(point,"#92390c",8,"#ff9b34",3);
+        if (estimated) {
+          L.polyline([anchor,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
+          if (ring.length) L.polygon(ring,{color:"#006862",weight:2,fillColor:"url(#estimated)",
+            fillOpacity:1,interactive:false,smoothFactor:0}).addTo(view);
+          dot(point,"#92390c",8,"#ff9b34",3);
+        }
         if (tracking()) map.panTo(point,{animate:false});
         el("candidate").textContent = `예상 촬영지  ${coords(c.ll)} · ${name}까지 ${Math.round(c.metres).toLocaleString("ko")} m · 방위각 ${c.bearing.toFixed(2)}°`+
           (ring.length ? "" : " · 오차 0°로 지점만 표시") + " · 접근 미확인";
@@ -191,6 +277,7 @@ export function showForecast(plan) {
         el("candidate").textContent = "이 시각에는 탐색 반경 안에 예상 후보가 없습니다.";
       }
       dot(anchor,"white",7,"#183d50").bindTooltip(name,{permanent:true,direction:"top",offset:[0,-8]});
+      drawSamples();
       if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
         const hit = model.matches(sky,pin);

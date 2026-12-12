@@ -1,6 +1,6 @@
 import { readPlan, storePlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
-import { terrain, viewpoint, alignment, skyEdge } from "./alignment.js";
+import { terrain, surveyGrid, alignment, skyEdge } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { profile, match } from "./foreground.js";
@@ -113,10 +113,7 @@ async function load() {
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const survey = () => Array.from({ length: 77 }, (_, i) => viewpoint(plan,
-    lat + (3 - Math.floor(i / 11)) * spacing / 111195,
-    lon + (i % 11 - 5) * spacing / (111195 * Math.cos(lat * Math.PI / 180)), height,
-    tripodM.valueAsNumber, errorM.valueAsNumber));
+  const survey = () => surveyGrid(plan, lat, lon, height, spacing, tripodM.valueAsNumber, errorM.valueAsNumber);
   let sites = survey();
   function heights(site) {
     return Number.isFinite(site.eye)

@@ -126,7 +126,19 @@
         <button id="both">전경까지 보기</button>
         <button id="track" aria-pressed="true">후보 따라가기</button>
         <button id="tiles" aria-pressed="false">배경 지도 켜기</button>
+        <button id="estimate" aria-pressed="true">기하 추정</button>
+        <button id="terrain" aria-pressed="false" aria-controls="survey">후지산 지형 검사</button>
       </div>
+      <form id="survey" hidden>
+        <div class="tools">
+          <label>중심 위도 <input type="number" name="lat" min="35" max="35.7" step="any" required value="35.345"></label>
+          <label>경도 <input type="number" name="lon" min="138.4" max="139.1" step="any" required value="138.85"></label>
+          <button>구역 검사</button>
+          <span>250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
+        </div>
+        <p>✓ 구도·시선 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사 · 접근 미확인</p>
+        <div id="sampleInfo" role="status"></div>
+      </form>
       <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
       <svg width="0" height="0" aria-hidden="true" style="position:absolute">
         <defs>

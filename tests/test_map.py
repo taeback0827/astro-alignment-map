@@ -767,6 +767,55 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
 
+    def test_fuji_samples_on_forecast(self):
+        flat = ["858.99"] * 65536
+        cells = flat.copy()
+        # 19번 표본 서쪽의 장애물과 20번 표본의 결측 셀.
+        cells[198 * 256 + 237] = "5000"
+        cells[198 * 256 + 243] = "e"
+
+        def dem(route):
+            tile = cells if route.request.url.endswith("/1813/808.txt") else flat
+            route.fulfill(body=",".join(tile), content_type="text/plain",
+                          headers={"Access-Control-Allow-Origin": "*"})
+
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#clock").fill("41")
+        self.q("#terrain").click()
+        samples = self.q("#geo .sample")
+        expect(samples).to_have_count(77)
+        passed = samples.nth(17)
+        expect(passed).to_have_attribute("title", re.compile("00:41 · 35.349497, 138.852756 · 통과"))
+        expect(samples.nth(18)).to_have_attribute("title", re.compile("전경 가림"))
+        expect(samples.nth(19)).to_have_attribute("title", re.compile("자료 부족"))
+        self.assertEqual(samples.all_text_contents()[17:20], ["✓", "×", "?"])
+        passed.click()
+        info = self.q("#sampleInfo")
+        expect(info).to_contain_text("지면 해발 858.99 m + 지상 1.6 m = 눈높이 해발 860.59 m · 접근 미확인")
+        before = passed.bounding_box()
+        self.q("#estimate").click()
+        expect(self.q('#geo path[fill="url(#estimated)"]')).to_have_count(0)
+        self.assertEqual(passed.bounding_box(), before)
+        expect(info).to_contain_text("통과")
+        other = samples.nth(18).bounding_box()
+        self.page.mouse.click((before["x"] + other["x"] + before["width"]) / 2,
+                              before["y"] + before["height"] / 2)
+        expect(info).to_contain_text("고정 위치 미검사")
+        self.q("#geo").click(position={"x": 100, "y": 120})
+        expect(info).to_contain_text("고정 위치 미검사")
+        self.q("#terrain").click()
+        expect(samples).to_have_count(0)
+        self.q("#clock").fill("400")
+        self.q("#terrain").click()
+        expect(passed).to_have_attribute("title", re.compile("06:40 .*구도 밖"))
+        self.q("#survey [name=lat]").fill("35.35")
+        expect(samples).to_have_count(0)
+        expect(info).to_contain_text("미검사")
+        self.q("#survey button").click()
+        expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False

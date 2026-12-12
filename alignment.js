@@ -99,6 +99,13 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   return trace;
 }
 
+export function surveyGrid(plan, lat, lon, height, spacing, tripodM, errorM) {
+  return Array.from({ length: 77 }, (_, i) => viewpoint(plan,
+    lat + (3 - Math.floor(i / 11)) * spacing / 111195,
+    lon + (i % 11 - 5) * spacing / (111195 * Math.cos(lat * rad)),
+    height, tripodM, errorM));
+}
+
 export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
   const from = lat * rad;
   const to = plan.latitude * rad;

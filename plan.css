@@ -18,7 +18,7 @@ a, #angles, #result { color: #00645e; }
 header { flex-wrap: wrap; }
 h2 { margin: 0; font-size: 20px; }
 p { text-align: left; line-height: 1.6; }
-form, fieldset {
+#plan, fieldset {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
@@ -98,6 +98,25 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #problem { color: #96330f; font-weight: 600; }
 .hint { font-size: 14px; line-height: 1.55; margin: 10px 0 16px; }
 #title { margin: 0; outline: 0; }
+#survey { font-size: 14px; color: #274951; word-break: keep-all; }
+#survey label { display: flex; align-items: center; gap: 6px; }
+#survey input { width: 8em; padding: 6px; }
+#survey p { margin: 10px 0 5px; }
+#sampleInfo { font-weight: 600; }
+#geo .sample {
+  display: grid;
+  place-items: center;
+  background: white;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: #415560;
+  font: bold 15px/1 sans-serif;
+}
+#geo .passed { color: white; background: #00645e; }
+#geo .blocked { color: white; background: #ad3114; }
+#geo .missing { color: #703900; background: #ffdf92; }
+#geo .sample:focus { outline: 3px solid #6a2ead; }
+#key span[hidden] { display: none; }
 #summary, #candidate, #pinText { font-variant-numeric: tabular-nums; font-weight: 600; }
 #summary, #pinText { color: #274951; }
 #geo {
