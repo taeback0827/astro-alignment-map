@@ -86,13 +86,14 @@ export function showForecast(settings) {
   const tolerance = plan.contactToleranceDeg;
   let terrainPlan;
   const terrainRule = {
-    moonCriterion: ["disk","lower"].includes(plan.moonCriterion) ? plan.moonCriterion : "center",
+    moonCriterion: ["disk","lower","contour"].includes(plan.moonCriterion) ? plan.moonCriterion : "center",
     contactToleranceDeg: Number.isFinite(tolerance) && tolerance >= 0 && tolerance <= 0.2 ? tolerance : 0.02,
   };
   const criterion = {
     center: "달 중심 허용 범위",
     disk: "달 원반 안에 전경점 포함",
     lower: `달 아래 가장자리 접촉 ±${terrainRule.contactToleranceDeg}°`,
+    contour: "윤곽 접촉은 정렬 지도에서 확인",
   };
   el("surveyRule").textContent = "지형 검사 · 지면 + 1.6 m · " +
     (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : "M31 중심");

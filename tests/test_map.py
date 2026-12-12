@@ -1054,6 +1054,46 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
 
+    def test_photo_moon_draft(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.settings()
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#minute").fill("41")
+        for i in (17, 18):
+            self.q("#grid button").nth(i).click()
+            self.q("#add-site").click()
+        pins = self.q("#saved-sites").inner_text()
+        before = self.page.evaluate("localStorage.shootingPlan")
+        self.q("#open-compare").click()
+        marker = self.q("#views .photo i").first
+        actual = marker.get_attribute("style")
+        self.q(".placement [name=preset]").select_option("touch")
+        self.assertAlmostEqual(float(self.q(".placement [name=y]").input_value()), 0.27, delta=0.02)
+        self.assertEqual(marker.get_attribute("style"), actual)
+        self.q("#compare-minute").fill("42")
+        self.q(".placement [name=cancel]").click()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), before)
+        expect(self.q("#minute")).to_have_value("41")
+        self.q("#open-compare").click()
+        self.q("#views .photo").last.click(position={"x": 210, "y": 80})
+        self.assertGreater(float(self.q(".placement [name=x]").input_value()), 0)
+        self.q(".placement [name=unit]").select_option("diameter")
+        self.q(".placement [name=gap]").fill("0.25")
+        self.q(".placement [type=submit]").click()
+        saved = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+        self.assertEqual(saved["options"], json.loads(before)["options"])
+        self.assertEqual(saved["placement"]["gap"], 0.25)
+        self.q("#comparison header button").click()
+        self.assertEqual(self.q("#saved-sites").inner_text(), pins)
+        self.q("#open-compare").click()
+        expect(self.q(".placement [name=unit]")).to_have_value("diameter")
+        expect(self.q(".placement [name=gap]")).to_have_value("0.25")
+
     def test_fuji_samples_on_forecast(self):
         flat = ["858.99"] * 65536
         cells = flat.copy()

@@ -159,7 +159,7 @@ function* walls(x, y, dx, dy, limit, blocks, contact) {
         if (distance <= eps || distance >= limit - eps) continue;
         if (!Number.isFinite(h) || !Number.isFinite(k)) yield { id, distance };
         else {
-          yield { id, distance, top: h + u * (k - h),
+          yield { id, segment: `${id}:${i}`, distance, top: h + u * (k - h),
             selected: contact && onEdge(contact, a, b, h, c, d, k) };
         }
       }
@@ -197,16 +197,20 @@ export function roofEdges([x, y], eye, azimuth, blocks = buildings) {
   const bearing = azimuth * rad + north;
   const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), Infinity, blocks)];
   hits.sort((a, b) => a.distance - b.distance);
-  const edges = [];
+  const edges = [], points = [], segments = [];
   let missing = false, blockedBelow = -90;
-  for (const { distance, top } of hits) {
+  for (const { distance, top, segment } of hits) {
     if (top === undefined) {
       missing = true;
       continue;
     }
     const alt = Math.atan2(top - eye, distance) / rad;
     if (missing) blockedBelow = Math.max(blockedBelow, alt);
-    else if (!edges.length || alt > edges.at(-1)) edges.push(alt);
+    else if (!edges.length || alt > edges.at(-1)) {
+      edges.push(alt);
+      segments.push(segment);
+      points.push([...latLon([x + distance * Math.sin(bearing), y + distance * Math.cos(bearing)]), top]);
+    }
   }
-  return missing ? { edges, missing, blockedBelow } : { edges };
+  return missing ? { edges, points, segments, missing, blockedBelow } : { edges, points, segments };
 }

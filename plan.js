@@ -27,6 +27,12 @@ function readStored() {
     const plan = JSON.parse(localStorage.getItem(key));
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    if (plan.placement) {
+      const { x, y, gap, unit, segment } = plan.placement;
+      if (![x, y, gap].every(Number.isFinite) || !["deg", "diameter"].includes(unit)) return null;
+      if (segment && (!Array.isArray(segment) || segment.length > 65 ||
+          segment.some(p => !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)))) return null;
+    }
     if (plan.options) {
       const { points, mode, editing, nextId } = plan.options;
       if (!Array.isArray(points) || points.length > 4 || !["single", "each"].includes(mode)
@@ -181,6 +187,13 @@ if (form) {
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
+      if (saved.placement && plan.target === "moon") {
+        if (plan.offsetXDeg === saved.offsetXDeg && plan.offsetYDeg === saved.offsetYDeg) {
+          plan.placement = saved.placement;
+        } else {
+          plan.moonCriterion = "center";
+        }
+      }
       if (shape) {
         plan.shape = shape;
         plan.options = saved.options;

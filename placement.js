@@ -1,0 +1,231 @@
+import { moonTarget } from "./alignment.js";
+import { project } from "./silhouette.js";
+
+const rad = Math.PI / 180;
+const round = value => Number(value.toFixed(7));
+
+export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
+  dialog.querySelector(".placement")?.remove();
+  const form = document.querySelector("#moonEditor").content.firstElementChild.cloneNode(true);
+  dialog.querySelector("#views").before(form);
+  const fields = form.elements;
+  const { x, y, gap, unit, rule, zoom, preset, reference } = fields;
+  const hint = form.querySelector(".hint");
+  const initial = plan.placement ?? { x: plan.offsetXDeg, y: plan.offsetYDeg, gap: 0, unit: "deg" };
+  fields.date.value = plan.date;
+  unit.value = initial.unit;
+  rule.value = plan.moonCriterion;
+  fields.center.value = plan.toleranceDeg;
+  fields.contact.value = plan.contactToleranceDeg;
+  gap.value = initial.gap;
+  x.value = initial.x;
+  y.value = initial.y;
+  const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
+  const photos = [...dialog.querySelectorAll(".photo")];
+  let minute, active = 0, candidates = [];
+  const scene = i => sceneAt(entries[i].key, minute, photos[i].querySelector("canvas"));
+  const radius = () => scene(active).result.radiusDeg;
+  const scale = () => unit.value === "deg" ? 1 : 2 * radius();
+  const coordinates = ([lat, lon, z]) => `${lat.toFixed(6)}, ${lon.toFixed(6)} · ${z.toFixed(2)} m`;
+  const current = plan.shape ? `기존 형상 · ${document.querySelector("#rule").selectedOptions[0].text}` :
+    coordinates([plan.latitude, plan.longitude, plan.elevationM]);
+  reference.add(new Option(current, ""));
+  const change = () => ({
+    moonCriterion: rule.value, toleranceDeg: fields.center.valueAsNumber,
+    contactToleranceDeg: fields.contact.valueAsNumber,
+    placement: { x: x.valueAsNumber, y: y.valueAsNumber, gap: gap.valueAsNumber, unit: unit.value,
+      segment: candidates[reference.value]?.segment ?? initial.segment },
+  });
+  function draw() {
+    if (!Number.isFinite(radius())) active = photos.findIndex((_, i) => Number.isFinite(scene(i).result.radiusDeg));
+    form.hidden = active < 0;
+    if (form.hidden) {
+      active = 0;
+      return;
+    }
+    const fixed = rule.value === "lower";
+    if (fixed) {
+      x.value = 0;
+      y.value = round(radius() / scale() + gap.valueAsNumber);
+    }
+    form.querySelector(".step").textContent = unit.value === "deg" ? "한 번에 0.01°" : "한 번에 지름의 1/100";
+    hint.textContent = fixed ? "고정점에서 달 아랫끝까지의 간격만 판정합니다. X·Y를 바꾸면 중심 판정으로 전환합니다." :
+      rule.value === "contour" ? "보이는 구간과 원반 사이: 분리 + / 접촉 0 / 겹침 −. 선·면이나 높이가 없으면 미확인입니다." :
+      "중심 판정은 좌우와 상하를 따로 검사합니다.";
+    photos.forEach((photo, i) => {
+      const { result, anchor } = scene(i);
+      const target = photo.querySelector(".target");
+      const note = photo.nextElementSibling;
+      target.hidden = !Number.isFinite(result.radiusDeg) || !form.checkValidity();
+      if (target.hidden) {
+        note.textContent = "달 배치 미확인";
+        return;
+      }
+      const goal = moonTarget(change(), result.radiusDeg);
+      const left = 50 + 100 * focal * Math.tan(goal.x * rad) / width;
+      const top = 50 - 100 * focal * Math.tan(goal.y * rad) / height;
+      target.style.left = `${left}%`;
+      target.style.top = `${top}%`;
+      target.style.width = `${200 * focal * Math.tan(result.radiusDeg * rad) / width}%`;
+      photo.style.setProperty("--zoom", zoom.value);
+      if (photo.dataset.zoom !== zoom.value) {
+        photo.dataset.zoom = zoom.value;
+        photo.style.setProperty("--origin", `${left}% ${top}%`);
+      }
+      photo.classList.toggle("active", i === active);
+      const delta = (v, t) => (v - t).toFixed(4);
+      note.textContent = `목표 (${goal.x.toFixed(4)}°, ${goal.y.toFixed(4)}°) · 실제 − 목표 ` +
+        `(${delta(result.x, goal.x)}°, ${delta(result.y, goal.y)}°)` +
+        (left < 0 || left > 100 || top < 0 || top > 100 ? " · 목표가 사진 밖입니다." : "");
+      if (result.contact) {
+        note.textContent += ` · 실제 윤곽 간격 ${result.contact.gap.toFixed(4)}°`;
+        for (const name of ["point", "edge"]) {
+          const p = project(anchor, result.contact[name], focal);
+          const mark = photo.querySelector(`.${name}`);
+          mark.hidden = !p;
+          if (!p) continue;
+          mark.style.left = `${50 + 100 * p[0] / width}%`;
+          mark.style.top = `${50 + 100 * p[1] / height}%`;
+        }
+      } else {
+        for (const mark of photo.querySelectorAll(".point,.edge")) mark.hidden = true;
+      }
+    });
+  }
+  function pick(i, u, v) {
+    const { anchor, rays, columns } = scene(i);
+    const distance = direction => {
+      const p = project(anchor, direction, focal);
+      return p ? Math.hypot(p[0] - u, p[1] - v) : Infinity;
+    };
+    const near = 22 * width / photos[i].querySelector("canvas").getBoundingClientRect().width;
+    candidates = [];
+    if (plan.shape) {
+      for (const { sites } of columns) for (const site of sites) {
+        if (!site.observer || distance(site) > near || site.point.index === undefined) continue;
+        const { latitude, longitude, z, index } = site.point;
+        candidates.push({ point: [latitude, longitude, z], index, name: `${index + 1}번 · ${site.foreground}`, d: distance(site) });
+      }
+    } else {
+      for (const [index, ray] of rays.entries()) ray.edges.forEach((alt, j) => {
+        const d = distance({ az: ray.az, alt });
+        const point = ray.points?.[j] ?? ray.point;
+        if (point && !ray.missing && d <= near) {
+          candidates.push({ point, d, index, edge: ray.segments?.[j], name: ray.points ? `처마 ${j + 1}` : "능선" });
+        }
+      });
+    }
+    candidates.sort((a, b) => a.d - b.d);
+    if (!plan.shape) {
+      const seen = new Set();
+      candidates = candidates.filter(c => {
+        if (seen.has(c.name)) return false;
+        seen.add(c.name);
+        return true;
+      });
+      // 화면상의 순번은 다른 자리에서 바뀐다. 선택한 연속 구간의 실제 좌표만 보존한다.
+      for (const c of candidates) {
+        c.segment = [c.point];
+        for (const step of [-1, 1]) {
+          let last = c.point;
+          for (let k = 1; k <= 32; k++) {
+            const ray = rays[c.index + step * k];
+            if (!ray || ray.missing) break;
+            const p = ray.points ? ray.points[ray.segments.indexOf(c.edge)] : ray.point;
+            if (!p || Math.hypot(p[0] - last[0], p[1] - last[1]) * 111195 > 100) break;
+            if (step < 0) c.segment.unshift(p);
+            else c.segment.push(p);
+            last = p;
+          }
+        }
+      }
+    }
+    reference.length = 1;
+    candidates.forEach(({ point, name }, j) => reference.add(new Option(`${name} · ${coordinates(point)}`, j)));
+    hint.textContent = candidates.length ? "기준점 목록에서 좌표와 높이를 확인하고 직접 선택하세요. 적용하면 두 사진을 다시 투영합니다." :
+      "선택할 표본이 없습니다. 기존 기준점을 유지합니다.";
+  }
+  function manual() {
+    preset.value = "";
+    if (rule.value !== "contour") rule.value = "center";
+  }
+  photos.forEach((photo, i) => {
+    photo.classList.add("editable");
+    const plane = document.createElement("div");
+    plane.className = "plane";
+    plane.append(...photo.childNodes);
+    plane.insertAdjacentHTML("beforeend", '<span class="target"></span><b class="point" hidden></b><b class="edge" hidden></b>');
+    photo.append(plane);
+    photo.after(document.createElement("p"));
+    function move(event) {
+      const box = plane.getBoundingClientRect();
+      const u = ((event.clientX - box.left) / box.width - 0.5) * width;
+      const v = ((event.clientY - box.top) / box.height - 0.5) * height;
+      if (fields.action.selectedIndex) return pick(i, u, v);
+      manual();
+      x.value = round(Math.atan(u / focal) / rad / scale());
+      y.value = round(-Math.atan(v / focal) / rad / scale());
+      draw();
+    }
+    photo.onpointerdown = event => {
+      if (!event.isPrimary || event.button || !scene(i).anchor.observer) return;
+      active = i;
+      photo.setPointerCapture(event.pointerId);
+      move(event);
+    };
+    photo.onpointermove = event => {
+      if (photo.hasPointerCapture(event.pointerId) && !fields.action.selectedIndex) move(event);
+    };
+  });
+  unit.onchange = () => {
+    const factor = unit.value === "deg" ? 2 * radius() : 1 / (2 * radius());
+    for (const field of [x, y, gap]) field.value = round(field.valueAsNumber * factor);
+    draw();
+  };
+  preset.onchange = () => {
+    if (!preset.value) return;
+    const touch = preset.value === "touch";
+    const amount = touch ? 0.5 : Number(preset.value);
+    rule.value = touch ? "lower" : "center";
+    x.value = 0;
+    y.value = round(amount * 2 * radius() / scale());
+    gap.value = round((amount - 0.5) * 2 * radius() / scale());
+    draw();
+  };
+  form.oninput = event => {
+    if (event.target === x || event.target === y) manual();
+    if (event.target !== unit && event.target !== preset) draw();
+  };
+  for (const button of form.querySelectorAll("[data-axis]")) button.onclick = () => {
+    const field = fields[button.dataset.axis];
+    manual();
+    field.value = round(field.valueAsNumber + Number(button.dataset.step) * 0.01);
+    draw();
+  };
+  fields.cancel.onclick = () => dialog.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const draft = change();
+    draft.date = fields.date.value;
+    const goal = moonTarget(draft, radius());
+    if (Math.abs(goal.x) >= 90 || Math.abs(goal.y) >= 90 || (rule.value === "lower" && goal.y <= 0)) {
+      hint.textContent = "각 축을 ±90° 안에 두고 고정점 접촉에서는 달 중심을 기준점 위에 두세요.";
+      return;
+    }
+    draft.offsetXDeg = goal.x;
+    draft.offsetYDeg = goal.y;
+    form.inert = true;
+    try {
+      await apply(draft, candidates[reference.value], minute);
+    } catch (error) {
+      hint.textContent = error.message;
+      form.inert = false;
+      return;
+    }
+    if (dialog.open) reopen();
+  };
+  return m => {
+    minute = m;
+    draw();
+  };
+}

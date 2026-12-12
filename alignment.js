@@ -94,7 +94,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (scale <= 0) break;
     const gap = (earth + site.eye) / scale - earth - h;
     const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
-    samples?.push({ m, height: h, line: h + gap, unknown: same && gap <= 0,
+    samples?.push({ m, latitude: lat / rad, longitude: lon, height: h, line: h + gap, unknown: same && gap <= 0,
       estimated: same && site.sampled });
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
@@ -135,12 +135,16 @@ const skyLimit = site => Math.max(15000, site.distance + 2000);
 export function ridge(site, az) {
   const samples = [];
   const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
-  let alt = -90;
+  let alt = -90, point;
   for (const sample of samples) {
     if (!Number.isFinite(sample.height)) continue;
-    alt = Math.max(alt, elevation(sample.m / earth, sample.height, site.eye));
+    const angle = elevation(sample.m / earth, sample.height, site.eye);
+    if (angle > alt) {
+      alt = angle;
+      point = [sample.latitude, sample.longitude, sample.height];
+    }
   }
-  return { missing: !!trace.missing, edges: alt > -90 ? [alt] : [] };
+  return point ? { missing: !!trace.missing, edges: [alt], point } : { missing: !!trace.missing, edges: [] };
 }
 
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
@@ -283,7 +287,61 @@ export function skyPosition(plan, site, date) {
   return { azimuth, altitude, dist: eq.dist };
 }
 
-export function alignment(plan, site, date, position) {
+export function moonTarget(plan, radius) {
+  const { placement } = plan;
+  const scale = placement?.unit === "diameter" ? 2 * radius : 1;
+  const gap = (placement?.gap ?? 0) * scale;
+  const fixed = plan.moonCriterion === "lower";
+  return {
+    x: fixed ? 0 : placement ? placement.x * scale : plan.offsetXDeg,
+    y: fixed ? radius + gap : placement ? placement.y * scale : plan.offsetYDeg,
+    gap,
+  };
+}
+
+// 달 중심을 북극으로 한 좌표계. 인접한 두 방향을 잇는 짧은 대원호에
+// 수선을 내리되, 발이 구간을 벗어나면 가까운 끝점을 쓴다.
+export function contourContact({ azimuth, altitude, radiusDeg }, columns) {
+  const h = altitude * rad;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let last, nearest;
+  for (const { top } of columns) {
+    if (top.foreground === "자료 부족" || top.uncertain) return;
+    if (top.foreground !== "통과") {
+      last = undefined;
+      continue;
+    }
+    const d = (top.az - azimuth) * rad, f = top.alt * rad;
+    const forward = Math.cos(f) * Math.cos(d);
+    const next = [Math.cos(f) * Math.sin(d), Math.sin(f) * Math.cos(h) - forward * Math.sin(h),
+      Math.sin(f) * Math.sin(h) + forward * Math.cos(h)];
+    if (last) {
+      const projection = dot(last, next);
+      const along = next.map((v, i) => v - projection * last[i]);
+      const length = Math.hypot(...along);
+      if (length > 1e-12) {
+        const angle = Math.atan2(length, projection);
+        const t = Math.max(0, Math.min(angle, Math.atan2(along[2] / length, last[2])));
+        const p = last.map((v, i) => v * Math.cos(t) + along[i] * Math.sin(t) / length);
+        if (!nearest || p[2] > nearest[2]) nearest = p;
+      }
+    }
+    last = next;
+  }
+  if (!nearest) return;
+  const [x, y, z] = nearest;
+  const distance = Math.atan2(Math.hypot(x, y), z) / rad;
+  const angle = Math.atan2(y, x);
+  const direction = r => {
+    const across = Math.cos(r) * Math.cos(h) - Math.sin(r) * Math.sin(angle) * Math.sin(h);
+    const east = Math.sin(r) * Math.cos(angle);
+    const up = Math.cos(r) * Math.sin(h) + Math.sin(r) * Math.sin(angle) * Math.cos(h);
+    return { az: azimuth + Math.atan2(east, across) / rad, alt: Math.atan2(up, Math.hypot(east, across)) / rad };
+  };
+  return { gap: distance - radiusDeg, edge: direction(radiusDeg * rad), point: direction(distance * rad) };
+}
+
+export function alignment(plan, site, date, position, columns = []) {
   if (!site.observer) return { state: site.foreground };
   const moon = plan.target === "moon";
   const { azimuth, altitude, dist } = position ?? skyPosition(plan, site, date);
@@ -296,11 +354,13 @@ export function alignment(plan, site, date, position) {
   const up = Math.sin(h) * Math.cos(f) - Math.cos(h) * Math.sin(f) * Math.cos(da);
   const x = Math.atan2(right, forward) / rad;
   const y = Math.atan2(up, forward) / rad;
-  const dx = Math.abs(x - plan.offsetXDeg);
-  const dy = Math.abs(y - plan.offsetYDeg);
   const result = { azimuth, altitude, x, y, state: "불일치" };
   const outline = plan.mode === "outline";
   const radius = moon ? Math.asin(1737.4 / (dist * Astronomy.KM_PER_AU)) / rad : 0;
+  const target = moon && plan.placement ? moonTarget(plan, radius) :
+    { x: plan.offsetXDeg, y: plan.offsetYDeg, gap: 0 };
+  const dx = Math.abs(x - target.x);
+  const dy = Math.abs(y - target.y);
   let error = Math.hypot(dx, dy);
   let matches = dx <= plan.toleranceDeg && dy <= plan.toleranceDeg;
   if (moon) {
@@ -308,21 +368,28 @@ export function alignment(plan, site, date, position) {
     // 달 중심의 접평면에서 전경점과 최하단의 대원 각거리를 구한다.
     const east = -Math.cos(f) * Math.sin(da);
     const vertical = Math.sin(f) * Math.cos(h) - Math.cos(f) * Math.sin(h) * Math.cos(da);
-    const r = radius * rad;
-    const lowerError = Math.atan2(Math.hypot(east, vertical * Math.cos(r) + forward * Math.sin(r)),
+    const distanceTo = r => Math.atan2(Math.hypot(east, vertical * Math.cos(r) + forward * Math.sin(r)),
       forward * Math.cos(r) - vertical * Math.sin(r)) / rad;
     const epsilon = 1e-10; // 경계에서 삼각함수 반올림 오차(도)
     result.radiusDeg = radius;
+    result.target = target;
     result.separationDeg = separation;
     result.overlap = separation <= radius + epsilon;
-    result.lowerErrorDeg = lowerError;
+    result.lowerErrorDeg = distanceTo(radius * rad);
     result.centerMatch = matches;
-    if (plan.moonCriterion === "disk") {
+    if (plan.moonCriterion === "contour") {
+      const contact = contourContact(result, columns);
+      result.contact = contact;
+      if (!contact && site.foreground === "통과") return { ...result, state: "자료 부족" };
+      error = Math.abs(contact?.gap - target.gap);
+      matches &&= error <= plan.contactToleranceDeg + epsilon;
+    } else if (plan.moonCriterion === "disk") {
       matches = result.overlap;
       error = separation;
     } else if (plan.moonCriterion === "lower") {
-      matches = vertical < 0 && lowerError <= plan.contactToleranceDeg + epsilon;
-      error = lowerError;
+      error = distanceTo((radius + target.gap) * rad);
+      result.contactErrorDeg = error;
+      matches = vertical < 0 && error <= plan.contactToleranceDeg + epsilon;
     } else if (!plan.moonCriterion && !outline && plan.offsetXDeg === 0 && plan.offsetYDeg === 0) {
       // 판정 기준을 지정하지 않은 기존 호출의 중심 겹침 조건.
       matches &&= result.overlap;
@@ -354,5 +421,6 @@ export function alignment(plan, site, date, position) {
   if (trace.state !== "통과") {
     return { ...result, state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
   }
-  return { ...result, skyTrace: trace, state: contact ? "아래 접촉" : overlap ? "전경 겹침" : "일치", error };
+  const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";
+  return { ...result, skyTrace: trace, state, error };
 }

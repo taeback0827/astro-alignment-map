@@ -29,6 +29,7 @@
             <option value="center">중심 허용 범위</option>
             <option value="disk">원반 안에 전경점 포함</option>
             <option value="lower">아래 가장자리 접촉</option>
+            <option value="contour">보이는 윤곽 접촉</option>
           </select>
         </label>
         <label id="contact" hidden>접촉 허용 오차 (°)
@@ -133,6 +134,7 @@
           <i hidden></i>
         </div>
         <p id="fixedCaption" hidden></p>
+        <button id="editPhoto" hidden>눈높이 사진에서 달 배치</button>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
@@ -142,6 +144,47 @@
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
         <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
     </section>
+    <template id="moonEditor">
+      <form class="placement">
+        <div class="tools">
+          <label>사진 조작 <select name="action"><option>달 배치</option><option>전경 선택</option></select></label>
+          <label>확대 <select name="zoom"><option value="1">1배</option><option value="2">2배</option><option value="4">4배</option></select></label>
+          <label>기준점 <select name="reference"></select></label>
+        </div>
+        <p class="guide">노랑은 실제 달, 점선은 목표 달입니다. 사진을 누르거나 목표 달을 끌어 옮기세요.</p>
+        <div class="tools">
+          <label>구도 <select name="preset">
+            <option value="">직접 배치</option><option value="0">중심 겹침</option>
+            <option value="0.5">정상 바로 위</option><option value="touch">아랫끝 접촉</option>
+            <option value="0.25">일부 겹침</option><option value="0.75">간격 두기</option>
+          </select></label>
+          <label>판정 <select name="rule">
+            <option value="center">중심 허용 범위</option><option value="lower">고정점 접촉</option>
+            <option value="contour">보이는 윤곽 접촉</option><option value="disk">원반에 포함</option>
+          </select></label>
+          <label>단위 <select name="unit"><option value="deg">각도 (°)</option><option value="diameter">달 지름</option></select></label>
+        </div>
+        <div class="axes">
+          <label>오른쪽 +X<input name="x" type="number" required step="any"></label>
+          <label>위쪽 +Y<input name="y" type="number" required step="any"></label>
+          <label>목표 간격<input name="gap" type="number" required step="any"></label>
+          <label>중심 ±°<input name="center" type="number" required min="0" max="90" step="any"></label>
+          <label>접촉 ±°<input name="contact" type="number" required min="0" max="0.2" step="any"></label>
+        </div>
+        <div class="tools">
+          <button type="button" data-axis="x" data-step="-1" aria-label="왼쪽">←</button>
+          <button type="button" data-axis="x" data-step="1" aria-label="오른쪽">→</button>
+          <button type="button" data-axis="y" data-step="1" aria-label="위">↑</button>
+          <button type="button" data-axis="y" data-step="-1" aria-label="아래">↓</button>
+          <span class="step"></span>
+        </div>
+        <p class="hint" role="status"></p>
+        <div class="tools">
+          <label>탐색 날짜 <input type="date" required name="date" min="0001-01-01" max="9999-12-31"></label>
+          <button type="button" name="cancel">취소</button><button type="submit">적용</button>
+        </div>
+      </form>
+    </template>
     <details class="section-view" id="basin">
       <summary>가상 분지 단면 예제 · 전경 ①~④ 비교</summary>
       <p>평지의 카메라 해발 1.6 m · 정북 · 천체 고도 4° · 실제 지도와 별개인 합성 지형</p>
