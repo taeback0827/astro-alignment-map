@@ -1,4 +1,6 @@
 import { buildings, latLon } from "./roof.js";
+import { projectRoof } from "./roof-pick.js";
+import { displacement } from "./alignment.mjs";
 
 const rad = Math.PI / 180;
 const compass = ["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"];
@@ -21,7 +23,7 @@ export function facingWall(points, edge) {
   return (Math.atan2((y - v) * Math.sign(area), (u - x) * Math.sign(area)) / rad + 360) % 360;
 }
 
-export function directionEditor(plan, change) {
+export function directionEditor(plan, change, roofRef, draft) {
   const bearing = $("bearing"), tolerance = $("spread"), view = $("orbit");
   const wall = $("wall"), map = $("directionMap");
   let points, closed, ground, actual, previousSegment;
@@ -29,12 +31,12 @@ export function directionEditor(plan, change) {
   function draw(canvas, angle) {
     const ctx = canvas.getContext("2d");
     const top = canvas === map;
-    const sin = Math.sin(angle * rad), cos = Math.cos(angle * rad);
     const scale = 72 / Math.max(1, ...points.map(([x, y, z]) =>
       Math.hypot(x, y, top ? 0 : z ?? 0, top ? 0 : ground ?? 0)));
-    const project = ([x, y, z]) => [120 + scale * (x * cos - y * sin),
-      120 - scale * (top ? y : (x * sin + y * cos) * 0.5 + z * Math.sqrt(0.75))];
+    const project = projectRoof([0, 0, 0], angle, top ? 90 : 30, scale);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, 240, 240);
+    ctx.translate(-180, -50);
     ctx.strokeStyle = "#99420d";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -64,9 +66,10 @@ export function directionEditor(plan, change) {
       }
     });
     for (const { x, y, numbers } of labels) {
-      ctx.textAlign = x < 120 ? "right" : "left";
-      ctx.fillText(numbers.join(","), x + (x < 120 ? -6 : 6), y - 6);
+      ctx.textAlign = x < 300 ? "right" : "left";
+      ctx.fillText(numbers.join(","), x + (x < 300 ? -6 : 6), y - 6);
     }
+    ctx.resetTransform();
     ctx.fillStyle = "#153a40";
     ctx.beginPath();
     ctx.arc(120, 120, 5, 0, Math.PI * 2);
@@ -144,6 +147,11 @@ export function directionEditor(plan, change) {
   bearing.value = plan.direction?.bearing ?? 0;
   tolerance.value = plan.direction?.tolerance ?? 5;
   save(plan.direction);
+  if (draft !== null && Number.isFinite(+draft) && +draft >= 0 && +draft < 360) {
+    bearing.value = draft;
+    view.value = Math.round(+draft) % 360;
+    $("shootingDirection").open = true;
+  }
 
   return site => {
     const { shape } = plan;
@@ -153,15 +161,18 @@ export function directionEditor(plan, change) {
     const [lat, lon, z] = fixed || (target && [target.latitude, target.longitude, target.z]) ||
       [plan.latitude, plan.longitude, plan.elevationM];
     const roof = plan.foreground === "building" && (!shape || shape.source === "3dbag");
-    const block = roof && buildings.find(b => b.ring.some(p => {
+    const block = roof && buildings.find(b => !shape && roofRef ? b.id === roofRef.id : b.ring.some(p => {
       const [a, o] = latLon(p);
       return Math.abs(a - lat) < 1e-7 && Math.abs(o - lon) < 1e-7;
     }));
     const vertices = shape?.vertices ?? (block ? block.ring.map(p => [...latLon(p), p[2]]) : []);
     closed = shape ? shape.type === "area" : !!block;
     ground = block && Number.isFinite(z) ? block.ground - z : null;
-    points = vertices.map(([a, o, h]) => [(o - lon) * 111195 * Math.cos(lat * rad),
-      (a - lat) * 111195, Number.isFinite(h) && Number.isFinite(z) ? h - z : null]);
+    points = vertices.map(([a, o, h]) => {
+      const { bearing, metres: distance } = displacement([lat, lon], [a, o]);
+      return [distance * Math.sin(bearing * rad), distance * Math.cos(bearing * rad),
+        Number.isFinite(h) && Number.isFinite(z) ? h - z : null];
+    });
     actual = site?.az;
     $("usePin").disabled = !Number.isFinite(actual);
     const known = roof && closed && points.length >= 3;

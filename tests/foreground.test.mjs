@@ -156,7 +156,9 @@ test("전경과 같은 셀의 차폐는 고정점에서 미확인, DEM 윤곽에
 
 test("구간 안 어디든은 저장한 비율과 무관하게 표본 사이의 실제 지점을 찾는다", t => {
   const vertices = [[1000 * m, -240 * m, 100], [1000 * m, 240 * m, 100]];
-  const sky = { azimuth: Math.atan2(5, 1000) * 180 / Math.PI, altitude: 5.6154 };
+  // 적도에서 WGS84 곡률 반경은 동서 6378137 m, 남북 약 6335439 m다.
+  const bearing = east => Math.atan2(east * 6378137, 1000 * 6335439) * 180 / Math.PI;
+  const sky = { azimuth: bearing(5), altitude: 5.64654 };
   t.mock.method(Astronomy, "Horizon", () => sky);
   function find(rule, percent, height = () => 0, source = "manual") {
     const shape = { type: "line", source, rule, vertices, percent };
@@ -165,7 +167,7 @@ test("구간 안 어디든은 저장한 비율과 무관하게 표본 사이의 
   }
   const middle = find("position", 50);
   assert.equal(middle.state, "불일치");
-  assert.ok(Math.abs(middle.x - 0.2851) < 0.0001);
+  assert.ok(Math.abs(middle.x - 0.2870) < 0.0001);
   const saved = find("any", 245 / 480 * 100);
   const found = find("any", 50);
   assert.ok(found.error < 0.001, `저장 비율에 따른 오차: ${found.error}, ${saved.error}`);
@@ -180,7 +182,7 @@ test("구간 안 어디든은 저장한 비율과 무관하게 표본 사이의 
   assert.equal(find("any", 50, barrier(200)).error, undefined);
   assert.equal(find("any", 50, barrier(null)).state, "자료 부족");
 
-  sky.azimuth = Math.atan2(3.3, 1000) * 180 / Math.PI;
+  sky.azimuth = bearing(3.3);
   assert.ok(Math.abs(find("any", 50).anchor.point.longitude / m - 3.3) < 0.1);
   // 고도각이 급변하는 DEM 경계에서 양 끝을 보간해 가짜 일치를 만들지 않는다.
   const step = (lat, lon) => lat / m < 999.999 ? 0 : lon / m < 3.3 ? 50 : 150;

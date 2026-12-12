@@ -157,9 +157,12 @@ export function editPoints(form, saved, update) {
       const point = current();
       if (!point || !event || !keys.every(key => fields[key].validity.valid)) return;
       const next = values();
-      if (keys.every(key => next[key] === point[key])) return;
+      const roof = event.target === form && event.detail?.roof;
+      if (!roof && keys.every(key => next[key] === point[key])) return;
       remember(event.target === form ? null : event.target);
-      point.source = event.target === form ? "3DBAG" : "직접 입력";
+      if (roof) point.roof = roof;
+      else delete point.roof;
+      point.source = roof ? `3DBAG ${roof.id} ${roof.kind}` : "직접 입력";
       Object.assign(point, next, { manual: true });
       render();
     },

@@ -55,6 +55,37 @@
         <label><input type="checkbox" id="streets"> 도로 지도 켜기 (온라인)</label>
       </header>
       <p>지도에서 주황색 지붕 끝을 고르면 아래 촬영 계획에 저장됩니다. 회색 외곽은 높이를 알 수 없습니다.</p>
+      <details id="roofPicker">
+        <summary>지붕 확대 · 겹친 모서리와 첨탑 고르기</summary>
+        <div class="roofLayout">
+          <div>
+            <label>형상 확인용 시점 · 촬영지는 그대로 유지
+              <select id="roofModel">
+                <option>33689</option><option>33690</option>
+                <option>37339</option><option>26270</option><option>시험동</option>
+              </select>
+            </label>
+            <svg id="roofView" viewBox="0 0 600 340" role="img" aria-label="지붕 형상 · 주황 원은 확정점"></svg>
+            <div class="roofControls">
+              <label>좌우 회전<input id="roofYaw" type="range" min="-180" max="180" value="0"></label>
+              <label>내려다보기<input id="roofPitch" type="range" min="0" max="90" value="38"></label>
+              <label>확대<input id="roofZoom" type="range" min="1" max="16" step="0.25" value="1"></label>
+            </div>
+            <button id="applyRoofView">현재 시점 적용 · 정렬 지도에서 방향 확인</button>
+          </div>
+          <div>
+            <p id="roofFixed" role="status"></p>
+            <div class="tools" id="topRules">
+              <button data-rule="building">건물 최고점</button>
+              <button data-rule="roof">지붕 최고점</button>
+              <button data-rule="visible">보이는 윤곽 최고점</button>
+              <button data-rule="all">전체 꼭짓점</button>
+            </div>
+            <p id="roofHint" role="status"></p>
+            <div id="roofChoices" class="tools"></div>
+          </div>
+        </div>
+      </details>
       <div class="roofLayout">
         <div id="roofMap" aria-label="델프트 지붕과 촬영 표본 지도"></div>
         <div>

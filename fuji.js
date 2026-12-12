@@ -592,9 +592,10 @@ async function load() {
         ctx.stroke();
       }
     }
+    const sampling = roof ? "" : ` · 원본 격자 약 ${resolution} m · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.foreground;
-    return `${scene.caption}${estimate} · 전경 시선 ${front} · ${target} 중심 시선 ${centerSight(a, r, moon && plan.moonCriterion === "lower")}`;
+    return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front} · ${target} 중심 시선 ${centerSight(a, r, moon && plan.moonCriterion === "lower")}`;
   }
   function errors(r) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
@@ -719,7 +720,12 @@ async function load() {
   };
   let generation = 0;
   const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
-  const showDirection = directionEditor(plan, revise);
+  const showDirection = directionEditor(plan, revise, option?.roof, query.get("viewBearing"));
+  if (query.has("viewBearing")) {
+    const url = new URL(location.href);
+    url.searchParams.delete("viewBearing");
+    history.replaceState(history.state, "", url);
+  }
   function changes(minute) {
     const recommend = rows => {
       let best;

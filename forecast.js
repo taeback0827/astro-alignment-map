@@ -1,4 +1,4 @@
-import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, withinDirection } from "./alignment.mjs";
+import { createSearch, displacement, foregroundAngles, localMinutes, minCandidateAltitude, minuteIndex, withinDirection } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { alignment, buildingText, sampleAt, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
@@ -180,10 +180,10 @@ export function showForecast(settings) {
       draw(i);
     }
     let holdTime = false;
-    function mismatch({ direction, latitude, longitude }) {
-      if (!direction) return "";
-      const { bearing, metres } = displacement(pin, [latitude, longitude]);
-      return metres > 0.01 && !withinDirection(direction, bearing)
+    function mismatch(plan) {
+      if (!plan.direction || (pin[0] === plan.latitude && pin[1] === plan.longitude)) return "";
+      const { bearing } = foregroundAngles(plan, ...pin, plan.cameraM);
+      return !withinDirection(plan.direction, bearing)
         ? `방향 불일치 · 실제 방위 ${bearing.toFixed(3)}° · 위치를 바꾸거나 정렬 지도에서 제한을 해제하세요.` : "";
     }
     function comparePin(i) {

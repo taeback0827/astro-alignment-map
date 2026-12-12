@@ -27,6 +27,23 @@ function ecef(lat, lon, h) {
   return [up[0]*(n+h),up[1]*(n+h),up[2]*(n*b*b/(a*a)+h)];
 }
 
+// 촬영자의 눈높이에서 전경을 향하는 WGS84 시선을 현지 수평계로 변환한다.
+function sightline(anchor, lat, lon, eye) {
+  const delta = add(anchor,ecef(lat,lon,eye),-1);
+  const local = basis(lat,lon);
+  const east = dot(delta,local.east), north = dot(delta,local.north);
+  const metres = Math.hypot(east,north);
+  const bearing = (360+deg(Math.atan2(east,north)))%360;
+  const altitude = deg(Math.atan2(dot(delta,local.up),metres));
+  return {delta,local,metres,bearing,altitude};
+}
+
+export function foregroundAngles(plan, lat, lon, eye) {
+  const anchor = ecef(plan.latitude,plan.longitude,plan.elevationM);
+  const {bearing,altitude} = sightline(anchor,lat,lon,eye);
+  return {bearing,altitude};
+}
+
 // 고정점에서 대표 후보까지의 WGS84 직선거리와 진북 기준 방위각
 export function displacement(from, to) {
   const delta = add(ecef(...to,0),ecef(...from,0),-1);
@@ -145,20 +162,16 @@ export function createSearch(plan) {
   }
 
   function project(s,ll,details=false) {
-    const camera = ecef(ll[0],ll[1],cameraM);
-    const delta = add(anchor,camera,-1);
-    const local = basis(...ll);
-    const metres = Math.hypot(dot(delta,local.east),dot(delta,local.north));
-    if (!(metres>0.01 && metres<=radiusKm*1000) || dot(delta,local.up)<=0) return null;
+    const {delta,local,metres,bearing,altitude} = sightline(anchor,ll[0],ll[1],cameraM);
+    if (!(metres>0.01 && metres<=radiusKm*1000) || altitude<=0) return null;
     const f = unit(delta), right = unit(cross(f,local.up)), top = cross(right,f);
     const line = unit(add(s.direction,delta,1/s.distance));
     const z = dot(line,f);
     if (!(z>0 && dot(line,local.up)>0)) return null;
     const X = deg(Math.atan2(dot(line,right),z)), Y = deg(Math.atan2(dot(line,top),z));
-    const bearing = (360+deg(Math.atan2(dot(delta,local.east),dot(delta,local.north))))%360;
     const result = {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
     if (details) {
-      result.altitude = deg(Math.atan2(dot(delta,local.up),metres));
+      result.altitude = altitude;
       result.skyAzimuth = (360+deg(Math.atan2(dot(line,local.east),dot(line,local.north))))%360;
       result.skyAltitude = deg(Math.asin(clamp(dot(line,local.up),1)));
     }
