@@ -1,0 +1,73 @@
+import { ridge, sightSections } from "./alignment.js";
+import { localPoint, roofBlocker, roofEdges } from "./roof.js";
+
+const rad = Math.PI / 180;
+
+// 광축은 선택한 전경점, +x는 오른쪽, +y는 사진 아래쪽이다.
+export function project(site, { az, alt }, focal) {
+  const d = (az - site.az) * rad, h = alt * rad, f = site.alt * rad;
+  const ahead = Math.cos(h) * Math.cos(d);
+  const depth = Math.sin(h) * Math.sin(f) + ahead * Math.cos(f);
+  if (depth <= 0) return;
+  const k = focal / depth;
+  return [k * Math.cos(h) * Math.sin(d), k * (ahead * Math.sin(f) - Math.sin(h) * Math.cos(f))];
+}
+
+export function centerSight(site, result, contact) {
+  if (site.buildingTrace) return roofBlocker(site, result.azimuth, result.altitude);
+  const [, sky] = sightSections(site, result, contact);
+  const entry = sky.blocks[0]?.entry;
+  if (!entry) return sky.gaps.length ? "표고 미확인" : "통과";
+  const { m } = entry;
+  const where = Math.abs(m - site.distance) <= 30 ? "전경 부근" :
+    m < site.distance ? "중간 지형" : "전경 뒤 지형";
+  return (sky.first ? "" : "최초 위치 미확인 · ") + `${where} 가림 · ${Math.round(m)} m`;
+}
+
+// 기울어진 사진에서는 같은 방위도 행마다 x가 다르다. 각 화소를 역투영해
+// 그 방향의 가장 가까운 가시 면만 칠하고, 자료 공백을 가로질러 잇지 않는다.
+export function silhouette(site, width, height, focal) {
+  const layer = document.createElement("canvas");
+  layer.width = width;
+  layer.height = height;
+  const ctx = layer.getContext("2d");
+  const image = ctx.createImageData(width, height);
+  const sin = Math.sin(site.alt * rad), cos = Math.cos(site.alt * rad);
+  const near = focal * cos - height / 2 * Math.abs(sin);
+  const half = near <= 0 ? Math.PI : Math.atan2(width / 2, near);
+  const count = site.buildingTrace ? width : 320;
+  const origin = site.buildingTrace && localPoint(site.lat, site.lon);
+  const rays = Array.from({ length: count + 1 }, (_, i) => {
+    const az = site.az + (2 * i / count - 1) * half / rad;
+    return origin ? roofEdges(origin, site.eye, az) : ridge(site, az);
+  });
+  const line = [159, 224, 213, 255], face = [39, 93, 99, 255], rear = [65, 119, 123, 255];
+  const unknown = [231, 202, 153, 145];
+  for (let row = 0; row < height; row++) {
+    const y = row + 0.5 - height / 2;
+    const forward = focal * cos + y * sin;
+    const up = focal * sin - y * cos;
+    for (let col = 0; col < width; col++) {
+      const x = col + 0.5 - width / 2;
+      const ray = rays[Math.round((Math.atan2(x, forward) / half + 1) * count / 2)];
+      const alt = Math.atan2(up, Math.hypot(x, forward)) / rad;
+      const index = ray.edges.findIndex(edge => edge >= alt);
+      const offset = 4 * (row * width + col);
+      if (index >= 0) {
+        const edge = (!ray.missing || origin) && (ray.edges[index] - alt) * rad * focal < 3;
+        image.data.set(edge ? line : index ? rear : face, offset);
+      } else if (ray.missing && alt <= ray.blockedBelow) {
+        image.data.set((col + row) % 18 < 3 ? line : face, offset);
+      } else if (ray.missing && (col + row) % 18 < 3) {
+        image.data.set(unknown, offset);
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const missing = rays.some(ray => ray.missing);
+  const known = rays.some(ray => ray.edges.length);
+  const source = origin ? "3DBAG LoD2.2 지붕" : "국토지리원 DEM 능선";
+  const caption = !known && !missing ? `${source} · 화각 내 표본 없음` :
+    source + (missing ? ` · ${known ? "일부" : "전체"} 높이 미확인(사선)` : "");
+  return { layer, caption };
+}

@@ -30,9 +30,13 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #shapeMap button { min-height: 0; }
 #selection p, #outline p { text-align: left; line-height: 1.6; margin: 8px 0; }
 #storage:empty { display: none; }
-#preview { display: block; width: min(100%, 620px); margin: 12px auto; border-radius: 8px; }
+#fixedPhoto { max-width: min(100%, 620px); margin: 12px auto; border-radius: 8px; }
+#preview { display: block; position: static; width: 100%; height: auto; }
+#fixedCaption { text-align: left; word-break: keep-all; overflow-wrap: anywhere; }
 #preview[hidden] { display: none; }
 .photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.photo i { width: 6px; height: 6px; box-shadow: 0 0 0 1px #152f38; }
+.photo.obscured::after { border: 2px dashed #ff9271; border-radius: 50%; }
 #grid .uncertain { background-image: repeating-linear-gradient(135deg, transparent 0 5px, #465f6244 5px 7px) !important; }
 #sampling, #clearance { font-size: 14px; line-height: 1.6; text-align: left; }
 #clearance { white-space: pre-line; font-weight: bold; word-break: keep-all; }
