@@ -29,6 +29,7 @@
             <option value="center">중심 허용 범위</option>
             <option value="disk">원반 안에 전경점 포함</option>
             <option value="lower">아래 가장자리 접촉</option>
+            <option value="contour">보이는 윤곽 접촉</option>
           </select>
         </label>
         <label id="contact" hidden>접촉 허용 오차 (°)
@@ -63,6 +64,20 @@
           </div>
           <p id="drawingHint" role="status"></p>
           <div id="shapeMap" aria-label="주황색 전경과 청록색 촬영 표본"></div>
+          <div class="tools">
+            <label>실제 선분 <select id="edge"></select></label>
+            <button id="reverseEdge" hidden>방향 바꾸기</button>
+          </div>
+          <div id="segmentEditor" hidden>
+            <div class="tools">
+              <label>시작점부터 <input id="along" type="number" min="0" step="any" required></label>
+              <select id="alongUnit" aria-label="시작점부터의 단위">
+                <option value="percent">선분 비율 %</option><option value="meters">수평거리 m</option>
+              </select>
+              <button id="fixSegment">이 위치 고정</button>
+            </div>
+            <p id="segmentPreview" role="status"></p>
+          </div>
           <div class="tools">
             <button id="near">전경 확대</button><button id="all">촬영지 함께 보기</button>
             <label><input type="checkbox" id="base"> 도로 지도 (온라인)</label>
@@ -143,6 +158,7 @@
           <div class="tools">
             <label>기준 <select id="rule">
               <option value="fixed">특정 꼭짓점 고정</option><option value="highest">보이는 최고점</option>
+              <option value="segment" disabled>실제 선분 위치 고정</option>
               <option value="position">윤곽 가로 위치</option><option value="any">구간 안 어디든</option>
             </select></label>
             <label>고정점 <select id="anchor"></select></label>
@@ -150,7 +166,7 @@
           </div>
           <div class="tools">
             <button data-at="0">왼쪽 끝</button><button data-at="50">중앙</button><button data-at="100">오른쪽 끝</button>
-            <label>가로 % <input id="percent" type="number" min="0" max="100" step="any"></label>
+            <label>화면 가로 % <input id="percent" type="number" min="0" max="100" step="any"></label>
           </div>
           <p id="delta" role="status"></p>
         </section>
@@ -160,6 +176,7 @@
           <strong id="depthLabel" hidden></strong>
         </div>
         <p id="fixedCaption" hidden></p>
+        <button id="editPhoto" hidden>눈높이 사진에서 달 배치</button>
         <section id="depth" hidden aria-label="전경 깊이 선택">
           <h3>같은 방향의 전경 고르기</h3>
           <p>예상 사진을 누르면 가까운 표면부터 표시합니다. 지도에서는 지면을, 단면에서는 지형선의 표본이나 교차 번호를 누르세요.</p>
@@ -187,6 +204,47 @@
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
         <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
     </section>
+    <template id="moonEditor">
+      <form class="placement">
+        <div class="tools">
+          <label>사진 조작 <select name="action"><option>달 배치</option><option>전경 선택</option></select></label>
+          <label>확대 <select name="zoom"><option value="1">1배</option><option value="2">2배</option><option value="4">4배</option></select></label>
+          <label>기준점 <select name="reference"></select></label>
+        </div>
+        <p class="guide">노랑은 실제 달, 점선은 목표 달입니다. 사진을 누르거나 목표 달을 끌어 옮기세요.</p>
+        <div class="tools">
+          <label>구도 <select name="preset">
+            <option value="">직접 배치</option><option value="0">중심 겹침</option>
+            <option value="0.5">정상 바로 위</option><option value="touch">아랫끝 접촉</option>
+            <option value="0.25">일부 겹침</option><option value="0.75">간격 두기</option>
+          </select></label>
+          <label>판정 <select name="rule">
+            <option value="center">중심 허용 범위</option><option value="lower">고정점 접촉</option>
+            <option value="contour">보이는 윤곽 접촉</option><option value="disk">원반에 포함</option>
+          </select></label>
+          <label>단위 <select name="unit"><option value="deg">각도 (°)</option><option value="diameter">달 지름</option></select></label>
+        </div>
+        <div class="axes">
+          <label>오른쪽 +X<input name="x" type="number" required step="any"></label>
+          <label>위쪽 +Y<input name="y" type="number" required step="any"></label>
+          <label>목표 간격<input name="gap" type="number" required step="any"></label>
+          <label>중심 ±°<input name="center" type="number" required min="0" max="90" step="any"></label>
+          <label>접촉 ±°<input name="contact" type="number" required min="0" max="0.2" step="any"></label>
+        </div>
+        <div class="tools">
+          <button type="button" data-axis="x" data-step="-1" aria-label="왼쪽">←</button>
+          <button type="button" data-axis="x" data-step="1" aria-label="오른쪽">→</button>
+          <button type="button" data-axis="y" data-step="1" aria-label="위">↑</button>
+          <button type="button" data-axis="y" data-step="-1" aria-label="아래">↓</button>
+          <span class="step"></span>
+        </div>
+        <p class="hint" role="status"></p>
+        <div class="tools">
+          <label>탐색 날짜 <input type="date" required name="date" min="0001-01-01" max="9999-12-31"></label>
+          <button type="button" name="cancel">취소</button><button type="submit">적용</button>
+        </div>
+      </form>
+    </template>
     <details class="section-view" id="basin">
       <summary>가상 분지 단면 예제 · 전경 ①~④ 비교</summary>
       <p>평지의 카메라 해발 1.6 m · 정북 · 천체 고도 4° · 실제 지도와 별개인 합성 지형</p>
