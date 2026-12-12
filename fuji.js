@@ -15,6 +15,7 @@ import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSett
 import { centerSight, project, silhouette } from "./silhouette.js";
 import { placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
+import { lastCard, saveCard } from "./field-card.js";
 
 const $ = selector => document.querySelector(selector);
 const query = new URLSearchParams(location.search);
@@ -27,6 +28,8 @@ const period = $("#period");
 const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
+lastCard(readPlan);
+window.addEventListener("storage", () => lastCard(readPlan));
 
 function drawSections(panel, sections, elevationM, name) {
   const view = panel.querySelector("div");
@@ -276,7 +279,8 @@ async function load() {
   }
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
-  let frames, previous;
+  let frames, previous, calculated;
+  const save = $("#saveCard");
   let evidence = [];
   const access = (i,m) => accessAt(evidence,[sites[i].lat,sites[i].lon],day[m].time);
   evidenceInput(records => {
@@ -727,6 +731,7 @@ async function load() {
       (enlarge ? " 오른쪽 또는 아래는 달 주변 확대입니다." : "");
     sequence.append(legend);
   }
+  const preview = $("#preview");
   function paint(canvas, i, r, refresh, disk = new Path2D()) {
     const a = r.anchor ?? sites[i];
     const photo = canvas.closest(".photo");
@@ -829,6 +834,7 @@ async function load() {
     const front = a.trace?.reason ?? a.foreground;
     const center = centerSight(a, r, moon && plan.moonCriterion === "lower");
     const loading = height.load?.();
+    if (canvas === preview) save.disabled = !!loading;
     if (loading) {
       loading.then(() => {
         if (!canvas.isConnected || layers.get(canvas) !== scene || slider.disabled) return;
@@ -1145,6 +1151,7 @@ async function load() {
     } : null);
   }
   async function calculate(minute = Number(period.value)) {
+    save.disabled = true;
     searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
     checkDates.disabled = !pendingDates;
     clearLow();
@@ -1200,6 +1207,7 @@ async function load() {
       return calculate(minute);
     }
     frames = next;
+    calculated = new Date().toISOString();
     checkDates.disabled = false;
     $("#ridgeSuggestions").inert = false;
     grid.style.visibility = "";
@@ -1235,6 +1243,8 @@ async function load() {
     drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
+    save.hidden = !site;
+    $("#cardStatus").textContent = "";
     showDirection(site);
     inspection.hidden = roof || !site?.observer;
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
@@ -1255,7 +1265,18 @@ async function load() {
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {
-      const text = paint($("#preview"), selected, frame[selected], show);
+      save.disabled = false;
+      const text = paint(preview, selected, frame[selected], show);
+      save.onclick = () => {
+        pause();
+        $("#cardStatus").textContent = saveCard({
+          plan, id: option?.id ?? null, name: option ? pointLabel(option) : "① 전경",
+          target, site, time: label(m), calculated, roof,
+          interval: `${label(+slider.min)}–${label(+slider.max)}`,
+          marker: site.observer ? centerPosition(site, frame[selected]) : {}
+        });
+        lastCard(readPlan);
+      };
       caption.textContent = photo.hidden ? text : `${text} · ${photoAxes}` +
         " · 십자는 전경 기준점, 점선 원은 가림, 노란 점은 가려져도 표시하는 천체 중심입니다." +
         (plan.shape ? " 흰 점은 보이는 윤곽입니다." : "");

@@ -1635,6 +1635,13 @@ class MapTests(unittest.TestCase):
                 self.q("#m31Sky button[aria-pressed]").click()
                 expect(self.q("#skyExcluded")).to_contain_text("태양 고도 초과")
                 expect(self.q("#windows")).to_have_text(original)
+                with self.page.expect_download() as download:
+                    self.q("#saveCard").click()
+                card = self.context.new_page()
+                card.set_content(download.value.path().read_text(encoding="utf-8"))
+                expect(card.get_by_text(original)).to_be_visible()
+                expect(card.get_by_text("태양 고도 상한 (°) -90")).to_contain_text("태양 고도 초과")
+                card.close()
             self.q("#add-site").click()
             self.q("#open-compare").click()
             expect(self.q("#comparison > p")).to_contain_text("전체 윤곽 판정")
@@ -1863,12 +1870,21 @@ class MapTests(unittest.TestCase):
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
         self.open_map("fuji.html")
+        # 계산이 끝날 때까지 기다리지 않고 예제 클릭과 같은 이벤트에서 편집 가능 여부를 확인한다.
+        self.q("#sample").evaluate("""button => button.addEventListener("click", () => {
+            const vertex = document.querySelector("#vertex");
+            vertex.focus();
+            window.vertexFocused = document.activeElement === vertex;
+        }, {once: true})""")
         self.q("#sample").click()
+        self.assertTrue(self.page.evaluate("window.vertexFocused"), "윤곽 계산 중 꼭짓점 선택 불가")
         shape = "JSON.parse(localStorage.shootingPlan).shape"
         self.q("#vertex").select_option("0")
         self.q("#z").fill("11")
         self.q("#z").press("Tab")
-        self.assertEqual(self.page.evaluate(shape)["source"], "3dbag")
+        edited = self.page.evaluate(shape)
+        self.assertEqual(edited["source"], "3dbag")
+        self.assertEqual(edited["vertices"][0][2], 11)
         self.page.evaluate("""() => {
             const plan = JSON.parse(localStorage.shootingPlan);
             const [a, b] = plan.shape.vertices;
@@ -1878,7 +1894,8 @@ class MapTests(unittest.TestCase):
             plan.options.points.find(p => p.active).shape = plan.shape;
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.reload()
+        self.page.reload(wait_until="commit")
+        self.map_ready()
         self.q("#vertex").select_option("2")
         self.q("#measureKind").select_option("difference")
         self.q("#reference").select_option("0")
@@ -1895,7 +1912,8 @@ class MapTests(unittest.TestCase):
         self.assertEqual(saved["index"], 2)
         self.assertEqual(saved["vertexData"][1]["source"], "3dbag")
         for _ in range(2):
-            self.page.reload()
+            self.page.reload(wait_until="commit")
+            self.map_ready()
             self.q("#vertex").select_option("2")
             expect(self.q("#memo")).to_have_value("장식물 끝")
             expect(self.q("#accuracy")).to_have_value("0.03")
@@ -2730,6 +2748,47 @@ class MapTests(unittest.TestCase):
                 self.assertGreater(gap, 0)
                 self.assertLess(gap, 255)
 
+    def test_field_card_offline(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=FLAT_DEM, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("#pointName").fill("후지 <b>정상</b>")
+        self.q("[name=frameX]").fill("25")
+        self.q("[name=frameY]").fill("75")
+        self.open_map("fuji.html")
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        expect(self.q("#fixedCaption")).to_contain_text("달 중심 시선 통과")
+        with self.page.expect_download(timeout=8000) as download:
+            self.q("#saveCard").click()
+        card = download.value.path().read_text(encoding="utf-8")
+        self.settings()
+        expect(self.q("#lastCard")).to_contain_text("저장 당시 조건")
+        self.q("[name=focalLengthMm]").fill("300")
+        expect(self.q("#lastCard")).to_contain_text("변경 전")
+        self.page.close()
+        self.context.set_offline(True)
+        self.page = self.context.new_page()
+        self.page.set_content(card)
+        self.page.emulate_media(media="print")
+        for item in ("① 후지 <b>정상</b>", "35.349497°, 138.852756°", "275.998°",
+                     "2026-12-20", "Asia/Tokyo", "시작 00:41 · 최적 00:41 · 종료 00:42",
+                     "200 mm", "접근 미확인", "달 중심 시선 통과"):
+            expect(self.page.get_by_text(item).first).to_be_visible()
+        image = self.page.locator("img")
+        self.assertGreater(image.evaluate("img => img.naturalWidth"), 0)
+        cross = image.evaluate("""img => {
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+            return [...ctx.getImageData(canvas.width / 4, canvas.height * 3 / 4, 1, 1).data];
+        }""")
+        self.assertEqual(cross, [255, 255, 255, 255])
+        expect(self.page.get_by_role("button", name="인쇄")).to_have_count(0)
+
     def test_ground_access_does_not_change_terrain(self):
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
@@ -2744,6 +2803,13 @@ class MapTests(unittest.TestCase):
         self.q("#accessFile").set_input_files({"name": "water.json", "mimeType": "application/json",
                                                "buffer": json.dumps([water]).encode()})
         expect(self.q("#location")).to_contain_text("일치 · 추천 제외 · 수면")
+        with self.page.expect_download() as download:
+            self.q("#saveCard").click()
+        card = self.context.new_page()
+        card.set_content(download.value.path().read_text(encoding="utf-8"))
+        expect(card.get_by_text("추천 제외 · 수면")).to_be_visible()
+        expect(card.get_by_text("접근 미확인")).to_have_count(0)
+        card.close()
         self.q("#add-site").click()
         self.q("#open-compare").click()
         expect(self.q("#views .access")).to_contain_text("추천 제외 · 수면")
