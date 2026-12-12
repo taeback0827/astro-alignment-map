@@ -23,10 +23,11 @@ export function readPlan(id = null) {
   return { ...plan, latitude, longitude, elevationM, foreground, shape };
 }
 
-function saveOptions(plan) {
+function withSelectedShape(plan) {
+  if (!plan.options) return plan;
   // 이전 버전에서 읽는 단일 형상은 선택이 하나일 때만 함께 기록한다.
   const active = plan.options.points.filter(p => p.active);
-  return storePlan({ ...plan, shape: active.length === 1 ? active[0].shape : undefined });
+  return { ...plan, shape: active.length === 1 ? active[0].shape : undefined };
 }
 
 export function saveReference(plan, id, source, placement) {
@@ -48,7 +49,7 @@ export function saveReference(plan, id, source, placement) {
   }
   saved.moonCriterion = plan.moonCriterion;
   saved.contactToleranceDeg = plan.contactToleranceDeg;
-  return saveOptions(saved);
+  return storePlan(withSelectedShape(saved));
 }
 
 function readStored() {
@@ -101,6 +102,77 @@ if (form) {
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
   const saved = readStored();
+  // 전경 편집기는 options를 직접 바꾸므로 비교 기준은 별도로 보관한다.
+  let base = structuredClone(saved);
+  let expected = base;
+  const conflict = document.querySelector("#conflict");
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  document.querySelector("#loadLatest").onclick = () => location.reload();
+
+  function showConflict(draft, latest) {
+    // 전경 목록과 편집 중인 지점의 좌표는 항상 한 묶음으로 다룬다.
+    const foreground = ["options", "foreground", "latitude", "longitude", "elevationM"];
+    const changes = plan => {
+      const names = fields.map(field => field.name).filter(name => !foreground.includes(name));
+      const changed = names.filter(name => plan[name] !== base?.[name]);
+      if (foreground.some(name => !same(plan[name], base?.[name]))) changed.push(...foreground);
+      return changed;
+    };
+    const describe = (plan, keys) => {
+      const values = [];
+      if (keys.includes("options")) {
+        for (const point of plan.options?.points ?? [plan]) {
+          const label = plan.options ? pointLabel(point) : "전경";
+          values.push(`${label} ${point.latitude}°, ${point.longitude}° · ${point.elevationM} m`);
+        }
+        if (plan.options?.points.length === 0) values.push("전경 없음");
+      }
+      for (const field of fields) {
+        if (foreground.includes(field.name) || !keys.includes(field.name)) continue;
+        const value = plan[field.name];
+        const option = field.options && [...field.options].find(item => item.value === value);
+        values.push(`${field.labels?.[0]?.firstChild.textContent ?? "첫 시각 순서"} ${option?.text ?? value}`);
+      }
+      return values.join(" / ") || "구도 또는 판정 기준 변경";
+    };
+    const mine = changes(draft);
+    const replacePoints = mine.includes("options");
+    document.querySelector("#latestValues").textContent = latest ? describe(latest, changes(latest)) : "저장된 계획 없음";
+    document.querySelector("#draftValues").textContent = describe(draft, mine);
+    const info = document.querySelector("#choiceInfo");
+    info.textContent = !latest ? "반영하면 이 탭의 계획을 새로 저장합니다."
+      : replacePoints ? "반영하면 최신본의 전경 목록을 이 탭의 목록으로 교체하고 내가 수정한 설정을 저장합니다."
+      : "반영하면 최신 전경을 유지하고 내가 수정한 항목만 이 탭의 값으로 저장합니다.";
+    conflict.hidden = false;
+    document.querySelector("#applyChanges").onclick = () => {
+      const now = readStored();
+      if (!same(now, latest)) {
+        showConflict(draft, now);
+        return;
+      }
+      const merged = latest ? { ...latest } : draft;
+      for (const name of mine) merged[name] = draft[name];
+      if (mine.some(name => ["target", "offsetXDeg", "offsetYDeg"].includes(name))) {
+        merged.placement = draft.placement;
+        merged.moonCriterion = draft.moonCriterion;
+      }
+      if (storePlan(withSelectedShape(merged))) location.reload();
+      else info.textContent = "저장하지 못했습니다. 이 탭의 입력은 유지됩니다.";
+    };
+  }
+
+  function saveEdit(plan) {
+    const latest = readStored();
+    if (!same(latest, expected)) {
+      showConflict(plan, latest);
+      return false;
+    }
+    conflict.hidden = true;
+    const next = withSelectedShape(plan);
+    if (!storePlan(next)) return false;
+    expected = base = structuredClone(next);
+    return true;
+  }
   let stored = false;
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
@@ -171,8 +243,8 @@ if (form) {
       delete pointOption.roof;
       Object.assign(single, { latitude, longitude, elevationM });
       Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
-      if (saveOptions(single)) location.reload();
-      else document.querySelector("#pointInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
+      if (saveEdit(single)) location.reload();
+      else if (conflict.hidden) document.querySelector("#pointInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
     };
   }
 
@@ -219,10 +291,15 @@ if (form) {
     frame.hidden = errors.length > 0;
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
+      conflict.hidden = true;
+      stored = false;
       if (points.state.points.length > 1) {
         errors.push("입력 중인 값은 저장하지 않았습니다. 마지막으로 저장한 전경 목록은 유지됩니다.");
-      } else if (!shape) {
-        try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
+      } else if (!shape && same(readStored(), expected)) {
+        try {
+          localStorage.removeItem(key);
+          expected = null;
+        } catch { /* 저장소 접근 제한 */ }
       }
       angles.textContent = "";
       result.textContent = errors.join(" ");
@@ -247,13 +324,15 @@ if (form) {
     plan.options = points.state;
     const stale = points.state.points.find(p => (p.active || p === points.current) && !verifiedRoof(p));
     if (stale) {
+      stored = false;
+      conflict.hidden = true;
       result.textContent = `전경 ${stale.number}번 · 원자료 또는 부위가 달라졌습니다. 지붕점을 다시 확인하고 확정하세요.`;
       result.classList.add("error");
       form.dispatchEvent(new Event("planchange"));
       return;
     }
     currentPlan = plan;
-    stored = saveOptions(plan);
+    stored = saveEdit(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);
@@ -291,7 +370,7 @@ if (form) {
         ? " 네 건물 예제는 중심 정렬만 지원합니다. 전체 윤곽은 델프트 지형·건물 검사에서 확인하세요."
         : " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
     }
-    if (!stored) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
+    if (!stored && conflict.hidden) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
     form.dispatchEvent(new Event("planchange"));
   }
 
@@ -327,6 +406,7 @@ if (form) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     update();
+    if (!conflict.hidden) return;
     if (!currentPlan) {
       form.querySelector(":invalid")?.focus();
       return;
@@ -368,7 +448,7 @@ if (form) {
   }
   form.addEventListener("input", update);
   window.addEventListener("pageshow", event => {
-    if (event.persisted && JSON.stringify(readStored()?.options) !== JSON.stringify(points.state)) location.reload();
+    if (event.persisted && stored && !same(readStored(), expected)) location.reload();
   });
   update();
 }
