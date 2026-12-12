@@ -17,14 +17,14 @@ const cameras = [[-118.39, -56.52], [-104, -73], [-117, -40],
 let map, layer, day, selected = 0;
 let offset = [0, 0];
 
-function change(values) {
+function change(values, eventType = "input") {
   for (const [name, value] of Object.entries(values)) fields[name].value = value;
-  form.dispatchEvent(new Event("input"));
+  form.dispatchEvent(new Event(eventType));
 }
 
 function choose(point) {
   if (!point) {
-    change({ latitude: "", longitude: "", elevationM: "" });
+    change({ latitude: "", longitude: "", elevationM: "" }, "roofclear");
     $("#precision").textContent = "외곽만 있음 · 높이와 지붕 형상 미확인. 기준점으로 저장하지 않았습니다.";
     return;
   }
