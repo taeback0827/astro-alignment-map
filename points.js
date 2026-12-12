@@ -16,6 +16,9 @@ export function editPoints(form, saved, update) {
       manual: false, source: saved ? "기존 계획" : "후지산 예시" }],
   };
   const current = () => state.points.find(point => point.id === state.editing);
+  function validPoint() {
+    return !current() || keys.every(key => fields[key].reportValidity());
+  }
   let previous, editingField;
 
   function remember(field) {
@@ -47,6 +50,10 @@ export function editPoints(form, saved, update) {
       check.checked = p.active;
       check.setAttribute("aria-label", `${pointLabel(p)} 계산`);
       check.onchange = () => {
+        if (!validPoint()) {
+          check.checked = p.active;
+          return;
+        }
         remember();
         if (mode === "single") for (const other of points) other.active = false;
         p.active = check.checked;
@@ -63,6 +70,7 @@ export function editPoints(form, saved, update) {
       detail.textContent = `${p.elevationM} m · ${p.source} · ${p.manual ? "직접 지정" : "미확정"}`;
       button.append(detail);
       button.onclick = () => {
+        if (!validPoint()) return;
         state.editing = p.id;
         refresh();
         el("pointName").focus();
@@ -85,6 +93,10 @@ export function editPoints(form, saved, update) {
   }
   el("options").hidden = false;
   el("searchMode").onchange = event => {
+    if (!validPoint()) {
+      event.target.value = state.mode;
+      return;
+    }
     remember();
     state.mode = event.target.value;
     if (state.mode === "single" && state.points.filter(p => p.active).length > 1) {
@@ -93,6 +105,7 @@ export function editPoints(form, saved, update) {
     refresh();
   };
   el("addPoint").onclick = () => {
+    if (!validPoint()) return;
     remember();
     const number = [1, 2, 3, 4].find(n => !state.points.some(p => p.number === n));
     const id = state.nextId++;
@@ -109,12 +122,14 @@ export function editPoints(form, saved, update) {
     update();
   };
   el("confirmPoint").onclick = () => {
+    if (!validPoint()) return;
     remember();
     current().manual = true;
     refresh();
   };
   for (const [id, step] of [["earlier", -1], ["later", 1], ["removePoint", 0]]) {
     el(id).onclick = () => {
+      if (step && !validPoint()) return;
       remember();
       const index = state.points.indexOf(current());
       const [point] = state.points.splice(index, 1);
@@ -140,8 +155,7 @@ export function editPoints(form, saved, update) {
       const next = values();
       if (keys.every(key => next[key] === point[key])) return;
       remember(event.target === form ? null : event.target);
-      if (event.target === form) point.source = "3DBAG";
-      else if (point.elevationM !== next.elevationM) point.source = "직접 입력";
+      point.source = event.target === form ? "3DBAG" : "직접 입력";
       Object.assign(point, next, { manual: true });
       render();
     },

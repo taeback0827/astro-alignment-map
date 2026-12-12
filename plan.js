@@ -108,6 +108,10 @@ if (form) {
       }
       const single = { ...currentPlan, latitude, longitude, elevationM };
       delete single.shape;
+      if (!single.options) {
+        single.options = { mode: "single", editing: 1, nextId: 2,
+          points: [{ id: 1, number: 1, name: "", foreground: single.foreground, active: true }] };
+      }
       const pointOption = single.options?.points.find(p => p.active);
       if (pointOption) {
         Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
@@ -160,7 +164,9 @@ if (form) {
     frame.hidden = errors.length > 0;
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
-      if (!shape) {
+      if (points?.state.points.length > 1) {
+        errors.push("입력 중인 값은 저장하지 않았습니다. 마지막으로 저장한 전경 목록은 유지됩니다.");
+      } else if (!shape) {
         try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
       }
       angles.textContent = "";

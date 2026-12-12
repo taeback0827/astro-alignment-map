@@ -251,6 +251,7 @@ export function showForecast(settings) {
     map.on("zoomend",drawSamples);
     function clearSurvey() {
       survey = undefined;
+      info.textContent = "";
       drawSamples();
     }
     async function checkArea() {
@@ -372,8 +373,10 @@ export function showForecast(settings) {
       },1000);
     };
     function select(result) {
+      if (result.button.getAttribute("aria-pressed")==="true") return;
       ({ plan, model, rows } = result);
       terrainPlan = { ...plan, ...terrainRule };
+      estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-pressed",false);
       toggle.hidden = plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
         plan.longitude<138.4 || plan.longitude>139.1;

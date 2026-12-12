@@ -161,7 +161,7 @@ function draw(plan, target, search) {
 
 function update() {
   const opening = panel.hidden;
-  panel.hidden = fields.foreground.value !== "building";
+  panel.hidden = fields.foreground.disabled || fields.foreground.value !== "building";
   if (panel.hidden) return;
   if (!window.L) {
     $("#precision").textContent = "지도 파일을 읽을 수 없습니다.";
