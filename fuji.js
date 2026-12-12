@@ -9,6 +9,7 @@ import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
+import { placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 
 const $ = selector => document.querySelector(selector);
@@ -115,7 +116,6 @@ async function load() {
   // SIMBAD M 31 (ICRS J2000): 적경은 시간, 적위는 도.
   Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
   let day = localMinutes(plan.date, plan.timeZone);
-  let date = plan.date;
   let searchPlan = plan;
   const target = plan.target === "moon" ? "달" : "M31";
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
@@ -125,8 +125,9 @@ async function load() {
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
       : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
+      : shape.rule === "segment" ? `전경 실제 선분 ${shape.segment.start + 1}번 → ${shape.segment.end + 1}번 · ${+(shape.segment.ratio * 100).toFixed(5)}% 고정`
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
-    summary.textContent = `${date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
+    summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
@@ -183,7 +184,7 @@ async function load() {
   }
   if (!criterion.value) criterion.value = "center";
   function readCriterion() {
-    $("#contact").hidden = tolerance.disabled = !moon || criterion.value !== "lower";
+    $("#contact").hidden = tolerance.disabled = !moon || !["lower", "contour"].includes(criterion.value);
     const value = tolerance.valueAsNumber;
     if (!Number.isFinite(value) || value < Number(tolerance.min) || value > Number(tolerance.max)) {
       tolerance.value = plan.contactToleranceDeg ?? tolerance.defaultValue;
@@ -230,8 +231,7 @@ async function load() {
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
   // 기본 표본은 단일 지점 기준이다. DEM 셀 제외는 profile의 윤곽 표본에만 적용한다.
-  const pointPlan = { ...plan, shape: undefined };
-  const sample = (east, south) => sampleAt(pointPlan, lat, lon, height, east, south,
+  const sample = (east, south) => sampleAt({ ...plan, shape: undefined }, lat, lon, height, east, south,
     tripodM.valueAsNumber, errorM.valueAsNumber);
   const survey = () => surveyGrid(sample, spacing);
   let sites = survey();
@@ -265,6 +265,24 @@ async function load() {
     drawSections(inspection, sections, site.point?.z ?? plan.elevationM, target);
   }
   inspection.ontoggle = inspect;
+  function cameraProfile(site) {
+    const shape = currentShape();
+    const result = shape ? profile({ ...plan, shape }, site, height) :
+      { columns: [], anchors: [site] };
+    if (moon && plan.moonCriterion === "contour") {
+      const vertices = plan.placement?.segment;
+      if (!plan.shape && vertices?.length > 1) {
+        const segment = { type: "line", source: roof ? "3dbag" : "dem", vertices, rule: "highest", percent: 0 };
+        result.columns = profile({ ...plan, shape: segment }, site, height).columns;
+      }
+      if (!roof && plan.shape?.source !== "manual") {
+        for (const { top } of result.columns) {
+          if (Math.atan2(resolution / 2, top.distance) * 180 / Math.PI > plan.contactToleranceDeg) top.uncertain = true;
+        }
+      }
+    }
+    return result;
+  }
   function resultAt(i, time) {
     return profiles ? match(searchPlan, profiles[i], time) : alignment(searchPlan, sites[i], time);
   }
@@ -325,7 +343,7 @@ async function load() {
           for (let x = 0; x <= 250; x += 10) {
             const site = sample((col - 5) * spacing + x, (row - 3) * spacing + y);
             const time = day[minute].time;
-            const result = plan.shape ? match(searchPlan, profile(plan, site, height), time) : alignment(searchPlan, site, time);
+            const result = profiles ? match(searchPlan, cameraProfile(site), time) : alignment(searchPlan, site, time);
             results.push({ state: result.state, error: result.error,
               uncertain: heightUncertain(site, result), location: coordinates(site) });
             if (performance.now() - lastYield > 40) {
@@ -470,11 +488,60 @@ async function load() {
     else $("#depthInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
   });
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
-  const compare = comparison(slider, pause, label, () =>
-    `${date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
+  const editor = moon && {
+    single: $("#editPhoto"),
+    mount(dialog, entries, reopen) {
+      return placementEditor(dialog, entries, reopen, plan, (i, m, canvas) => {
+        const result = frames.get(m)[i];
+        return { result, anchor: result.anchor ?? sites[i], rays: layers.get(canvas)?.rays,
+          columns: profiles?.[i].columns };
+      }, async (draft, candidate, minute) => {
+        const nextDay = draft.date === plan.date ? day : localMinutes(draft.date, plan.timeZone);
+        const nextMinute = nextDay === day ? minute :
+          nextDay.findIndex(row => row.label === label(minute).replace(/^(..:..):../, "$1"));
+        if (nextMinute < 0) throw new Error("선택한 날짜에 이 현지 시각이 없습니다.");
+        if (candidate && plan.shape) {
+          draft.shape = { ...plan.shape, rule: "fixed", index: candidate.index };
+        } else if (candidate) {
+          const [latitude, longitude, elevationM] = candidate.point;
+          Object.assign(draft, { latitude, longitude, elevationM, options: structuredClone(plan.options) });
+          const point = draft.options?.points.find(p => p.active);
+          if (point) Object.assign(point, { latitude, longitude, elevationM, manual: true, source: "눈높이 사진" });
+        }
+        if (!storePlan({ ...plan, ...draft })) throw new Error("저장할 수 없어 기존 구도를 유지했습니다.");
+        Object.assign(plan, draft);
+        clearDates();
+        if (nextDay !== day) {
+          day = nextDay;
+          if (!dates.includes(plan.date)) {
+            dates = [plan.date];
+            searchPlan = plan;
+            dateSearch($("#dates"), plan.date, selectDates);
+            $("#dayMap").replaceChildren();
+          }
+          markDay();
+          periods();
+          period.value = Math.floor(nextMinute / 120) * 120;
+        }
+        if (draft.shape) {
+          $("#rule").value = "fixed";
+          $("#anchor").value = candidate.index;
+        } else if (candidate) sites = survey();
+        criterion.value = plan.moonCriterion;
+        tolerance.value = plan.contactToleranceDeg;
+        readCriterion();
+        resetScan();
+        previous = undefined;
+        $("#storage").textContent = "";
+        await calculate(nextMinute);
+      });
+    },
+  };
+  const compare = comparison(slider, pause, label,
+    () => `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
     `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
     (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
-      `중심 허용 범위는 각 축 ±${plan.toleranceDeg}° · 선택한 탐색 시간대 안에서만 비교합니다.`);
+      "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
     const point = project(site, { az: result.azimuth, alt: result.altitude }, focal);
@@ -486,7 +553,7 @@ async function load() {
   function paint(canvas, i, minute) {
     const r = frames.get(minute)[i];
     const a = r.anchor ?? sites[i];
-    canvas.parentElement.classList.toggle("obscured", a.foreground === "가림");
+    canvas.closest(".photo").classList.toggle("obscured", a.foreground === "가림");
     canvas.hidden = !a.observer;
     if (canvas.hidden) return r.state === "반경 밖" ? "반경 밖 · 윤곽 미검사" : "카메라 또는 기준점 자료 부족 · 윤곽 미확인";
     const scale = 960 / Math.max(width, heightMm);
@@ -524,7 +591,7 @@ async function load() {
       ctx.fillStyle = "white";
       ctx.fillRect(x - 3, y - 3, 6, 6);
       if (top.uncertain) {
-        const margin = Math.max(6, scale * focal * plan.shape.errorM / top.distance);
+        const margin = Math.max(6, scale * focal * (plan.shape?.errorM ?? 0) / top.distance);
         ctx.strokeStyle = "#91d2c9";
         ctx.beginPath();
         ctx.moveTo(x - 3, y + margin);
@@ -537,12 +604,15 @@ async function load() {
     return `${scene.caption}${estimate} · 전경 시선 ${front} · ${target} 중심 시선 ${centerSight(a, r, moon && plan.moonCriterion === "lower")}`;
   }
   function errors(r) {
-    const axes = `정렬 오차 좌우 ${(r.x - plan.offsetXDeg).toFixed(3)}° / 상하 ${(r.y - plan.offsetYDeg).toFixed(3)}°`;
+    const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
     if (!moon) return axes;
     return `${criterion.selectedOptions[0].text} 기준 · ${axes} (중심 ${r.centerMatch ? "통과" : "벗어남"}) · ` +
       `중심 각거리 ${r.separationDeg.toFixed(4)}° / 각반지름 ${r.radiusDeg.toFixed(4)}° · ` +
       `원반 ${r.overlap ? "포함" : "분리"} · 아래 끝까지 ${r.lowerErrorDeg.toFixed(4)}°` +
-      (plan.moonCriterion === "lower" ? ` (허용 ${plan.contactToleranceDeg}°)` : "");
+      (plan.moonCriterion === "lower" ? ` · 목표 간격 ${r.target.gap.toFixed(4)}° · 오차 ${r.contactErrorDeg.toFixed(4)}° (허용 ${plan.contactToleranceDeg}°)` : "") +
+      (plan.moonCriterion === "contour" ? r.contact ?
+        ` · 윤곽 간격 ${r.contact.gap.toFixed(4)}° / 목표 ${r.target.gap.toFixed(4)}° ±${plan.contactToleranceDeg}°` :
+        " · 윤곽 접촉 미확인" : "");
   }
   const low = $("#low");
   const lowForm = $("#low-form");
@@ -657,7 +727,7 @@ async function load() {
     show();
   };
   let generation = 0;
-  let dates = [date], pendingDates;
+  let dates = [plan.date], pendingDates;
   const checkDates = $("#checkDates");
   const dateWindows = $("#dateWindows");
   const checkLabel = `고정 위치의 날짜별 시간대 찾기 · 하루 전체 · ${moon ? "1초" : "1분"} 간격`;
@@ -676,15 +746,18 @@ async function load() {
       row.time.setUTCSeconds(second);
       row.label = row.label.replace(/^(..:..)/, time => `${time}:${String(second).padStart(2, "0")}`);
     }
-    date = next;
+    plan.date = next;
     periods();
     period.value = Math.floor(minute / 120) * 120;
     previous = undefined;
     resetScan();
-    for (const button of $("#dayMap").children) button.setAttribute("aria-pressed", button.textContent === date);
+    markDay();
     calculate(minute).catch(reportError);
   }
-  dateSearch($("#dates"), date, (selection, direction) => {
+  function markDay() {
+    for (const button of $("#dayMap").children) button.setAttribute("aria-pressed", button.textContent === plan.date);
+  }
+  function selectDates(selection, direction) {
     clearDates();
     dates = selection;
     searchPlan = { ...plan, direction };
@@ -694,8 +767,9 @@ async function load() {
       button.onclick = () => openDay(d);
       return button;
     }));
-    openDay(dates.includes(date) ? date : dates[0]);
-  });
+    openDay(dates.includes(plan.date) ? plan.date : dates[0]);
+  }
+  dateSearch($("#dates"), plan.date, selectDates);
   checkDates.onclick = async () => {
     if (pendingDates) return clearDates();
     pause();
@@ -816,8 +890,8 @@ async function load() {
     const next = new Map();
     $("#drawing").inert = true;
     drawMap(null);
-    const shape = currentShape();
-    profiles = shape && sites.map(site => profile({ ...plan, shape }, site, height));
+    const shape = currentShape() || moon && plan.moonCriterion === "contour";
+    profiles = shape ? sites.map(cameraProfile) : null;
     let lastPaint = performance.now();
     for (let m = start; m <= end; m++) {
       const row = [];
@@ -888,6 +962,7 @@ async function load() {
     showLow(m);
     const photo = $("#fixedPhoto"), caption = $("#fixedCaption");
     photo.hidden = !site?.observer;
+    $("#editPhoto").hidden = !moon || photo.hidden;
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {

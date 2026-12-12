@@ -48,7 +48,8 @@ export function silhouette(site, width, height, focal) {
   const count = origin ? width : 320;
   const rays = Array.from({ length: count + 1 }, (_, i) => {
     const az = site.az + (2 * i / count - 1) * half / rad;
-    return origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);
+    const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);
+    return { az, ...ray };
   });
   const line = [159, 224, 213, 255], face = [39, 93, 99, 255], rear = [65, 119, 123, 255];
   const unknown = [231, 202, 153, 145];
@@ -78,5 +79,5 @@ export function silhouette(site, width, height, focal) {
   const source = origin ? "3DBAG LoD2.2 지붕" : "국토지리원 DEM 능선";
   const caption = !known && !missing ? `${source} · 화각 내 표본 없음` :
     source + (missing ? ` · ${known ? "일부" : "전체"} 높이 미확인(사선)` : "");
-  return { layer, caption };
+  return { layer, caption, rays };
 }

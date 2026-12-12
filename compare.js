@@ -1,6 +1,6 @@
 import { rangesBetween } from "./timeline.js";
 
-export function comparison(slider, pause, label, equipment) {
+export function comparison(slider, pause, label, equipment, edit) {
   const bar = document.createElement("div");
   bar.id = "compare";
   bar.innerHTML = `
@@ -53,13 +53,12 @@ export function comparison(slider, pause, label, equipment) {
   };
 
   const span = ({ start, end }) => start === end ? label(start) : `${label(start)}–${label(end)}`;
-  open.onclick = () => {
+  function display(entries, minute) {
     pause();
     dialog.querySelector("p").textContent = typeof equipment === "function" ? equipment() : equipment;
     clock.min = slider.min;
     clock.max = slider.max;
-    clock.value = slider.value;
-    const entries = [...sites.values()];
+    clock.value = minute;
     const shared = rangesBetween(+clock.min, +clock.max, m =>
       entries.every(site => site.errorAt(m) !== undefined) ? 0 : undefined);
     common.hidden = entries.length < 2;
@@ -109,17 +108,21 @@ export function comparison(slider, pause, label, equipment) {
         }
       };
     });
+    const refresh = edit?.mount(dialog, entries, () => display(entries, slider.value));
     function show() {
       const m = clock.valueAsNumber;
       dialog.querySelector("output").value = label(m);
       clock.setAttribute("aria-valuetext", label(m));
       for (const render of renderers) render(m);
+      refresh?.(m);
     }
     clock.oninput = show;
     show();
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
-  };
+  }
+  open.onclick = () => display([...sites.values()], slider.value);
+  if (edit) edit.single.onclick = () => display([current], slider.value);
   return site => {
     current = site;
     update();
