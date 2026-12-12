@@ -66,8 +66,69 @@ input, select {
   z-index: 1;
 }
 #tolerance { outline: 2px dashed #ffdf9d; background: #ffdf9d24; }
+main { width: min(94%, 1060px); }
+button { width: auto; padding: 8px 15px; font-weight: 600; }
+.tools, #key, .scrub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tools { margin-top: 12px; }
+.tools button:not([aria-pressed=true]), #edit, #previous, #forward {
+  color: #00524e;
+  background: #e1f2ef;
+  border: 1px solid #a5c9c4;
+}
+.tools button:not([aria-pressed=true]):hover, #edit:hover, #previous:hover, #forward:hover {
+  background: #c7e6df;
+}
+#calculate { width: 100%; min-height: 50px; }
+#problem { color: #96330f; font-weight: 600; }
+.hint { font-size: 14px; line-height: 1.55; margin: 10px 0 16px; }
+#title { margin: 0; outline: 0; }
+#summary, #candidate, #pinText { font-variant-numeric: tabular-nums; font-weight: 600; }
+#summary, #pinText { color: #274951; }
+#geo {
+  height: clamp(305px, 46vh, 540px);
+  border: 1px solid #b3caca;
+  border-radius: 12px 12px 0 0;
+  background: #eef3f1;
+  cursor: crosshair;
+  font-family: inherit;
+}
+#geo .degree {
+  color: #3f6066;
+  text-align: center;
+  text-shadow: 0 0 3px white, 0 0 4px white;
+  font-size: 12px;
+  pointer-events: none;
+}
+#key, .scrub { background: white; padding: 12px 16px; }
+#key { gap: 8px 20px; font-size: 14px; }
+#key span { display: inline-flex; gap: 6px; align-items: center; }
+#key span::before { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #6a2ead; }
+#key span:first-child::before {
+  background: repeating-linear-gradient(135deg, #95dfd4 0 4px, #348d87 4px 5px);
+  border: 1px solid #006862;
+  border-radius: 2px;
+}
+#light { margin: 4px 0; }
+#light.warn { color: #994012; font-weight: 600; }
+#key span:nth-child(2)::before { background: #ff9b34; border: 1px solid #92390c; }
+.scrub { border-top: 1px solid #deebe8; border-radius: 0 0 12px 12px; }
+#clock { flex: 1 1 200px; margin: 0; cursor: pointer; }
+#candidate { margin-top: 16px; line-height: 1.7; color: #00544f; word-break: keep-all; }
+#ranges { font-variant-numeric: tabular-nums; }
+#pinText { margin: 14px 0 4px; }
+#forecast { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   form { grid-template-columns: minmax(0, 1fr); gap: 0; }
   fieldset { padding: 12px; gap: 10px; }
   label { font-size: 13px; }
+  button { padding: 7px 10px; font-size: 14px; }
+  .hint, #summary, #pinText { font-size: 13px; }
+  #clock { order: 1; flex-basis: 100%; }
+  .scrub { justify-content: space-between; padding: 10px; }
+  #key { gap: 6px 12px; font-size: 12px; padding: 10px; }
+  #when { font-size: 24px; }
+  #candidate { font-size: 15px; }
+}
+@media (max-width: 360px) {
+  fieldset { grid-template-columns: minmax(0, 1fr); }
 }

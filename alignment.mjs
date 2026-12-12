@@ -1,0 +1,184 @@
+// 북쪽 기준 시계방향 방위각, 지구 고정 직교좌표(m), 지평선 굴절 미적용.
+const rad = Math.PI / 180;
+const epsilon = 1e-7; // 도 단위의 재투영 반올림 오차
+const a = 6378137, b = 6356752.314245;
+const dot = (p, q) => p[0]*q[0] + p[1]*q[1] + p[2]*q[2];
+const add = (p, q, t=1) => [p[0]+q[0]*t, p[1]+q[1]*t, p[2]+q[2]*t];
+const unit = p => p.map(v => v / Math.hypot(...p));
+const cross = ([x,y,z],[X,Y,Z]) => [y*Z-z*Y, z*X-x*Z, x*Y-y*X];
+const deg = v => v / rad;
+
+function basis(lat, lon) {
+  const x = lat*rad, y = lon*rad;
+  const up = [Math.cos(x)*Math.cos(y), Math.cos(x)*Math.sin(y), Math.sin(x)];
+  const east = [-Math.sin(y),Math.cos(y),0];
+  return {up,east,north:cross(up,east)};
+}
+
+function ecef(lat, lon, h) {
+  const {up} = basis(lat,lon);
+  const n = a / Math.sqrt(1 - (1-b*b/(a*a))*up[2]**2);
+  return [up[0]*(n+h),up[1]*(n+h),up[2]*(n*b*b/(a*a)+h)];
+}
+
+function latLon(p) {
+  const radius = Math.hypot(p[0],p[1]), e2 = 1-b*b/(a*a);
+  let lat = Math.atan2(p[2],radius*(1-e2));
+  for (let i=0;i<3;i++) {
+    const sin = Math.sin(lat);
+    lat = Math.atan2(p[2]+a*e2*sin/Math.sqrt(1-e2*sin*sin),radius);
+  }
+  return [deg(lat),deg(Math.atan2(p[1],p[0]))];
+}
+
+// UTC 분을 현지 날짜로 묶어 자정 경계 및 서머타임 중복 시각 보존.
+export function localMinutes(date, timeZone) {
+  const fmt = new Intl.DateTimeFormat("sv-SE", {
+    year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",
+    hourCycle:"h23",timeZone
+  });
+  const midnight = Date.parse(date+"T00:00:00Z");
+  const result = [];
+  const seen = new Set();
+  for (let i=-14*60; i<38*60; i++) {
+    const time = new Date(midnight+i*60000);
+    const parts = Object.fromEntries(fmt.formatToParts(time).map(p=>[p.type,p.value]));
+    if (parts.year+"-"+parts.month+"-"+parts.day!==date) continue;
+    const label = parts.hour+":"+parts.minute;
+    result.push({time, label: label+(seen.has(label) ? " (두 번째)" : "")});
+    seen.add(label);
+  }
+  if (!result.length) throw new Error("날짜와 시간대를 확인하세요.");
+  return result;
+}
+
+export function createSearch(plan) {
+  const A = globalThis.Astronomy;
+  if (!A) throw new Error("천문 계산 파일을 읽을 수 없습니다.");
+  const {latitude, longitude, elevationM, cameraM, radiusKm, focalLengthMm, target,
+    sensorWidthMm,sensorHeightMm,offsetXDeg:x,offsetYDeg:y,toleranceDeg:tol} = plan;
+  if (![latitude,longitude,elevationM,cameraM,radiusKm,focalLengthMm,sensorWidthMm,
+    sensorHeightMm,x,y,tol].every(Number.isFinite) || !["moon","M31"].includes(target))
+    throw new Error("좌표, 천체, 장비 설정을 확인하세요.");
+  if (elevationM <= cameraM) throw new Error("기준점은 카메라보다 높아야 합니다. 건물은 지붕 끝의 해발 높이를 입력하세요.");
+  if (Math.abs(longitude)>180 || tol<0 || tol>90 || Math.min(focalLengthMm,sensorWidthMm,sensorHeightMm)<=0)
+    throw new Error("경도, 허용 오차, 렌즈와 센서 크기를 확인하세요.");
+  if (Math.abs(latitude)>83 || radiusKm>100 || radiusKm<=0)
+    throw new Error("위도 ±83° 이내, 반경 100 km 이내의 구역을 선택하세요.");
+  const halfX = deg(Math.atan(sensorWidthMm/(2*focalLengthMm)));
+  const halfY = deg(Math.atan(sensorHeightMm/(2*focalLengthMm)));
+  if (Math.abs(x)>halfX || Math.abs(y)>halfY) throw new Error("천체 중심을 화각 안에 놓으세요.");
+  if (plan.mode==="outline") throw new Error("전체 윤곽은 아직 판정할 수 없습니다. 중심 정렬로 바꿔 주세요.");
+  const anchor = ecef(latitude,longitude,elevationM);
+  const {up,east,north} = basis(latitude,longitude);
+  const at = new A.Observer(latitude,longitude,elevationM);
+  const body = target==="moon" ? A.Body.Moon : A.Body.Star1;
+  // SIMBAD M31 J2000 중심. 방향만 사용.
+  if (target==="M31") A.DefineStar(body,42/60+44.330/3600,41+16/60+7.5/3600,2500000);
+  const k = ((a+cameraM)/(b+cameraM))**2-1;
+  const weighted = (p,q) => dot(p,q)+k*p[2]*q[2];
+  const altitudeTerm = weighted(anchor,anchor)-(a+cameraM)**2;
+
+  function sky(time, object=body) {
+    const eq = A.Equator(object,time,at,true,true);
+    const h = A.Horizon(time,at,eq.ra,eq.dec);
+    const az = h.azimuth*rad, el = h.altitude*rad;
+    const direction = up.map((v,i) => v*Math.sin(el) +
+      Math.cos(el)*(east[i]*Math.sin(az)+north[i]*Math.cos(az)));
+    return {direction, distance:eq.dist*A.KM_PER_AU*1000, altitude:h.altitude, azimuth:h.azimuth};
+  }
+
+  // 동일 해발의 카메라 위치를 가정하고, 전경에서 천체 반대쪽으로 광선을 역추적.
+  function solve(s, dx, dy) {
+    if (s.altitude < -1.1) return null;
+    const u = Math.tan(dx*rad), v = Math.tan(dy*rad);
+    const norm = Math.hypot(1,u,v);
+    let f = s.direction, vertical = up, toBody = s.direction, point;
+    for (let j=0;j<14;j++) {
+      const right = unit(cross(f,vertical));
+      const top = cross(right,f);
+      const next = unit(add(add(toBody,right,-u/norm),top,-v/norm));
+      const w = weighted(next,next), p = weighted(anchor,next);
+      const disc = p*p - w*altitudeTerm;
+      if (!(disc>=0 && p>0)) return null;
+      const distance = altitudeTerm / (p+Math.sqrt(disc));
+      point = add(anchor,next,-distance);
+      vertical = unit([point[0],point[1],point[2]*(1+k)]);
+      // 팽창 타원체와 일정 표고면 간 오차를 광선 방향으로 보정.
+      const height = dot(point,vertical)-Math.sqrt(a*a+(b*b-a*a)*vertical[2]**2);
+      const incidence = dot(vertical,next);
+      if (!(incidence>0)) return null;
+      point = add(point,next,(cameraM-height)/incidence);
+      toBody = unit(add(s.direction,next,distance/s.distance));
+      const drift = Math.hypot(...add(f,next,-1));
+      f = next;
+      if (j>0 && drift<1e-10) break;
+    }
+    const ll = latLon(point);
+    const result = project(s,ll);
+    if (!result || Math.max(Math.abs(result.x-dx),Math.abs(result.y-dy))>epsilon) return null;
+    return {...result,ll};
+  }
+
+  function project(s,ll) {
+    const camera = ecef(ll[0],ll[1],cameraM);
+    const delta = add(anchor,camera,-1);
+    const local = basis(...ll);
+    const metres = Math.hypot(dot(delta,local.east),dot(delta,local.north));
+    if (!(metres>0.01 && metres<=radiusKm*1000) || dot(delta,local.up)<=0) return null;
+    const f = unit(delta), right = unit(cross(f,local.up)), top = cross(right,f);
+    const line = unit(add(s.direction,delta,1/s.distance));
+    const z = dot(line,f);
+    if (!(z>0 && dot(line,local.up)>0)) return null;
+    const X = deg(Math.atan2(dot(line,right),z)), Y = deg(Math.atan2(dot(line,top),z));
+    const bearing = (360+deg(Math.atan2(dot(delta,local.east),dot(delta,local.north))))%360;
+    return {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
+  }
+
+  const clamp = (value,limit) => Math.max(-limit,Math.min(value,limit));
+  function limit(s) {
+    // 달 중심 겹침을 고르면 사각 허용 범위를 달 원반으로 제한.
+    return target==="moon" && x===0 && y===0 ? deg(Math.asin(1737400/s.distance)) : Infinity;
+  }
+  function offset(s,i,n) {
+    const a = 2*Math.PI*i/n, cx = Math.cos(a), cy = Math.sin(a);
+    const r = Math.min(limit(s),tol/Math.max(Math.abs(cx),Math.abs(cy)));
+    return [clamp(x+r*cx,halfX),clamp(y+r*cy,halfY)];
+  }
+  function candidate(s) {
+    const center = solve(s,x,y);
+    if (center || !tol || s.altitude < -1.1) return center;
+    let closest = null;
+    for (let i=0;i<8;i++) {
+      const pt = solve(s,...offset(s,i,8));
+      if (pt && (!closest || pt.error<closest.error)) closest=pt;
+    }
+    return closest;
+  }
+  function region(s,seed) {
+    if (!seed || tol===0) return [];
+    const ring = [];
+    for (let i=0;i<64;i++) {
+      const [sx,sy] = offset(s,i,64);
+      let point = solve(s,sx,sy);
+      if (!point) {
+        let lo=0,hi=1;
+        point=seed;
+        for (let j=0;j<12;j++) {
+          const t=(lo+hi)/2;
+          const edge=solve(s,seed.x+t*(sx-seed.x),seed.y+t*(sy-seed.y));
+          if (edge) {point=edge;lo=t;} else hi=t;
+        }
+      }
+      ring.push(point.ll);
+    }
+    return ring;
+  }
+  function matches(s,ll) {
+    const p=project(s,ll);
+    if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
+    return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
+  }
+  const sunAltitude = time => sky(time,A.Body.Sun).altitude;
+  return {sky, candidate, region, matches, sunAltitude};
+}

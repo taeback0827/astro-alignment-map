@@ -1,3 +1,5 @@
+import { showForecast } from "./forecast.js";
+
 const key = "shootingPlan";
 
 export function readPlan() {
@@ -19,6 +21,10 @@ if (form) {
   const box = document.querySelector("#tolerance");
   const angles = document.querySelector("#angles");
   const result = document.querySelector("#result");
+  const problem = document.querySelector("#problem");
+  const overlap = document.querySelector("#overlap");
+  const vertical = document.querySelector("#vertical");
+  let currentPlan;
   const saved = readPlan();
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
@@ -28,6 +34,12 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update() {
+    currentPlan = null;
+    problem.textContent = "";
+    document.querySelector("#heightHint").textContent = (form.elements.foreground.value === "building"
+      ? "지붕 끝의 해발은 대지 해발에 건물 높이를 더한 값입니다."
+      : "정상 표지점의 위도·경도와 해발을 사용하세요.") +
+      " 카메라 해발은 촬영지 지면 해발에 삼각대 높이를 더한 값입니다. 탐색 구역 전체에 같은 값을 적용합니다.";
     const zone = form.elements.timeZone;
     try {
       new Intl.DateTimeFormat("ko", { timeZone: zone.value });
@@ -57,12 +69,15 @@ if (form) {
     const plan = Object.fromEntries(fields.map(field =>
       [field.name, field.type === "number" ? field.valueAsNumber : field.value]
     ));
+    currentPlan = plan;
     let stored = true;
     try { localStorage.setItem(key, JSON.stringify(plan)); } catch { stored = false; }
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);
     const halfY = angle(height / 2, focal);
+    overlap.setAttribute("aria-pressed", x === 0 && y === 0);
+    vertical.setAttribute("aria-pressed", x === 0 && y > 0);
     angles.textContent = `가로 ${(2 * halfX).toFixed(2)}° · 세로 ${(2 * halfY).toFixed(2)}°`;
     frame.style.aspectRatio = `${width} / ${height}`;
     frame.style.width = `min(100%, ${52 * width / height}vh)`;
@@ -110,6 +125,30 @@ if (form) {
   });
   frame.addEventListener("pointermove", event => {
     if (frame.hasPointerCapture(event.pointerId)) move(event);
+  });
+  function center(y) {
+    form.elements.offsetXDeg.value = 0;
+    form.elements.offsetYDeg.value = y;
+    update();
+  }
+  overlap.onclick = () => center(0);
+  vertical.onclick = () => {
+    const {sensorHeightMm, focalLengthMm} = form.elements;
+    const half = angle(sensorHeightMm.valueAsNumber / 2, focalLengthMm.valueAsNumber);
+    center(half > 0 ? Math.min(2, half * 0.7).toFixed(5) : 2);
+  };
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    update();
+    if (!currentPlan) {
+      form.querySelector(":invalid")?.focus();
+      return;
+    }
+    try {
+      showForecast(currentPlan);
+    } catch (error) {
+      problem.textContent = error.message || "지도와 계산 설정을 확인하세요.";
+    }
   });
   form.addEventListener("input", update);
   update();
