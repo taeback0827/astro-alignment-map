@@ -175,7 +175,13 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #libraryStatus { padding-top: 12px; color: #00544f; }
 #libraryStatus.error { color: #a4320e; }
 #calculate { width: 100%; min-height: 50px; }
-#options { background: white; padding: 16px; border-radius: 12px; margin-bottom: 18px; }
+#options, #planFiles { background: white; padding: 16px; border-radius: 12px; margin-bottom: 18px; }
+#planFiles { margin-top: 12px; overflow-wrap: anywhere; }
+#planFiles summary { color: #00645e; font-weight: bold; cursor: pointer; }
+#planFiles p, #backups:not([hidden]) { display: block; margin: 10px 0 0; }
+#planFiles p:empty { display: none; }
+#fileChanges { padding-left: 22px; line-height: 1.7; max-height: 36vh; overflow: auto; }
+#planFiles #applyPlan { background: #006760; color: white; }
 #options > :first-child { margin-top: 0; }
 #searchMode, #pointName { width: auto; max-width: 100%; margin: 0; }
 #pointList { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 8px; margin-top: 14px; }
