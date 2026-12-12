@@ -1,6 +1,23 @@
 const rad = Math.PI / 180;
 const earth = 6371000;
 
+// 한 셀의 동서 단면. 판정이 확정된 이웃 표본 사이에서만 경계를 좁힌다.
+export function refineRow(evaluate) {
+  const points = [], matches = [], unchecked = [], boundaries = [];
+  let previous;
+  for (let east = 0; east <= 250; east += 10) {
+    const { state, error, uncertain, location } = evaluate(east);
+    const unknown = state === "자료 부족" || state === "반경 밖";
+    const match = error !== undefined;
+    points.push({ east, state, match, unknown, uncertain, location });
+    if (unknown) unchecked.push(east);
+    if (match) matches.push(east);
+    if (!unknown && previous !== undefined && previous !== match) boundaries.push([east - 10, east]);
+    previous = unknown ? undefined : match;
+  }
+  return { points, matches, unchecked, boundaries };
+}
+
 // 국토지리원 표고 타일: Z11, 북서쪽부터 256행, 단위 m.
 function pixel(lat, lon) {
   return [
