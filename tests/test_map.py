@@ -1015,6 +1015,72 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=moonCriterion]")).to_have_value("lower")
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.04")
 
+    def test_vertex_measurement_round_trip(self):
+        self.settings()
+        self.q('[name="foreground"]').select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.goto(self.root + "fuji.html")
+        self.q("#sample").click()
+        shape = "JSON.parse(localStorage.shootingPlan).shape"
+        self.q("#vertex").select_option("0")
+        self.q("#z").fill("11")
+        self.q("#z").press("Tab")
+        self.assertEqual(self.page.evaluate(shape)["source"], "3dbag")
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            const [a, b] = plan.shape.vertices;
+            plan.shape = {...plan.shape, type: "line", vertices: [a, [b[0], b[1], 12], [a[0], a[1], null]],
+                          rule: 'fixed', index: 2};
+            delete plan.shape.vertexData;
+            plan.options.points.find(p => p.active).shape = plan.shape;
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        self.q("#vertex").select_option("2")
+        self.q("#measureKind").select_option("difference")
+        self.q("#reference").select_option("0")
+        self.q("#measured").fill("1.5")
+        self.q("#accuracy").fill("0.03")
+        self.q("#memo").fill("장식물 끝")
+        self.q("#datum").select_option("unknown")
+        expect(self.q("#applyHeight")).to_be_disabled()
+        self.q("#datum").select_option("NAP")
+        expect(self.q("#heightComparison")).to_contain_text("미확인 → 12.5 m")
+        self.q("#applyHeight").click()
+        saved = self.page.evaluate(shape)
+        self.assertEqual([p[2] for p in saved["vertices"]], [11, 12, 12.5])
+        self.assertEqual(saved["index"], 2)
+        self.assertEqual(saved["vertexData"][1]["source"], "3dbag")
+        for _ in range(2):
+            self.page.reload()
+            self.q("#vertex").select_option("2")
+            expect(self.q("#memo")).to_have_value("장식물 끝")
+            expect(self.q("#accuracy")).to_have_value("0.03")
+            self.assertEqual(self.page.evaluate(shape), saved)
+        self.q("#removeHeight").click()
+        cleared = self.page.evaluate(shape)
+        self.assertIsNone(cleared["vertices"][2][2])
+        self.assertEqual(cleared["vertexData"][:2], saved["vertexData"][:2])
+        self.q("#vertex").select_option("1")
+        self.q("#measureKind").select_option("difference")
+        self.q("#reference").select_option("2")
+        self.q("#measured").fill("-1")
+        expect(self.q("#applyHeight")).to_be_disabled()
+        self.q("#undo").click()
+        self.assertEqual(self.page.evaluate(shape), saved)
+        self.q("#measureKind").select_option("absolute")
+        self.q("#unit").select_option("cm")
+        self.q("#measured").fill("1320")
+        self.q("#applyHeight").click()
+        direct = self.page.evaluate(shape)
+        self.assertEqual(direct["vertices"][1][2], 13.2)
+        self.assertEqual(direct["vertexData"][1]["originalM"], 12)
+        self.assertEqual(direct["vertexData"][1]["correction"]["unit"], "cm")
+        self.assertEqual(direct["vertices"][2][2], 12.5)
+        self.q("#removeHeight").click()
+        self.assertEqual(self.page.evaluate(shape), saved)
+
     def test_saved_roof_keeps_chosen_corner_until_explicit_conversion(self):
         self.settings()
         self.q("[name=foreground]").select_option("building")
@@ -1103,7 +1169,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#anchor")).to_have_value("2")
         edited = self.page.evaluate(saved)
         self.assertEqual(edited["vertices"][2:], original["vertices"][2:])
-        self.assertEqual(edited["vertexIds"][2:], original["vertexIds"][2:])
+        self.assertEqual(edited["vertexData"][2:], original["vertexData"][2:])
         self.q("#vertex").select_option("2")
         self.q("#deleteVertex").click()
         self.q("#replacement").select_option("1")

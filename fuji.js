@@ -583,7 +583,7 @@ async function load() {
       ctx.fillStyle = "white";
       ctx.fillRect(x - 3, y - 3, 6, 6);
       if (top.uncertain) {
-        const margin = Math.max(6, scale * focal * (plan.shape?.errorM ?? 0) / top.distance);
+        const margin = Math.max(6, scale * focal * (top.heightErrorM ?? plan.shape?.errorM ?? 0) / top.distance);
         ctx.strokeStyle = "#91d2c9";
         ctx.beginPath();
         ctx.moveTo(x - 3, y + margin);
@@ -828,7 +828,7 @@ async function load() {
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");
-    drawMap(frame, selected, profiles?.[selected]);
+    drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
     inspection.hidden = roof || !site?.observer;
