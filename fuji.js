@@ -6,6 +6,7 @@ import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
+import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
 import { placementEditor } from "./placement.js";
@@ -714,6 +715,7 @@ async function load() {
   };
   let generation = 0;
   const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
+  const showDirection = directionEditor(plan, revise);
   function changes(minute) {
     const recommend = rows => {
       let best;
@@ -809,7 +811,7 @@ async function load() {
       const dot = grid.children[i];
       const { state, error } = result;
       dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-        : state === "반경 밖" ? "outside" : state === "불일치" || state === "윤곽 잘림" ? "" : "unknown";
+        : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림"].includes(state) ? "" : "unknown";
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
@@ -827,6 +829,7 @@ async function load() {
     drawMap(frame, selected, profiles?.[selected]);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
+    showDirection(site);
     inspection.hidden = roof || !site?.observer;
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
     else inspect();
@@ -859,6 +862,9 @@ async function load() {
     }
     scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
+    if (frame[selected]?.state === "방향 불일치") {
+      $("#location").textContent += ` · 실제 방위 ${site.az.toFixed(3)}° · 위치를 바꾸거나 촬영 방향 제한을 해제하세요.`;
+    }
     $("#detail").textContent = "";
     $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {

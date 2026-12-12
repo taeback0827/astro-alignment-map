@@ -1,5 +1,10 @@
 // 북쪽 기준 시계방향 방위각, 지구 고정 직교좌표(m), 지평선 굴절 미적용.
 const rad = Math.PI / 180;
+export function withinDirection(direction, bearing) {
+  if (!direction) return true;
+  const delta = Math.abs(bearing - direction.bearing) % 360;
+  return Math.min(delta, 360 - delta) <= direction.tolerance + 1e-10;
+}
 const epsilon = 1e-7; // 도 단위의 재투영 반올림 오차
 export const minCandidateAltitude = -1.1; // 전경 기준 대표 후보 탐색 하한(도)
 const a = 6378137, b = 6356752.314245;
@@ -134,7 +139,8 @@ export function createSearch(plan) {
     }
     const ll = latLon(point);
     const result = project(s,ll);
-    if (!result || Math.max(Math.abs(result.x-dx),Math.abs(result.y-dy))>epsilon) return null;
+    if (!result || !withinDirection(plan.direction,result.bearing) ||
+        Math.max(Math.abs(result.x-dx),Math.abs(result.y-dy))>epsilon) return null;
     return {...result,ll};
   }
 
@@ -199,7 +205,8 @@ export function createSearch(plan) {
     return ring;
   }
   function accepted(s,p) {
-    if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
+    if (!p || !withinDirection(plan.direction,p.bearing) ||
+        Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
     return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
   }
   const matches = (s,ll) => accepted(s,project(s,ll));

@@ -18,8 +18,8 @@ export function readPlan() {
   if (!plan?.options || plan.shape) return plan;
   const active = plan.options.points.filter(p => p.active);
   if (active.length !== 1) return null;
-  const { latitude, longitude, elevationM, foreground } = active[0];
-  return { ...plan, latitude, longitude, elevationM, foreground };
+  const { latitude, longitude, elevationM, foreground, direction } = active[0];
+  return { ...plan, latitude, longitude, elevationM, foreground, direction };
 }
 
 function readStored() {
@@ -27,6 +27,9 @@ function readStored() {
     const plan = JSON.parse(localStorage.getItem(key));
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    const validDirection = d => d == null || (Number.isFinite(d.bearing) && d.bearing >= 0 && d.bearing < 360 &&
+      Number.isFinite(d.tolerance) && d.tolerance >= 0 && d.tolerance <= 180);
+    if (!validDirection(plan.direction)) return null;
     if (plan.placement) {
       const { x, y, gap, unit, segment } = plan.placement;
       if (![x, y, gap].every(Number.isFinite) || !["deg", "diameter"].includes(unit)) return null;
@@ -40,7 +43,7 @@ function readStored() {
         || points.some(p => !Number.isSafeInteger(p.id) || p.id < 1 || p.id >= nextId
           || ![1, 2, 3, 4].includes(p.number) || typeof p.name !== "string"
           || typeof p.source !== "string" || typeof p.manual !== "boolean" || typeof p.active !== "boolean"
-          || !["building", "mountain"].includes(p.foreground)
+          || !["building", "mountain"].includes(p.foreground) || !validDirection(p.direction)
           || !Number.isFinite(p.latitude) || Math.abs(p.latitude) > 90
           || !Number.isFinite(p.longitude) || Math.abs(p.longitude) > 180
           || !Number.isFinite(p.elevationM) || p.elevationM < -500 || p.elevationM > 10000)
@@ -122,7 +125,7 @@ if (form) {
       }
       const pointOption = single.options?.points.find(p => p.active);
       if (pointOption) {
-        Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
+        Object.assign(pointOption, { latitude, longitude, elevationM, direction: single.direction, manual: true, source: "저장한 형상" });
         single.options.editing = pointOption.id;
       }
       if (storePlan(single)) location.reload();
@@ -198,6 +201,7 @@ if (form) {
       }
       if (shape) {
         plan.shape = shape;
+        plan.direction = saved.direction;
         plan.options = saved.options;
       }
     }
