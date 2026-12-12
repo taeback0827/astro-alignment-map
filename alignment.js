@@ -77,7 +77,8 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (scale <= 0) break;
     const gap = (earth + site.eye) / scale - earth - h;
     const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
-    samples?.push({ m, height: h, line: h + gap, unknown: same && gap <= 0 });
+    samples?.push({ m, height: h, line: h + gap, unknown: same && gap <= 0,
+      estimated: same && site.sampled });
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
     if (same && site.sampled) {
@@ -129,10 +130,9 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
     const first = gaps.length && gaps[0].m < entry?.m ? undefined : entry;
     return { az, limit, samples, blocks, gaps, first };
   }
-  return [
-    section(site.az, site.alt, site.distance, true),
-    section(target.azimuth, target.altitude, limitM, target.overlap || contact),
-  ];
+  const front = section(site.az, site.alt, site.distance, true);
+  if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
+  return [front, section(target.azimuth, target.altitude, limitM, target.overlap || contact)];
 }
 
 export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {

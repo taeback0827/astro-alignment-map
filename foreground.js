@@ -98,10 +98,11 @@ export function profile(plan, camera, height, blocks = buildings) {
     const vertex = vertices[shape.index];
     const column = columns.find(c => c.u === vertex?.u);
     const fixed = column?.sites.find(s => s.point?.index === shape.index);
-    const blocker = fixed?.foreground === "통과" && column.sites.find(s =>
-      s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt);
+    const blocker = fixed?.foreground === "통과" && column.sites.filter(s =>
+      s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt).sort((a, b) => a.distance - b.distance)[0];
     anchors = [blocker ? { ...fixed, foreground: "가림",
-      trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance } } : fixed ?? missing];
+      trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance,
+        shapeBlock: { m: blocker.distance, height: blocker.point.z } } } : fixed ?? missing];
   } else if (shape.rule === "any") {
     anchors = visible;
   } else if (shape.rule === "highest") {

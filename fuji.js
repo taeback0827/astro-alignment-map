@@ -20,21 +20,23 @@ function drawSections(panel, sections, elevationM, name) {
   const view = panel.querySelector("div");
   view.replaceChildren();
   const values = sections.flatMap(s => s.samples.flatMap(p => [p.height, p.line])).filter(Number.isFinite);
+  if (sections[0].shapeBlock) values.push(sections[0].shapeBlock.height);
   const low = Math.floor(Math.min(elevationM, ...values));
   const high = Math.max(low + 1, Math.ceil(Math.max(elevationM, ...values)));
   const x = m => 8 + 464 * m / sections[1].limit;
   const y = h => 142 - 132 * (h - low) / (high - low);
-  const distance = m => `${Number(m.toFixed(2))} m`;
+  const distance = m => `${Number(m.toFixed(2))}\u00a0m`;
   const row = (text, tag = "div") => {
     const element = document.createElement(tag);
     element.textContent = text;
     view.append(element);
   };
-  row(`가로 0~${distance(sections[1].limit)} · 해발 ${low}~${high} m · 30 m 간격과 끝점 직전 검사`);
-  for (const [i, { az, limit, samples, blocks, gaps, first }] of sections.entries()) {
+  row(`가로 0~${distance(sections[1].limit)} · 해발 ${low}~${distance(high)} · 30\u00a0m 간격과 끝점 직전 검사`);
+  for (const [i, { az, limit, samples, blocks, gaps, first, shapeBlock }] of sections.entries()) {
     const title = i ? `${name} 중심` : "전경";
-    const entry = blocks[0]?.entry;
-    const result = entry ? `${first ? "첫 가림" : "최초 미확인 · 확인된 가림"} ${distance(entry.m)} / 해발 ${distance(entry.height)}`
+    const entry = shapeBlock ?? blocks[0]?.entry;
+    const source = shapeBlock ? "같은 형상의 앞쪽 표본 가림" : first ? "첫 가림" : "최초 미확인 · 확인된 가림";
+    const result = entry ? `${source} ${distance(entry.m)} / 해발 ${distance(entry.height)}`
       : gaps.length ? "미확인" : "가림 없음";
     row(`${title} · ${result}`, "strong");
     row(`방위 ${az.toFixed(2)}° · 검사 한계 ${distance(limit)}` +
@@ -68,6 +70,7 @@ function drawSections(panel, sections, elevationM, name) {
     if (!i) path(`M${x(limit)} ${y(elevationM) - 6}l6 6 -6 6 -6 -6Z`, "#5436a3", 3);
     if (entry) path(`M${x(entry.m)} ${y(entry.height) - 7}v14m-7 -7h14`, "#bf410b", 4);
     view.append(svg);
+    if (samples.some(p => p.estimated)) row("윤곽 판정은 전경과 같은 표고 셀을 제외한 추정입니다.");
     if (gaps.length) row(`미확인 ${gaps.length}개 표본 · 시작 ${distance(gaps[0].m)} (표고 누락 또는 전경과 같은 셀)`);
     for (const { entry, exitM } of blocks) {
       row(`가림 표본 ${distance(entry.m)} → 이탈 ${exitM == null ? "미확인" : distance(exitM)}`);
@@ -210,7 +213,7 @@ async function load() {
   let frames, previous;
   const inspection = $("#inspection");
   function inspect() {
-    if (!inspection.open || inspection.hidden) return;
+    if (!inspection.open || inspection.hidden || slider.disabled) return;
     const result = frames.get(slider.valueAsNumber)[selected];
     const site = result.anchor ?? sites[selected];
     const sections = sightSections(site, result, moon && plan.moonCriterion === "lower");
@@ -435,6 +438,8 @@ async function load() {
     $("#delta").textContent = parts.join(" · ");
   }
   async function calculate(minute = Number(period.value)) {
+    inspection.hidden = true;
+    inspection.querySelector("div").replaceChildren();
     describePlan();
     cancelScan();
     const job = ++generation;
