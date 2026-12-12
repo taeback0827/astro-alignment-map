@@ -130,8 +130,6 @@ export function directionEditor(plan, change) {
   bearing.oninput = tolerance.oninput = preview;
   function save(direction) {
     plan.direction = direction;
-    const point = plan.options?.points.find(p => p.active);
-    if (point) point.direction = direction;
     $("directionState").textContent = direction ? describe(direction) : "방향 제한 없음";
     $("clearDirection").disabled = !direction;
   }

@@ -25,6 +25,9 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .tools label, .tools select { max-width: 100%; }
 .tools + .tools { margin-top: 8px; }
 .tools input[type=number] { width: 6em; padding: 8px; font: inherit; }
+#measurement { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #849b98; border-radius: 8px; }
+#measurement legend { color: #16665f; font-weight: bold; }
+#measurement input { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 8px; font: inherit; }
 #base { display: inline-block; width: 18px; height: 18px; vertical-align: middle; }
 #shapeMap { height: clamp(260px, 38vh, 400px); border-radius: 8px; background: #e6efec; margin-bottom: 10px; }
 #shapeMap button { min-height: 0; }
@@ -56,6 +59,16 @@ select { width: auto; margin-left: auto; min-height: 44px; }
   color: white; background: #97380a; padding: 4px 8px; border-radius: 6px; white-space: nowrap;
 }
 #depth { margin: 16px auto; max-width: 740px; text-align: left; }
+#references { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+#references section { padding: 14px; border: 1px solid #b9ceca; border-radius: 10px; background: white; }
+#references h4 { margin: 0 0 10px; }
+#references p { margin-bottom: 0; line-height: 1.6; }
+#references input[type=number] { width: 5em; }
+#groundMark, #skyMark {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  width: 13px; height: 13px; border: 3px solid #ff914d; box-shadow: 0 0 0 2px #153a40;
+}
+#skyMark { border-radius: 50%; border-color: #75e7ff; }
 #depthMap, #depthPlot { position: relative; background: #e6efec; border-radius: 8px; margin: 12px 0; }
 #depthMap { height: 300px; isolation: isolate; }
 #depthPlot canvas { display: block; width: 100%; min-height: 155px; }
