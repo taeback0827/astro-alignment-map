@@ -20,54 +20,95 @@ export function refineRow(evaluate) {
   return { points, matches, unchecked, boundaries };
 }
 
-// 국토지리원 표고 타일: Z11, 북서쪽부터 256행, 단위 m.
-export function pixel(lat, lon) {
+// 국토지리원 표고 타일: 북서쪽부터 256행, 단위 m. e만 원자료 결측이다.
+function parseTile(text) {
+  const rows = text.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (rows.length !== 256) return;
+  const cells = new Float64Array(256 * 256);
+  let index = 0;
+  for (const row of rows) {
+    const values = row.split(",");
+    if (values.length !== 256) return;
+    for (const value of values) {
+      if (value === "e") cells[index++] = NaN;
+      else {
+        if (!/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))) return;
+        cells[index++] = Number(value);
+      }
+    }
+  }
+  return cells;
+}
+
+export function pixel(lat, lon, zoom = 11) {
+  const width = 256 * 2 ** zoom;
   return [
-    Math.floor((lon + 180) / 360 * 524288),
-    Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * 262144),
+    Math.floor((lon + 180) / 360 * width),
+    Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * width / 2),
   ];
 }
 
-export async function terrain(lat, lon) {
-  const [x, y] = pixel(lat, lon).map(v => Math.floor(v / 256));
+const tileCache = new Map();
+
+export async function terrain(lat, lon, {
+  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11,
+} = {}) {
+  const width = 256 * 2 ** zoom;
+  const [x, y] = pixel(lat, lon, zoom).map(v => Math.floor(v / 256));
   const tiles = new Map();
   const needed = new Set();
-  const loading = new Map();
+  const requests = new Map();
+  const issues = new Set();
   async function load(key) {
-    try {
-      const response = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/dem/11/${key}.txt`,
-        { signal: AbortSignal.timeout(15000) });
-      if (!response.ok) return;
-      const cells = (await response.text()).trim().split(/,|\r?\n/);
-      if (cells.length === 256 * 256) {
-        tiles.set(key, Float64Array.from(cells, v => v.trim() ? Number(v) : NaN));
+    const url = `${source}/${zoom}/${key}.txt`;
+    const cacheKey = JSON.stringify([url, edition]);
+    let cells = tileCache.get(cacheKey);
+    if (!cells) {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+        if (response.status === 404 || response.status === 204) return "자료 없음";
+        if (response.status === 408 || response.status === 504) return "요청 시간 초과";
+        if (!response.ok) return "요청 실패";
+        cells = parseTile(await response.text());
+        if (!cells) return "응답 형식 오류";
+      } catch (error) {
+        if (error.name === "TimeoutError") return "요청 시간 초과";
+        if (error instanceof TypeError) return "요청 실패";
+        throw error;
       }
-    } catch (error) {
-      if (!(error instanceof TypeError) && error.name !== "TimeoutError") throw error;
-    } finally {
-      loading.delete(key);
-      if (!tiles.has(key)) tiles.set(key, null);
+      tileCache.set(cacheKey, cells);
     }
+    tiles.set(key, cells);
+    if (cells.includes(NaN)) return "일부 셀 자료 없음";
   }
   const height = (latitude, longitude, alongRay = false) => {
-    const [u, v] = pixel(latitude, longitude);
+    const [u, v] = pixel(latitude, longitude, zoom);
     const key = `${Math.floor(u / 256)}/${Math.floor(v / 256)}`;
     if (alongRay && !tiles.has(key)) needed.add(key);
     const tile = tiles.get(key);
     return tile?.[v % 256 * 256 + u % 256];
   };
   height.cellAt = (latitude, longitude) => {
-    const [u, v] = pixel(latitude, longitude);
-    return v * 524288 + u;
+    const [u, v] = pixel(latitude, longitude, zoom);
+    return v * width + u;
   };
   // 같은 구역 검사에서 요청한 타일만 한 번씩 읽고, 실패는 다음 구역 검사에서 재시도한다.
   height.load = () => {
     if (!needed.size) return;
-    for (const key of needed) {
-      if (!tiles.has(key) && !loading.has(key)) loading.set(key, load(key));
-    }
+    const pending = Array.from(needed, key => {
+      if (!requests.has(key)) requests.set(key, load(key).then(issue => {
+        if (issue) issues.add(issue);
+        if (!tiles.has(key)) tiles.set(key, null);
+      }));
+      return requests.get(key);
+    });
     needed.clear();
-    if (loading.size) return Promise.all(loading.values());
+    return Promise.all(pending).then(() => {
+      height.notice = [...issues].join(" · ");
+      height.retry = [...tiles.values()].includes(null);
+      height.onLoad?.();
+      return true;
+    });
   };
   for (let i = 0; i < 9; i++) needed.add(`${x + i % 3 - 1}/${y + Math.floor(i / 3) - 1}`);
   await height.load();

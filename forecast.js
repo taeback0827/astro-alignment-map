@@ -265,7 +265,7 @@ export function showForecast(settings) {
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
       if (survey.failed) {
-        info.textContent = `${label} · 선택 구역 미검사 · 표고를 읽지 못했습니다. 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label} · 선택 구역 미검사 · 표고: ${survey.dem?.notice || "요청 실패"} · 구역 검사를 다시 시도하세요.`;
         return;
       }
       if (!survey.sites) {
@@ -315,7 +315,8 @@ export function showForecast(settings) {
       info.textContent = `${label} · 선택 구역 ${delft ? "구도·가림 검사" : "지형"} 통과 ${counts.passed}/${survey.sites.length}` +
         ` · 구도 밖 ${counts.outside}곳 · 가림 ${counts.blocked}곳 · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
         " · 표본 사이와 구역 밖은 미검사" + detail.replaceAll(" m","\u00a0m") +
-        (survey.partial ? " · 일부 표고 요청 실패 · 구역 검사를 다시 시도하세요." : "") +
+        (survey.dem?.notice ? ` · 표고: ${survey.dem.notice}` : "") +
+        (survey.dem?.retry ? " · 구역 검사를 다시 시도하세요." : "") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
       const current = survey;
       survey.dem?.load()?.then(() => {
@@ -365,10 +366,7 @@ export function showForecast(settings) {
       if (survey!==pending) return;
       // 일본 표고 타일의 결측값(NaN)과 타일 요청 실패(undefined)를 구분한다.
       if (!delft && sites.every(site => site.ground===undefined)) survey.failed = true;
-      else {
-        survey.sites = sites;
-        survey.partial = !delft && sites.some(site => site.ground===undefined);
-      }
+      else survey.sites = sites;
       if (pin) pick(pin);
       else drawSamples();
     }
