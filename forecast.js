@@ -1,6 +1,7 @@
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
-import { alignment, sampleAt, surveyGrid, terrain } from "./alignment.js";
+import { alignment, buildingText, sampleAt, surveyGrid, terrain, viewpoint } from "./alignment.js";
+import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -65,12 +66,13 @@ export function showForecast(settings) {
     const plan = { ...settings, ...point };
     const label = pointLabel(point);
     try {
-      const model = createSearch(plan);
+      const delft = inDelft(plan);
+      const model = createSearch(delft ? { ...plan, mode: "center" } : plan);
       const rows = minutes.map(minute => {
         const sky = model.sky(minute.time);
         return { ...minute, sky, c: model.candidate(sky) };
       });
-      return { plan, label, model, rows, visible:true, style:styles[point.number-1] };
+      return { plan, label, model, rows, delft, visible:true, style:styles[point.number-1] };
     } catch (error) {
       return { label, error: error.message };
     }
@@ -78,7 +80,7 @@ export function showForecast(settings) {
   const valid = results.filter(r => r.model);
   const first = valid[0];
   if (!first) throw new Error(results.map(r => `${r.label}: ${r.error}`).join(" "));
-  let { plan, model, rows } = first;
+  let { plan, model, rows, delft } = first;
   let detail = first;
   const compare = valid.length > 1;
   let anchor = [plan.latitude,plan.longitude];
@@ -90,7 +92,7 @@ export function showForecast(settings) {
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
-  let survey;
+  let survey, fixed;
   const markers = [];
   const tolerance = plan.contactToleranceDeg;
   let terrainPlan;
@@ -103,9 +105,11 @@ export function showForecast(settings) {
     disk: "달 원반 안에 전경점 포함",
     lower: `달 아래 가장자리 접촉 ±${terrainRule.contactToleranceDeg}°`,
   };
-  el("surveyRule").textContent = "지형 검사 · 지면 + 1.6 m · " +
-    (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : "M31 중심");
+  const roof = roofSettings();
+  const basis = roof.mode === "flat" ? "평지 가정" : roof.mode === "direct" ?
+    `직접 입력 NAP ${plan.cameraM} m` : `AHN + ${roof.tripod} m`;
   const form = el("survey");
+  const [startLat, startLon] = latLon([-104, -73]);
   const info = el("sampleInfo");
   const estimate = el("estimate");
   const toggle = el("terrain");
@@ -177,10 +181,15 @@ export function showForecast(settings) {
     function pick(ll) {
       pause();
       pin = ll;
+      fixed = pin && detail.visible && !form.hidden && survey?.sites?.find(s => s.lat === pin[0] && s.lon === pin[1]);
+      if (!fixed && pin && detail.visible && !form.hidden && survey?.height) {
+        fixed = viewpoint(terrainPlan, ...pin, survey.height, survey.tripod);
+      }
       el("unfix").hidden = !pin;
       const box = el("ranges");
       box.replaceChildren();
-      ranges = intervals(rows,r => pin ? model.matches(r.sky,pin)?.error : r.c?.error);
+      ranges = intervals(rows,r => fixed ? alignment(terrainPlan,fixed,r.time).error :
+        pin ? model.matches(r.sky,pin)?.error : r.c?.error);
       for (const range of ranges) {
         const {start,end,best} = range;
         const button = document.createElement("button");
@@ -200,7 +209,8 @@ export function showForecast(settings) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
     }
     function drawSamples() {
-      if (form.hidden || !detail.visible || !survey?.sites || map.getZoom()<14) {
+      const zoomedOut = map.getZoom() < (delft ? 18 : 14);
+      if (form.hidden || !detail.visible || !survey?.sites || zoomedOut) {
         samples.clearLayers();
         markers.length = 0;
       }
@@ -221,7 +231,6 @@ export function showForecast(settings) {
         info.textContent = `${label} · 표고를 읽는 중 · 미검사`;
         return;
       }
-      const zoomedOut = map.getZoom()<14;
       let description = `${label} · ${pin ? "고정 위치" : "표본 사이와 구역 밖은"} 미검사`;
       let count = 0, missing = 0;
       survey.sites.forEach((site,i) => {
@@ -234,10 +243,11 @@ export function showForecast(settings) {
           result.state.includes("가림") ? ["×","blocked",result.state] :
           result.state==="자료 부족" ? ["?","missing",result.state] :
           result.state==="반경 밖" ? ["○","unchecked","미검사 · 반경 밖"] : ["−","outside","구도 밖"];
-        const heights = Number.isFinite(site.eye)
+        const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
           ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
-        const title = `${label} · ${coords(ll)} · ${state} · ${heights} · 접근 미확인`;
+        const title = `${label} · ${coords(ll)} · ${state} · ${heights} · 접근 미확인 · ` +
+          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result);
         if (selected) {
           description = title;
           if (detail.terrain) detail.terrain.textContent = state;
@@ -261,7 +271,7 @@ export function showForecast(settings) {
         node.setAttribute("aria-label",title);
         node.setAttribute("aria-pressed",selected);
       });
-      info.textContent = `지형 통과 ${count}/${survey.sites.length}` +
+      info.textContent = `${delft ? "구도·가림 검사" : "지형"} 통과 ${count}/${survey.sites.length}` +
         (missing ? ` · 자료 부족 ${missing}곳` : "") + " · " + description.replaceAll(" m","\u00a0m") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
     }
@@ -269,6 +279,7 @@ export function showForecast(settings) {
     function clearSurvey() {
       survey = undefined;
       info.textContent = "";
+      if (fixed) pick(pin);
       drawSamples();
     }
     async function checkArea() {
@@ -280,11 +291,12 @@ export function showForecast(settings) {
       const pending = {};
       survey = pending;
       follow(false);
-      map.setView([lat,lon],14);
+      map.setView([lat,lon],delft ? 19 : 14);
       drawSamples();
       let height;
       try {
-        height = await terrain(lat,lon);
+        height = delft ? delftHeight(roof.mode === "flat" ? null : await loadDelftGrid(), roof.mode, plan.cameraM)
+          : await terrain(lat,lon);
       } catch {
         if (survey!==pending) return;
         survey.failed = true;
@@ -292,8 +304,11 @@ export function showForecast(settings) {
         return;
       }
       if (survey!==pending) return;
-      survey.sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south),250);
-      drawSamples();
+      survey.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
+      if (delft) survey.height = height;
+      survey.sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south,survey.tripod),delft ? 10 : 250);
+      if (pin) pick(pin);
+      else drawSamples();
     }
     form.oninput = clearSurvey;
     form.onsubmit = event => {
@@ -304,6 +319,7 @@ export function showForecast(settings) {
       form.hidden = !form.hidden;
       toggle.setAttribute("aria-pressed",!form.hidden);
       if (!form.hidden && !survey) checkArea();
+      else if (pin) pick(pin);
       else drawSamples();
     };
     estimate.onclick = () => {
@@ -379,7 +395,14 @@ export function showForecast(settings) {
       }
       if (detail.visible) dot(anchor,"white",7,"#183d50").bindTooltip(name,{permanent:true,direction:"top",offset:[0,-8]});
       drawSamples();
-      if (pin) {
+      if (fixed) {
+        dot(display(pin),"white",5,"#6a2ead");
+        const result = alignment(terrainPlan,fixed,time);
+        const estimate = model.matches(sky,pin) ? "구도 일치" : "구도 밖";
+        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) ${estimate} · 고정 위치 ${coords(pin)} · ` +
+          `검사 ${result.state} · ${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
+          `${buildingText(result.buildings,fixed,result)} · 접근 미확인 · 검사 일치 시간대`;
+      } else if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
         const hit = model.matches(sky,pin);
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
@@ -422,12 +445,21 @@ export function showForecast(settings) {
     function select(result) {
       if (result.button.getAttribute("aria-pressed")==="true") return;
       detail = result;
-      ({ plan, model, rows } = result);
+      ({ plan, model, rows, delft } = result);
+      fixed = undefined;
       terrainPlan = { ...plan, ...terrainRule };
       estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-pressed",false);
-      toggle.hidden = plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
-        plan.longitude<138.4 || plan.longitude>139.1;
+      toggle.textContent = delft ? "델프트 지형·건물 검사" : "후지산 지형 검사";
+      toggle.hidden = !delft && (plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
+        plan.longitude<138.4 || plan.longitude>139.1);
+      Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:35,max:35.7,value:35.345});
+      Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:138.4,max:139.1,value:138.85});
+      el("fujiSource").hidden = delft;
+      el("delftSource").hidden = !delft;
+      el("surveyRule").textContent = delft ? `델프트 · ${basis} · 건물 135 m · ${plan.mode === "outline" ? "전체 윤곽" : "중심"}` :
+        "지형 검사 · 지면 + 1.6 m · " +
+        (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : "M31 중심") + " · 건물 가림 미확인";
       form.hidden = true;
       clearSurvey();
       anchor = [plan.latitude,plan.longitude];
@@ -447,12 +479,13 @@ export function showForecast(settings) {
     function updateLayers() {
       all.setAttribute("aria-pressed",valid.every(item => item.visible));
       for (const item of valid) item.layer.setAttribute("aria-pressed",item.visible);
+      if (pin && survey?.sites) pick(pin);
+      else if (ranges) draw(index());
     }
     all.onclick = () => {
       const visible = !valid.every(item => item.visible);
       for (const item of valid) item.visible = visible;
       updateLayers();
-      draw(index());
     };
     layers.replaceChildren("지도 표시",all,...valid.map(item => {
       const button = document.createElement("button");
@@ -461,7 +494,6 @@ export function showForecast(settings) {
       button.onclick = () => {
         item.visible = !item.visible;
         updateLayers();
-        draw(index());
       };
       item.layer = button;
       return button;
