@@ -1,0 +1,9 @@
+#dates, #coverageDates, #dateWindows { margin: 12px 0; overflow-wrap: anywhere; }
+#dates summary, #forecast summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.dateFields, .dayRow { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 10px 0; }
+.dateFields label { display: grid; gap: 4px; min-width: 0; }
+.dateFields input { width: 10em; max-width: 100%; padding: 7px; }
+.dayRow { width: 100%; border-top: 1px solid #a7bbba; padding-top: 10px; align-items: center; }
+.dayRow strong { width: 100%; }
+.dayRow button, .dateFields button, #checkDates { width: auto; max-width: 100%; font-size: 14px; padding: 7px 10px; }
+#dayMap button[aria-pressed="false"] { background: #e5f5f2; color: #153a40; }
