@@ -1,5 +1,6 @@
 import { buildings, latLon } from "./roof.js";
 import { segmentPoint } from "./foreground.js";
+import { terrainSuggestions, outlineSuggestions } from "./ridge.js";
 
 const $ = id => document.getElementById(id);
 
@@ -11,6 +12,74 @@ export function shapeMap(plan, sites, height, change) {
   const anchor = $("anchor"), z = $("z");
   const edge = $("edge"), along = $("along"), unit = $("alongUnit");
   let map, drawing, results, preview, draft, lengthM;
+  const panel = $("ridgeSuggestions");
+  let lastProfile, terrain;
+  const location = p => `${p[0].toFixed(6)}°, ${p[1].toFixed(6)}°`;
+  function recommend(view) {
+    const shape = plan.shape;
+    const area = shape.type === "area" && shape.source === "dem";
+    const fixed = shape.rule === "segment" ? shape.segment.point :
+      shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices[shape.index]);
+    const state = view ? view.anchors[0].foreground : "촬영지 미선택";
+    $("pinState").textContent = fixed
+      ? `고정 · ${location(fixed)} · ${state} — 다른 번호를 채택할 때까지 유지합니다.`
+      : "채택한 위치를 모든 촬영지의 기준으로 고정합니다.";
+    const list = $("suggestions");
+    list.replaceChildren();
+    const scope = area ? "면 내부" : shape.type === "area" ? "입력한 경계선" : "능선";
+    $("ridgeBasis").textContent = `${scope}의 해발 기준입니다. ` +
+      (view ? "아래 윤곽은 선택한 촬영지에서 통과한 표본의 고도각 기준입니다."
+        : "아래에서 촬영지를 고르면 보이는 윤곽도 추천합니다.");
+    function append(rows, missing, outline) {
+      if (!rows.length || missing) {
+        const note = document.createElement("p");
+        note.textContent = (outline ? "윤곽" : "해발") + (missing ? " · 자료 부족 구간 제외" : " · 후보 없음");
+        list.append(note);
+      }
+      const counts = new Map();
+      for (const { kind, value } of rows) {
+        const key = kind + value;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      for (const { kind, value, point, points } of rows) {
+        const row = document.createElement("div");
+        const button = document.createElement("button");
+        button.textContent = `${++number}번 채택`;
+        button.onclick = () => edit(s => {
+          s.rule = "fixed";
+          s.index = s.vertices.findIndex(p => p.every((v, i) => v === point[i]));
+          if (s.index === -1) s.pin = [...point];
+          else delete s.pin;
+        });
+        const info = document.createElement("span");
+        const level = outline ? `${value.toFixed(5)}°` : `${value} m`;
+        info.textContent = `${kind} · ${level}` + (counts.get(kind + value) > 1 ? " · 동점" : "");
+        const detail = document.createElement("small");
+        const reason = area && !outline
+          ? kind === "봉우리" ? "둘레보다 높음" : "높은 지형 사이의 낮은 목"
+          : kind === "봉우리" || kind === "윤곽 높은 곳" ? "양옆보다 높음" : "양옆보다 낮음";
+        let range = "";
+        if (points.length > 1) {
+          const bounds = fn => [0, 1].map(i => fn(...points.map(p => p[i])));
+          const [a, b] = area && !outline ? [bounds(Math.min), bounds(Math.max)] : [points[0], points.at(-1)];
+          range = `평탄부 ${location(a)} ~ ${location(b)} · 대표 `;
+        }
+        detail.textContent = `${reason} · ${range}${location(point)}`;
+        info.append(detail);
+        row.append(button, info);
+        list.append(row);
+      }
+    }
+    let number = 0;
+    append(terrain.result, terrain.missing, false);
+    if (view) append(outlineSuggestions(view.columns),
+      !view.columns.length || view.columns.some(c => c.top.foreground === "자료 부족"), true);
+  }
+  function refresh() {
+    terrain = terrainSuggestions(plan.shape, height);
+    recommend(lastProfile);
+  }
+  $("suggest").onclick = refresh;
   $("sample").textContent = roof ? "델프트 지붕 면" : "정상부 예제";
   $("credit").hidden = !roof;
   source.options[0].disabled = roof;
@@ -137,6 +206,7 @@ export function shapeMap(plan, sites, height, change) {
     $("undo").disabled = !history.length;
     geometry.value = shape?.type ?? "point";
     $("drawing").hidden = $("outline").hidden = !shape;
+    panel.hidden = roof || !shape;
     if (!shape) return;
     const init = !map;
     if (init) setup();
@@ -150,6 +220,11 @@ export function shapeMap(plan, sites, height, change) {
     const points = shape.vertices;
     const old = vertex.value;
     if (shape.source === "dem") for (const p of points) p[2] = height(p[0], p[1]);
+    if (!roof) {
+      lastProfile = undefined;
+      if (shape.source === "dem" && shape.pin) shape.pin[2] = height(...shape.pin);
+      refresh();
+    }
     vertex.replaceChildren(new Option("꼭짓점 추가", -1));
     const prompt = new Option("번호 선택", "");
     prompt.disabled = true;
@@ -175,7 +250,8 @@ export function shapeMap(plan, sites, height, change) {
         .on("click", () => { vertex.value = i; elevation(); });
     });
     if (points[old]) vertex.value = old;
-    anchor.value = shape.rule === "fixed" && points[shape.index] ? shape.index : "";
+    if (shape.pin) anchor.add(new Option("채택점", -1));
+    anchor.value = shape.rule === "fixed" && (points[shape.index] || shape.pin) ? shape.index : "";
     elevation();
     showSegment(shape.segment);
     const minimum = shape.type === "area" ? 3 : 2;
@@ -231,10 +307,14 @@ export function shapeMap(plan, sites, height, change) {
   };
   for (const button of document.querySelectorAll("[data-at]")) button.onclick = () => position(+button.dataset.at);
   render();
-  return (frame, selected) => {
+  return (frame, selected, view) => {
     if (!plan.shape) return;
     results.clearLayers();
     if (!frame) return;
+    if (!roof && lastProfile !== view) {
+      lastProfile = view;
+      recommend(view);
+    }
     sites.forEach((site, i) => {
       const r = frame[i];
       const uncertain = !!r.anchor?.uncertain;
@@ -249,7 +329,8 @@ export function shapeMap(plan, sites, height, change) {
       marker.getElement().setAttribute("aria-label", `촬영 표본 ${i + 1} · ${label}`);
     });
     const point = frame[selected]?.anchor?.point;
-    if (point) L.circleMarker([point.latitude, point.longitude],
+    const fixed = plan.shape.rule === "fixed" && (plan.shape.index === -1 ? plan.shape.pin : plan.shape.vertices[plan.shape.index]);
+    if (point || fixed) L.circleMarker(fixed || [point.latitude, point.longitude],
       { radius: 5, color: "#362600", fillColor: "#ffdf38", fillOpacity: 1, interactive: false }).addTo(results);
   };
 }
