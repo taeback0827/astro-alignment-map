@@ -55,11 +55,24 @@ export function delftGrid(buffer) {
 }
 
 export async function loadDelftGrid() {
+  return (await loadDelftTerrain()).grid ?? null;
+}
+
+export async function loadDelftTerrain(signal) {
   try {
-    const response = await fetch("./examples/delft-dtm.bin", { signal: AbortSignal.timeout(15000) });
-    return response.ok ? delftGrid(await response.arrayBuffer()) : null;
+    const timeout = AbortSignal.timeout(15000);
+    const response = await fetch("./examples/delft-dtm.bin", {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) return { error: "표고 타일 누락" };
+    if (/^11[01]/.test(response.headers.get("Warning"))) return { error: "오래된 표고 자료" };
+    const buffer = await response.arrayBuffer();
+    const grid = delftGrid(buffer);
+    if (grid) return { grid };
+    const version = new TextDecoder().decode(buffer.slice(0, 4));
+    return { error: version === "NAP0" ? "오래된 표고 자료" : "표고 형식·높이 기준 미확인" };
   } catch {
-    return null;
+    return { error: globalThis.navigator?.onLine === false ? "오프라인 · 표고 미수신" : "표고 응답 실패" };
   }
 }
 
@@ -124,7 +137,7 @@ export function obstruction([x, y], eye, [tx, ty, top], blocks, margin = 0) {
 }
 
 // 경도가 일정한 진북 방향을 RD 격자 북쪽 기준으로 환산.
-const north = Math.atan2(-lonY, lonX);
+export const north = Math.atan2(-lonY, lonX);
 const rad = Math.PI / 180;
 export function skyObstruction([x, y], eye, azimuth, altitude, blocks, limit = Infinity, contact) {
   if (![azimuth, altitude].every(Number.isFinite) || Math.abs(altitude) > 90)
