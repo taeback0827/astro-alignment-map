@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch } from "../alignment.mjs";
-import { alignment, pixel, refineRow, sight, sightSections, terrainDepths, viewpoint } from "../alignment.js";
+import { alignment, pixel, refineRow, sight, sightSections, terrain, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project, skyBetween } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
 
@@ -94,6 +94,37 @@ test("표고를 읽은 셀 안쪽이 아니라 단면 검사 거리에 지도 �
   for (const point of [...depth.samples, ...front.samples.slice(1)]) {
     assert.ok(Math.abs(point.lat / metre - point.m) < 1e-6);
   }
+});
+
+test("구역 밖 전경과 천체 시선이 지나는 타일만 더 읽고 짧은 대각선 결측을 구별한다", async t => {
+  const keys = [];
+  const tile = Array(256).fill(Array(256).fill("0").join(",")).join("\n");
+  t.mock.method(globalThis, "fetch", async url => {
+    const key = url.split("/11/")[1];
+    keys.push(key);
+    return key === "1811/807.txt" ? new Response(null, { status: 404 }) : new Response(tile);
+  });
+  const lat = 35.360738, lon = 138.727373;
+  const west = { ...plan, latitude: lat, longitude: 138.427373, elevationM: 3776 };
+  const height = await terrain(lat, lon);
+  keys.length = 0;
+  const camera = viewpoint(west, lat, lon, height);
+  // 방위 324.6959°에서 33120 m는 1812/807, 33126~33131 m는
+  // 1811/807, 33150 m는 1811/806이다. 양 끝 표본으로는 결측을 놓친다.
+  const diagonal = { azimuth: 324.6959, altitude: 4 };
+  sightSections(camera, diagonal, false, 34000);
+  await height.load();
+  assert.deepEqual(keys.sort(), ["1811/806.txt", "1811/807.txt", "1811/808.txt"]);
+  assert.equal(height(lat, west.longitude), 0);
+  const site = viewpoint(west, lat, lon, height);
+  assert.equal(site.foreground, "통과");
+  const [front, sky] = sightSections(site, diagonal, false, 34000);
+  assert.equal(front.gaps.length, 0);
+  assert.equal(sky.trace.state, "자료 부족");
+  assert.equal(sky.trace.partial.checkedM, 33120);
+  assert.ok(sky.gaps[0].m > 33125 && sky.gaps[0].m < 33132);
+  assert.equal(sky.samples.at(-1).height, 0);
+  assert.equal(height.load(), undefined);
 });
 
 test("기울어진 사진의 시선과 두 둔덕의 진입·이탈을 거리순으로 복원한다", () => {
