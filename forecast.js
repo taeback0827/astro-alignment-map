@@ -1,4 +1,4 @@
-import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
+import { createSearch, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { alignment, sampleAt, surveyGrid, terrain } from "./alignment.js";
 
@@ -184,7 +184,8 @@ export function showForecast(settings) {
         };
         box.append(button);
       }
-      if (!ranges.length) box.textContent = "이 날짜에 조건을 만족하는 시각이 없습니다.";
+      if (!ranges.length) box.textContent = pin ? "이날 1분 간격으로 확인한 고정 위치 일치 시각이 없습니다."
+        : "이날 1분 간격으로 찾은 대표 후보가 없습니다.";
       draw(index());
     }
     function dot(ll,color,radius,fill,weight=2) {
@@ -195,12 +196,15 @@ export function showForecast(settings) {
         samples.clearLayers();
         markers.length = 0;
       }
-      if (form.hidden) return;
+      if (form.hidden) {
+        info.textContent = "";
+        return;
+      }
       const {label,time} = rows[index()];
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
       if (survey.failed) {
-        info.textContent = `${label} · 미검사 · 표고를 읽지 못했습니다. 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label} · 선택 구역 미검사 · 표고를 읽지 못했습니다. 구역 검사를 다시 시도하세요.`;
         return;
       }
       if (!survey.sites) {
@@ -208,23 +212,24 @@ export function showForecast(settings) {
         return;
       }
       const zoomedOut = map.getZoom()<14;
-      let detail = `${label} · ${pin ? "고정 위치" : "표본 사이와 구역 밖은"} 미검사`;
-      let count = 0, missing = 0;
+      let detail = pin ? " · 고정 위치 미검사" : "";
+      const counts = {passed:0, blocked:0, missing:0, unchecked:0, outside:0};
       survey.sites.forEach((site,i) => {
         const ll = [site.lat,site.lon];
         const selected = pin?.[0]===site.lat && pin[1]===site.lon;
         const result = alignment(terrainPlan,site,time);
-        if (result.error != null) count++;
-        if (result.state==="자료 부족") missing++;
         const [symbol,style,state] = result.error != null ? ["✓","passed","통과"] :
           result.state.includes("가림") ? ["×","blocked",result.state] :
+          result.state==="반경 밖" ? ["○","unchecked","미검사 · 반경 밖"] :
+          site.ground===undefined ? ["○","unchecked","미검사 · 표고 요청 실패"] :
           result.state==="자료 부족" ? ["?","missing",result.state] :
-          result.state==="반경 밖" ? ["○","unchecked","미검사 · 반경 밖"] : ["−","outside","구도 밖"];
+          ["−","outside","구도 밖"];
+        counts[style]++;
         const heights = Number.isFinite(site.eye)
           ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
-        const title = `${label} · ${coords(ll)} · ${state} · ${heights} · 접근 미확인`;
-        if (selected) detail = title;
+        const description = ` · ${coords(ll)} · ${state} · ${heights} · 접근 미확인`;
+        if (selected) detail = description;
         if (zoomedOut) return;
         if (!markers[i]) {
           const icon = L.divIcon({className:"sample",iconSize:[18,18]});
@@ -238,14 +243,17 @@ export function showForecast(settings) {
           });
         }
         const node = markers[i];
+        const title = label + description;
         node.title = title;
         node.textContent = symbol;
         node.dataset.state = style;
         node.setAttribute("aria-label",title);
         node.setAttribute("aria-pressed",selected);
       });
-      info.textContent = `지형 통과 ${count}/${survey.sites.length}` +
-        (missing ? ` · 자료 부족 ${missing}곳` : "") + " · " + detail.replaceAll(" m","\u00a0m") +
+      info.textContent = `${label} · 선택 구역 지형 통과 ${counts.passed}/${survey.sites.length}` +
+        ` · 구도 밖 ${counts.outside}곳 · 가림 ${counts.blocked}곳 · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
+        " · 표본 사이와 구역 밖은 미검사" + detail.replaceAll(" m","\u00a0m") +
+        (survey.partial ? " · 일부 표고 요청 실패 · 구역 검사를 다시 시도하세요." : "") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
     }
     map.on("zoomend",drawSamples);
@@ -275,7 +283,13 @@ export function showForecast(settings) {
         return;
       }
       if (survey!==pending) return;
-      survey.sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south),250);
+      const sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south),250);
+      // 읽은 타일의 결측값(NaN)과 타일 자체를 읽지 못한 경우(undefined)를 구분한다.
+      if (sites.every(site => site.ground===undefined)) survey.failed = true;
+      else {
+        survey.sites = sites;
+        survey.partial = sites.some(site => site.ground===undefined);
+      }
       drawSamples();
     }
     form.oninput = clearSurvey;
@@ -329,10 +343,13 @@ export function showForecast(settings) {
           dot(point,"#92390c",8,"#ff9b34",3);
         }
         if (tracking()) map.panTo(point,{animate:false});
-        el("candidate").textContent = `예상 촬영지  ${coords(c.ll)} · ${name}까지 ${Math.round(c.metres).toLocaleString("ko")} m · 방위각 ${c.bearing.toFixed(2)}°`+
+        el("candidate").textContent = `기하 추정 · 예상 촬영지 ${coords(c.ll)} · ${name}까지 ${Math.round(c.metres).toLocaleString("ko")} m · 방위각 ${c.bearing.toFixed(2)}°`+
           (ring.length ? "" : " · 오차 0°로 지점만 표시") + " · 접근 미확인";
       } else {
-        el("candidate").textContent = "이 시각에는 탐색 반경 안에 예상 후보가 없습니다.";
+        const reason = sky.altitude < minCandidateAltitude
+          ? `전경 기준 ${body} 고도 ${sky.altitude.toFixed(1)}°로 계산 범위 밖입니다(하한 ${minCandidateAltitude}°).`
+          : "대표 후보를 찾지 못했습니다. 원인은 확인되지 않았습니다.";
+        el("candidate").textContent = `${label} 기하 추정 · 반경 ${plan.radiusKm} km · ${reason}`;
       }
       dot(anchor,"white",7,"#183d50").bindTooltip(name,{permanent:true,direction:"top",offset:[0,-8]});
       drawSamples();
@@ -341,7 +358,7 @@ export function showForecast(settings) {
         const hit = model.matches(sky,pin);
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
       } else {
-        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
+        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
     }
 
