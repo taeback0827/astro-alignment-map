@@ -25,7 +25,7 @@ function change(values, roof) {
 
 function choose(point, part) {
   if (!point) {
-    change({ latitude: "", longitude: "", elevationM: "" });
+    change({ latitude: "", longitude: "", elevationM: "" }, null);
     $("#precision").textContent = "외곽만 있음 · 높이와 지붕 형상 미확인. 기준점으로 저장하지 않았습니다.";
     return;
   }
