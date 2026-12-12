@@ -1,5 +1,6 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
+import { accessAt, evidenceInput } from "./access.js";
 import { framing as cameraFraming, localMinutes } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
@@ -272,6 +273,12 @@ async function load() {
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames, previous;
+  let evidence = [];
+  const access = (i,m) => accessAt(evidence,[sites[i].lat,sites[i].lon],day[m].time);
+  evidenceInput(records => {
+    evidence = records;
+    if (frames && !slider.disabled) show();
+  });
   const inspection = $("#inspection");
   function inspect() {
     if (!inspection.open || inspection.hidden || slider.disabled) return;
@@ -869,7 +876,7 @@ async function load() {
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
-        access: "접근·야간 개방 미확인 · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
+        accessAt: m => access(i,m).text + " · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
         paint: (canvas, m, refresh) => paint(canvas, i, frames.get(m)[i], refresh),
         view(m) {
@@ -1027,17 +1034,21 @@ async function load() {
       let best;
       for (const [i, r] of rows.get(minute).entries()) {
         if (r.error === undefined) continue;
+        const {excluded,open} = access(i,minute);
+        if (excluded) continue;
         const window = rangesBetween(+slider.min, +slider.max, m => rows.get(m)[i].error)
           .find(w => w.start <= minute && minute <= w.end);
         const duration = window.end - window.start;
-        if (!best || duration > best.duration || duration === best.duration && r.error < best.error) {
-          best = { i, duration, error: r.error };
+        const priority = open ? 1 : 0;
+        if (!best || priority > best.priority || priority === best.priority &&
+            (duration > best.duration || duration === best.duration && r.error < best.error)) {
+          best = { i, priority, duration, error: r.error };
         }
       }
       return best?.i;
     };
     const now = recommend(frames);
-    const parts = [now === undefined ? "현재 추천 없음" : `접근 미확인 · 추천 ${coordinates(sites[now])}`];
+    const parts = [now === undefined ? "현재 추천 없음" : `${access(now,minute).text} · 추천 ${coordinates(sites[now])}`];
     if (previous?.has(+slider.min) && previous.has(+slider.max)) {
       const old = recommend(previous);
       const distance = spacing * Math.hypot(now % 11 - old % 11, Math.floor(now / 11) - Math.floor(old / 11));
@@ -1136,7 +1147,7 @@ async function load() {
       const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "") +
-        (result.anchor?.uncertain ? " · 높이 불확실" : "");
+        (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
@@ -1184,6 +1195,7 @@ async function load() {
     if (frame[selected]?.state === "방향 불일치") {
       $("#location").textContent += ` · 실제 방위 ${site.az.toFixed(3)}° · 위치를 바꾸거나 촬영 방향 제한을 해제하세요.`;
     }
+    if (site) $("#location").textContent += " · " + access(selected,m).text;
     $("#detail").textContent = "";
     $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {
