@@ -78,11 +78,11 @@ if (form) {
     const roof = saved.foreground === "building";
     const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
     const count = shape.vertices?.length ?? 0;
-    const fixed = shape.rule === "fixed" && shape.vertices?.[shape.index];
+    const fixed = shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
     const describe = ([lat, lon, z]) => `${lat}°, ${lon}° · 해발 ${z} m`;
     const hasPoint = Array.isArray(fixed) && fixed.length === 3 && fixed.every(Number.isFinite);
     const rule = {
-      fixed: `${shape.index + 1}번 꼭짓점 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
+      fixed: `${shape.index === -1 ? "채택점" : `${shape.index + 1}번 꼭짓점`} 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
       highest: `보이는 최고점 · 동점이면 ${shape.tie === "right" ? "오른쪽" : "왼쪽"}`,
       position: `보이는 윤곽의 왼쪽에서 ${shape.percent}%`,
       any: "구간 안 어디든",
@@ -223,7 +223,7 @@ if (form) {
       result.textContent += " 실제 전경과 천체의 정렬은 정렬 지도에서 확인하세요.";
     } else if (plan.mode === "outline" && inside) {
       result.textContent += plan.foreground === "building"
-        ? " 델프트와 일반 촬영지 계산은 중심 정렬만 지원합니다."
+        ? " 네 건물 예제는 중심 정렬만 지원합니다. 전체 윤곽은 델프트 지형·건물 검사에서 확인하세요."
         : " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
     }
     if (!stored) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
