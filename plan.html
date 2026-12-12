@@ -27,7 +27,7 @@
           <option value="single">한 곳만</option>
           <option value="each">선택한 안 각각 계산</option>
         </select>
-        <button type="button" id="addPoint">지점 추가</button>
+        <button type="button" id="addPoint">전경 복제·추가</button>
         <button type="button" id="undoPoint" disabled>되돌리기</button>
       </div>
       <div id="pointList"></div>
@@ -38,6 +38,7 @@
         <button type="button" id="later">뒤로</button>
         <button type="button" id="removePoint">삭제</button>
         <button type="button" id="confirmPoint">이 지점 확정</button>
+        <button type="button" id="editShape">정렬 지도에서 선·면 편집</button>
       </div>
     </section>
     <section id="shapeNotice" hidden aria-labelledby="shapeTitle">
@@ -150,6 +151,7 @@
         </fieldset>
         <p id="result" role="status"></p>
         <button id="calculate" type="submit">시간별 촬영지 계산</button>
+        <div id="shapeResults" class="tools"></div>
         <p id="problem" role="alert"></p>
       </section>
     </form>

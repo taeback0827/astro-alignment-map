@@ -1,8 +1,23 @@
 import { buildings, latLon } from "./roof.js";
+import { viewpoint } from "./alignment.js";
 import { segmentPoint } from "./foreground.js";
 import { terrainSuggestions, outlineSuggestions } from "./ridge.js";
 
 const $ = id => document.getElementById(id);
+
+// 기존 계획의 좌표 배열과 고정 번호는 그대로 두고, 원자료는 첫 편집 때 분리한다.
+function vertexData(shape) {
+  return shape.vertexData ??= shape.vertices.map((p, i) => ({
+    id: i + 1, source: shape.source, originalM: p[2],
+  }));
+}
+
+function correct(shape, index, correction) {
+  const data = vertexData(shape)[index];
+  if (correction) data.correction = correction;
+  else delete data.correction;
+  shape.vertices[index][2] = correction ? correction.elevationM : data.originalM;
+}
 
 export function shapeMap(plan, sites, height, change) {
   const roof = plan.foreground === "building";
@@ -10,6 +25,10 @@ export function shapeMap(plan, sites, height, change) {
   const history = [];
   const geometry = $("geometry"), vertex = $("vertex"), source = $("source");
   const anchor = $("anchor"), z = $("z");
+  const datum = roof ? "NAP" : "국토지리원";
+  const reference = $("reference"), measured = $("measured"), accuracy = $("accuracy");
+  const metres = value => Number.isFinite(value) ? `${Number(value.toFixed(4))} m` : "미확인";
+  let cameraIndex;
   const edge = $("edge"), along = $("along"), unit = $("alongUnit");
   let map, drawing, results, preview, draft, lengthM;
   const panel = $("ridgeSuggestions");
@@ -112,10 +131,13 @@ export function shapeMap(plan, sites, height, change) {
         return;
       }
       editGeometry(shape => {
-        if (shape.source === "3dbag") shape.source = "manual";
-        const point = [lat, lng, shape.source === "dem" ? height(lat, lng) : z.valueAsNumber];
-        if (index < 0) shape.vertices.push(point);
-        else shape.vertices[index] = point;
+        const data = vertexData(shape);
+        const source = shape.source === "dem" ? "dem" : "manual";
+        const value = source === "dem" ? height(lat, lng) : z.valueAsNumber;
+        const originalM = Number.isFinite(value) ? value : null;
+        const i = index < 0 ? shape.vertices.length : index;
+        data[i] = { id: data[i]?.id ?? i + 1, source, originalM };
+        shape.vertices[i] = [lat, lng, originalM];
       });
     });
   }
@@ -196,11 +218,103 @@ export function shapeMap(plan, sites, height, change) {
     shape.rule = "segment";
   });
   function elevation() {
-    const p = plan.shape.vertices[Number(vertex.value)];
-    z.disabled = plan.shape.source === "dem";
+    const shape = plan.shape, index = Number(vertex.value);
+    const p = shape.vertices[index];
+    z.disabled = shape.source === "dem";
     const value = p ? p[2] : plan.elevationM;
     z.value = Number.isFinite(value) ? value : "";
+    $("measurement").hidden = !p;
+    if (!p) return;
+    const data = shape.vertexData?.[index];
+    const correction = data?.correction;
+    const original = data ? data.originalM : value;
+    const names = { manual: "직접 입력 · 추정", "3dbag": "3DBAG", dem: "국토지리원 DEM" };
+    const status = !correction ? "원자료" : correction.kind === "estimate" ? "추정" : "실측";
+    $("originalHeight").textContent = `${index + 1}번 · 원자료 ${names[data?.source ?? shape.source]} ${metres(original)}` +
+      ` · 현재 ${status} ${metres(value)} (${datum})`;
+    reference.replaceChildren(new Option("번호 선택", ""));
+    shape.vertices.forEach((point, i) => {
+      if (i !== index) reference.add(new Option(`${i + 1}번 · ${metres(point[2])}`, i));
+    });
+    const saved = correction?.kind === "estimate" ? null : correction;
+    $("measureKind").value = saved?.kind ?? "absolute";
+    reference.value = saved?.referenceId != null
+      ? shape.vertexData.findIndex(v => v.id === saved.referenceId) : "";
+    $("datum").value = saved?.datum ?? datum;
+    measured.value = saved?.value ?? "";
+    $("unit").value = saved?.unit ?? "m";
+    accuracy.value = saved?.errorM ?? "";
+    $("memo").value = saved?.memo ?? "";
+    $("removeHeight").disabled = !correction;
+    $("above").hidden = !roof || shape.vertices.length >= 24;
+    previewHeight();
   }
+  function previewHeight() {
+    const shape = plan.shape, index = Number(vertex.value);
+    const point = shape.vertices[index];
+    if (!point) return;
+    const kind = $("measureKind").value, relative = kind === "difference";
+    reference.parentElement.hidden = !relative;
+    $("measureLabel").textContent = relative ? "높이 차 (+위 / −아래)" : "실측 해발";
+    const base = shape.vertices[reference.value];
+    const output = $("heightComparison");
+    $("applyHeight").disabled = true;
+    const baseData = shape.vertexData?.[reference.value];
+    const baseDatum = baseData?.correction?.datum ?? baseData?.datum ?? datum;
+    if ($("datum").value !== datum || (relative && baseDatum !== datum)) {
+      output.textContent = `보류 · ${datum} 기준으로 측정한 값만 적용할 수 있습니다.`;
+      return;
+    }
+    if (relative && !Number.isFinite(base?.[2])) {
+      output.textContent = "보류 · 해발을 아는 기준점을 선택하세요.";
+      return;
+    }
+    if (!measured.validity.valid || !accuracy.validity.valid) {
+      output.textContent = "측정값을 입력하세요. 오차는 0 이상입니다.";
+      return;
+    }
+    const value = measured.valueAsNumber, unit = $("unit").value;
+    const elevationM = (relative ? base[2] : 0) + value / (unit === "cm" ? 100 : 1);
+    if (!Number.isFinite(elevationM)) {
+      output.textContent = "보류 · 측정값의 범위를 확인하세요.";
+      return;
+    }
+    const data = shape.vertexData?.[index];
+    const before = data ? data.originalM : point[2];
+    const i = cameraIndex ?? Math.floor(sites.length / 2), camera = sites[i];
+    const [latitude, longitude] = point;
+    const angle = z => {
+      if (!Number.isFinite(z)) return "미확인";
+      const site = viewpoint({ ...plan, latitude, longitude, elevationM: z },
+        camera.lat, camera.lon, height, camera.tripodM);
+      return Number.isFinite(site.alt) && site.distance >= 1 ? `${site.alt.toFixed(3)}°` : "미확인";
+    };
+    output.textContent = `원자료 → 보정 · 해발 ${metres(before)} → ${metres(elevationM)}` +
+      ` · 촬영 표본 ${i + 1}에서 고도각 ${angle(before)} → ${angle(elevationM)}`;
+    $("applyHeight").disabled = false;
+    const correction = { kind, datum, value, unit, elevationM,
+      errorM: accuracy.value === "" ? null : accuracy.valueAsNumber, memo: $("memo").value };
+    if (relative) {
+      correction.referenceId = baseData?.id ?? Number(reference.value) + 1;
+      correction.referenceM = base[2];
+    }
+    return correction;
+  }
+  $("measurement").oninput = previewHeight;
+  $("applyHeight").onclick = () => {
+    const correction = previewHeight();
+    if (correction) editGeometry(shape => correct(shape, Number(vertex.value), correction));
+  };
+  $("removeHeight").onclick = () => editGeometry(shape => correct(shape, Number(vertex.value), null));
+  $("above").onclick = () => {
+    const [lat, lon] = plan.shape.vertices[vertex.value];
+    editGeometry(shape => {
+      vertexData(shape).push({ id: shape.vertices.length + 1, source: "manual", originalM: null });
+      shape.vertices.push([lat, lon, null]);
+    });
+    vertex.value = plan.shape.vertices.length - 1;
+    elevation();
+  };
   function render() {
     const shape = plan.shape;
     $("undo").disabled = !history.length;
@@ -219,7 +333,9 @@ export function shapeMap(plan, sites, height, change) {
     $("percent").value = shape.percent;
     const points = shape.vertices;
     const old = vertex.value;
-    if (shape.source === "dem") for (const p of points) p[2] = height(p[0], p[1]);
+    if (shape.source === "dem") points.forEach((p, i) => {
+      if (!shape.vertexData?.[i]?.correction) p[2] = height(p[0], p[1]);
+    });
     if (!roof) {
       lastProfile = undefined;
       if (shape.source === "dem" && shape.pin) shape.pin[2] = height(...shape.pin);
@@ -289,8 +405,9 @@ export function shapeMap(plan, sites, height, change) {
   vertex.onchange = elevation;
   z.onchange = () => {
     if (vertex.value !== "-1") editGeometry(shape => {
-      shape.source = "manual";
-      shape.vertices[vertex.value][2] = Number.isFinite(z.valueAsNumber) ? z.valueAsNumber : null;
+      correct(shape, Number(vertex.value), {
+        kind: "estimate", elevationM: Number.isFinite(z.valueAsNumber) ? z.valueAsNumber : null,
+      });
     });
   };
   source.onchange = () => editGeometry(shape => {
@@ -307,10 +424,13 @@ export function shapeMap(plan, sites, height, change) {
   };
   for (const button of document.querySelectorAll("[data-at]")) button.onclick = () => position(+button.dataset.at);
   render();
-  return (frame, selected, view) => {
+  return (frame, selected, view, currentSites) => {
     if (!plan.shape) return;
     results.clearLayers();
     if (!frame) return;
+    sites = currentSites;
+    cameraIndex = selected;
+    previewHeight();
     if (!roof && lastProfile !== view) {
       lastProfile = view;
       recommend(view);

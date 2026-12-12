@@ -1,5 +1,5 @@
 import { showForecast } from "./forecast.js";
-import { editPoints } from "./points.js";
+import { editPoints, pointLabel } from "./points.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -13,13 +13,40 @@ export function storePlan(plan) {
   }
 }
 
-export function readPlan() {
+export function readPlan(id = null) {
   const plan = readStored();
-  if (!plan?.options || plan.shape) return plan;
-  const active = plan.options.points.filter(p => p.active);
+  if (!plan?.options) return id === null ? plan : null;
+  const active = plan.options.points.filter(p => p.active && (id === null || p.id === id));
   if (active.length !== 1) return null;
-  const { latitude, longitude, elevationM, foreground } = active[0];
-  return { ...plan, latitude, longitude, elevationM, foreground };
+  const { latitude, longitude, elevationM, foreground, shape } = active[0];
+  return { ...plan, latitude, longitude, elevationM, foreground, shape };
+}
+
+export function saveOptions(plan) {
+  // 이전 버전에서 읽는 단일 형상은 선택이 하나일 때만 함께 기록한다.
+  const active = plan.options.points.filter(p => p.active);
+  return storePlan({ ...plan, shape: active.length === 1 ? active[0].shape : undefined });
+}
+
+export function saveReference(plan, id, source, placement) {
+  if (!plan.options) return storePlan(plan);
+  const saved = readStored();
+  const point = saved?.options?.points.find(p => p.id === id && p.active);
+  if (!point) return false;
+  if (plan.shape) point.shape = plan.shape;
+  else delete point.shape;
+  if (source) {
+    const { latitude, longitude, elevationM } = plan;
+    Object.assign(point, { latitude, longitude, elevationM, manual: true, source });
+    if (saved.options.editing === id) Object.assign(saved, { latitude, longitude, elevationM });
+  }
+  if (placement) {
+    const { date, offsetXDeg, offsetYDeg, toleranceDeg } = plan;
+    Object.assign(saved, { date, offsetXDeg, offsetYDeg, toleranceDeg, placement });
+  }
+  saved.moonCriterion = plan.moonCriterion;
+  saved.contactToleranceDeg = plan.contactToleranceDeg;
+  return saveOptions(saved);
 }
 
 function readStored() {
@@ -48,6 +75,11 @@ function readStored() {
         || new Set(points.map(p => p.number)).size !== points.length
         || (points.length && !points.some(p => p.id === editing))
         || (mode === "single" && points.filter(p => p.active).length > 1)) return null;
+      if (plan.shape && !points.some(p => p.shape)) {
+        const selected = points.filter(p => p.active);
+        if (selected.length !== 1) return null;
+        selected[0].shape = plan.shape;
+      }
     }
     return plan;
   } catch {
@@ -67,21 +99,38 @@ if (form) {
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
   const saved = readStored();
-  const shape = saved?.shape;
   let stored = false;
-  let points;
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
-  if (shape) {
-    document.querySelector("#pointHint").hidden = true;
-    document.querySelector("#shapeNotice").hidden = false;
-    for (const name of ["foreground", "latitude", "longitude", "elevationM", "cameraM", "startTime"]) {
-      form.elements[name].labels[0].hidden = true;
+  const points = editPoints(form, saved, update);
+  const shapeResults = document.querySelector("#shapeResults");
+  const editShape = document.querySelector("#editShape");
+  editShape.onclick = () => {
+    if (!currentPlan || !stored) {
+      problem.textContent = "입력과 저장 상태를 확인한 뒤 정렬 지도를 여세요.";
+      return;
     }
-    document.querySelector("#calculate").textContent = "저장한 전경으로 정렬 지도 열기";
-    const roof = saved.foreground === "building";
+    location.assign(`fuji.html?point=${points.current.id}`);
+  };
+  import("./roof-map.js").catch(() => {
+    document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
+  });
+
+  function showReference(option) {
+    const shape = option?.shape;
+    document.querySelector("#shapeNotice").hidden = !shape;
+    document.querySelector("#confirmPoint").hidden = !!shape;
+    editShape.disabled = !option?.active;
+    editShape.textContent = option?.active ? "정렬 지도에서 선·면 편집" : "체크 후 선·면 편집";
+    for (const name of ["foreground", "latitude", "longitude", "elevationM"]) {
+      const field = form.elements[name];
+      field.labels[0].hidden = !!shape;
+      field.disabled = !option || !!shape;
+    }
+    if (!shape) return;
+    const roof = option.foreground === "building";
     const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
     const count = shape.vertices?.length ?? 0;
     const segment = shape.rule === "segment" && shape.segment;
@@ -98,7 +147,7 @@ if (form) {
     const incomplete = count < (shape.type === "area" ? 3 : 2);
     document.querySelector("#shapeStatus").textContent = `${type} · 꼭짓점 ${count}개 · ${rule ?? "기준 미확인"}` +
       (incomplete ? " · 정렬 지도에서 꼭짓점을 더 지정하세요." : "");
-    const point = hasPoint ? fixed : [saved.latitude, saved.longitude, saved.elevationM];
+    const point = hasPoint ? fixed : [option.latitude, option.longitude, option.elevationM];
     document.querySelector("#pointInfo").textContent =
       `저장한 형상과 선택 규칙을 지우고 ${hasPoint ? segment ? "고정한 선분 위치" : "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
     document.querySelector("#usePoint").onclick = () => {
@@ -114,26 +163,14 @@ if (form) {
           return;
         }
       }
-      const single = { ...currentPlan, latitude, longitude, elevationM };
-      delete single.shape;
-      if (!single.options) {
-        single.options = { mode: "single", editing: 1, nextId: 2,
-          points: [{ id: 1, number: 1, name: "", foreground: single.foreground, active: true }] };
-      }
-      const pointOption = single.options?.points.find(p => p.active);
-      if (pointOption) {
-        Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
-        single.options.editing = pointOption.id;
-      }
-      if (storePlan(single)) location.reload();
+      const single = structuredClone(currentPlan);
+      const pointOption = single.options.points.find(p => p.id === option.id);
+      delete pointOption.shape;
+      Object.assign(single, { latitude, longitude, elevationM });
+      Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
+      if (saveOptions(single)) location.reload();
       else document.querySelector("#pointInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
     };
-  } else {
-    points = editPoints(form, saved, update);
-    // 델프트의 단일 지점 예제는 선·면을 다른 지점으로 바꾸지 않도록 분리.
-    import("./roof-map.js").catch(() => {
-      document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
-    });
   }
 
   const degrees = 180 / Math.PI;
@@ -141,7 +178,14 @@ if (form) {
 
   function update(event) {
     const roofPin = currentPlan ? currentPlan.roofPin : saved?.roofPin;
-    points?.sync(event);
+    points.sync(event);
+    showReference(points.current);
+    const shape = points.current?.shape;
+    shapeResults.replaceChildren();
+    const selected = points.state.points.filter(p => p.active);
+    document.querySelector("#calculate").textContent = selected.some(p => p.shape)
+      ? (selected.length === 1 ? "저장한 전경으로 정렬 지도 열기" : "전경별 계산 방법 보기")
+      : "시간별 촬영지 계산";
     if (["date", "timeZone", "startTime"].includes(event?.target?.name)) {
       form.elements.startOccurrence.value = "";
     }
@@ -173,7 +217,7 @@ if (form) {
     frame.hidden = errors.length > 0;
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
-      if (points?.state.points.length > 1) {
+      if (points.state.points.length > 1) {
         errors.push("입력 중인 값은 저장하지 않았습니다. 마지막으로 저장한 전경 목록은 유지됩니다.");
       } else if (!shape) {
         try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
@@ -197,16 +241,12 @@ if (form) {
           plan.moonCriterion = "center";
         }
       }
-      if (shape) {
-        plan.shape = shape;
-        plan.options = saved.options;
-      }
     }
-    if (points) plan.options = points.state;
+    plan.options = points.state;
     if (roofPin && Array.isArray(roofPin.ll) && roofPin.ll.length === 2 &&
         roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
     currentPlan = plan;
-    stored = storePlan(plan);
+    stored = saveOptions(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);
@@ -284,20 +324,44 @@ if (form) {
       form.querySelector(":invalid")?.focus();
       return;
     }
-    if (currentPlan.shape) {
-      if (stored) location.assign("fuji.html");
-      else problem.textContent = "변경 사항을 저장하지 못해 정렬 지도를 열 수 없습니다.";
+    const selected = points.state.points.filter(p => p.active);
+    if (selected.some(p => p.shape)) {
+      if (!stored) {
+        problem.textContent = "변경 사항을 저장하지 못해 정렬 지도를 열 수 없습니다.";
+        return;
+      }
+      if (selected.length === 1) {
+        location.assign(`fuji.html?point=${selected[0].id}`);
+        return;
+      }
+      problem.textContent = "시간별 촬영지 계산은 단일 지점만 지원합니다. 선·면은 전경별 정렬 지도에서 계산하세요.";
+      for (const point of selected) {
+        const link = document.createElement("a");
+        link.href = `fuji.html?point=${point.id}`;
+        link.textContent = `${pointLabel(point)} 정렬 지도`;
+        shapeResults.append(link);
+      }
+      if (selected.some(p => !p.shape)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "단일 지점만 시간별 계산";
+        button.onclick = () => calculate(selected.filter(p => !p.shape));
+        shapeResults.append(button);
+      }
       return;
     }
+    calculate(selected);
+  });
+  function calculate(selected) {
     try {
-      showForecast(currentPlan);
+      showForecast({ ...currentPlan, options: { ...points.state, points: selected } });
     } catch (error) {
       problem.textContent = error.message || "지도와 계산 설정을 확인하세요.";
     }
-  });
+  }
   form.addEventListener("input", update);
   window.addEventListener("pageshow", event => {
-    if (event.persisted && JSON.stringify(readStored()?.shape) !== JSON.stringify(shape)) location.reload();
+    if (event.persisted && JSON.stringify(readStored()?.options) !== JSON.stringify(points.state)) location.reload();
   });
   update();
 }

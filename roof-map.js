@@ -1,4 +1,4 @@
-import { currentPlan, storePlan } from "./plan.js";
+import { currentPlan, saveOptions } from "./plan.js";
 import { buildingCheck, buildingText } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
@@ -42,7 +42,7 @@ function setup() {
   }
   $("#clearRoof").onclick = () => {
     delete currentPlan.roofPin;
-    const saved = storePlan(currentPlan);
+    const saved = saveOptions(currentPlan);
     update();
     if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 해제 상태를 저장하지 못했습니다.";
   };
@@ -175,7 +175,7 @@ function draw(plan, target) {
       const { latitude, longitude, elevationM } = plan;
       plan.roofPin = { ll, cameraM:eye, index:selected, offset, latitude, longitude, elevationM,
         id:plan.options?.editing };
-      const saved = storePlan(plan);
+      const saved = saveOptions(plan);
       update();
       if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 이번 화면에서만 고정합니다.";
     };
