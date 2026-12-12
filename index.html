@@ -53,6 +53,7 @@
       <polygon id="area" fill="#00ceb9" fill-opacity=".36" stroke="#007d75" stroke-width="3"/>
       <polyline id="walk" stroke="#475f66" stroke-width="5" stroke-dasharray="11 7" fill="none"/>
       <polyline id="segment" stroke="#00534e" stroke-width="12" clip-path="url(#overlap)" fill="none"/>
+      <g id="sites"></g>
       <g id="deck">
         <circle r="14" fill="white" stroke="#c34c0f" stroke-width="5"/>
         <circle r="7" fill="#c34c0f"/>
@@ -78,6 +79,12 @@
         <div class="ticks" aria-hidden="true"><span>20:10</span><span>20:15</span><span>20:20</span></div>
       </div>
     </div>
+    <section aria-label="촬영지 접근 정보">
+      <h2>촬영 후보</h2>
+      <button id="path-info" hidden>보행로 · 지도에 표시된 경로 · 야간 개방 미확인</button>
+      <ol id="candidates"></ol>
+      <div id="excluded"></div>
+    </section>
     <p>가상 자료입니다. 실제 촬영지나 관측 시각을 뜻하지 않습니다.</p>
   </main>
 </body>

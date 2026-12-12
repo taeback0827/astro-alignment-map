@@ -33,7 +33,7 @@ text {
   font-weight: 700;
 }
 
-#deck text {
+#deck text, #sites text:not([fill]) {
   fill: #183a40;
   stroke: white;
   stroke-width: 8;
@@ -67,6 +67,30 @@ button:hover { background: #004d48; }
 .timeline { flex: 1; }
 input { width: 100%; height: 32px; margin: 0; accent-color: #007870; cursor: pointer; }
 p { text-align: center; word-break: keep-all; }
+
+section { margin-top: 18px; word-break: keep-all; }
+h2 { font-size: 18px; margin: 0 0 8px; }
+#segment, #deck, #sites circle { cursor: pointer; }
+#sites .selected { stroke: #153a40; stroke-width: 7; }
+#candidates { margin: 0; padding-left: 1.8rem; font-weight: bold; }
+section button {
+  width: 100%;
+  background: white;
+  color: #153a40;
+  text-align: left;
+  padding: 10px 14px;
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: normal;
+  line-height: 1.6;
+}
+section button:hover, section button[aria-pressed="true"] {
+  background: #e1f6f1;
+  box-shadow: inset 4px 0 #00655f;
+}
+section strong { margin-right: 1rem; }
+section small { display: block; color: #465f62; font-size: 14px; }
+#excluded { color: #943e20; font-size: 14px; line-height: 1.7; }
 
 @media (max-width: 600px) {
   .legend, .controls { gap: 10px; padding: 14px 10px; }
