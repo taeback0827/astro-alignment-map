@@ -129,7 +129,8 @@ export function createSearch(plan) {
     const u = Math.tan(dx*rad), v = Math.tan(dy*rad);
     const norm = Math.hypot(1,u,v);
     let f = s.direction, vertical = up, toBody = s.direction, point;
-    for (let j=0;j<14;j++) {
+    // 고도가 높고 세로 편차가 크면 화면 축이 천천히 수렴한다.
+    for (let j=0;j<48;j++) {
       const right = unit(cross(f,vertical));
       const top = cross(right,f);
       const next = unit(add(add(toBody,right,-u/norm),top,-v/norm));
