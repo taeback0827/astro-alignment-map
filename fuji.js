@@ -4,6 +4,7 @@ import { centerLimits, localMinutes } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
+import { skyPanel } from "./m31-sky.js";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
@@ -560,6 +561,7 @@ async function load() {
   };
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
+  const showSky = !moon && skyPanel($("#m31Sky"), jump);
   const updateDepth = !roof && depthPicker(plan, pause, point => {
     if (!form.reportValidity()) return;
     const next = structuredClone(plan);
@@ -1213,6 +1215,7 @@ async function load() {
     });
     $("#availability").replaceChildren();
     $("#windows").replaceChildren();
+    if (showSky) showSky(site, day, ranges, m);
     const next = ranges.find(range => range.start > m);
     if (next && (site ? frame[selected].error === undefined : !count)) {
       const button = document.createElement("button");

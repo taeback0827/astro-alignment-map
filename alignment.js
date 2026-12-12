@@ -493,11 +493,14 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
   return { trace };
 }
 
-export function skyPosition(plan, site, date) {
-  const body = plan.target === "moon" ? Astronomy.Body.Moon : Astronomy.Body.Star1;
+export function bodyPosition(body, site, date) {
   const eq = Astronomy.Equator(body, date, site.observer, true, true);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
   return { azimuth, altitude, dist: eq.dist };
+}
+
+export function skyPosition(plan, site, date) {
+  return bodyPosition(plan.target === "moon" ? Astronomy.Body.Moon : Astronomy.Body.Star1, site, date);
 }
 
 export function moonTarget(plan, radius) {
