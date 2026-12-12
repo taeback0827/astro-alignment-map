@@ -36,6 +36,42 @@ export function latLon([x, y]) {
     4.367890431 + lonX * x + lonY * y].map(value => Number(value.toFixed(8)));
 }
 
+// AHN DTM 발췌본: 북서쪽 모서리부터 행 우선, NAP 0.1 mm 단위.
+export function delftGrid(buffer) {
+  if (buffer.byteLength !== 4 + 460 * 420 * 2 ||
+      new TextDecoder().decode(new Uint8Array(buffer, 0, 4)) !== "NAP1") return null;
+  const cells = new DataView(buffer, 4);
+  return {
+    datum: "NAP",
+    at(x, y) {
+      const col = Math.floor((x + 130) * 2), row = Math.floor((110 - y) * 2);
+      if (col < 0 || col >= 460 || row < 0 || row >= 420) return null;
+      const value = cells.getInt16((row * 460 + col) * 2, true);
+      return value === -32768 ? null : value / 10000;
+    },
+  };
+}
+
+export function roofSight([x, y], [tx, ty, top], grid, mode, height) {
+  if (mode === "flat") return { eye: 1.65, terrain: "평지 가정" };
+  const ground = grid?.datum === "NAP" ? grid.at(x, y) : null;
+  const eye = mode === "direct" ? height : Number.isFinite(ground) ? ground + height : null;
+  const unknown = { ground, eye, terrain: "자료 부족 · 지형 미확인" };
+  if (grid?.datum !== "NAP" || !Number.isFinite(eye) || !Number.isFinite(top)) return unknown;
+  // 양 끝 제외, 중점을 포함해 0.25 m 이하 간격으로 직선 단면을 검사한다.
+  const dx = tx - x, dy = ty - y;
+  const steps = 2 * Math.ceil(Math.hypot(dx, dy) / 0.5);
+  if (!steps) return unknown;
+  let missing = false;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const z = grid.at(x + t * dx, y + t * dy);
+    if (!Number.isFinite(z)) missing = true;
+    else if (z >= eye + t * (top - eye)) return { ground, eye, terrain: "지형 가림" };
+  }
+  return missing ? unknown : { ground, eye, terrain: "지형 통과" };
+}
+
 // 목표점은 제외하고 같은 건물의 더 가까운 벽까지 검사.
 export function obstruction([x, y], eye, [tx, ty, top], blocks, margin = 0) {
   const dx = tx - x, dy = ty - y;

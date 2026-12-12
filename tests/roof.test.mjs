@@ -2,9 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch } from "../alignment.mjs";
-import { buildings, latLon, obstruction, skyObstruction } from "../roof.js";
+import { buildings, latLon, obstruction, skyObstruction, roofSight } from "../roof.js";
 
 globalThis.Astronomy = Astronomy;
+
+test("100 m 지붕 단면에서 지면과 삼각대 높이를 한 번만 더한다", () => {
+  const target = [100, 0, 11];
+  const section = (ground, hill, datum = "NAP") => ({
+    datum, at: x => x === 0 ? ground : x === 50 ? hill : 0,
+  });
+  const view = (terrain, mode = "ground", height = 1.6) =>
+    roofSight([0, 0], target, terrain, mode, height);
+  const low = view(section(0, 7));
+  assert.equal(low.eye, 1.6);
+  assert.equal((low.eye + target[2]) / 2, 6.3);
+  assert.match(low.terrain, /지형 가림/);
+  const high = view(section(2, 7));
+  assert.equal(high.eye, 3.6);
+  assert.equal((high.eye + target[2]) / 2, 7.3);
+  assert.equal(high.terrain, "지형 통과");
+  assert.match(view(section(2, null)).terrain, /미확인/);
+  assert.match(view(section(null, 7)).terrain, /미확인/);
+  assert.match(view(section(2, 7, "ellipsoid")).terrain, /미확인/);
+  assert.equal(view(section(2, 7), "direct").eye, 1.6);
+  assert.match(view(section(2, 7), "direct").terrain, /지형 가림/);
+  assert.equal(view(null, "flat").eye, 1.65);
+  assert.match(view(null, "ground").terrain, /미확인/);
+});
 
 const wall = { id: "경사", ring: [[4, -1, 3], [5, -1, 3], [5, 1, 7], [4, 1, 7]] };
 const outline = { id: "외곽", ring: [[1, -1], [2, -1], [2, 1], [1, 1]] };

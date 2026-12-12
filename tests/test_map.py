@@ -421,6 +421,26 @@ class MapTests(unittest.TestCase):
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth-innerWidth"), 1)
             expect(self.q("#clock")).to_be_visible()
 
+    def test_roof_ground_and_direct_height(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        expect(self.q("#roofMode")).to_have_value("ground")
+        expect(self.q("#sightline")).to_contain_text("지면 NAP 0.1785 m · 카메라 NAP 1.7785 m")
+        expect(self.q("#sightline")).to_contain_text("지형 미확인")
+        self.q("#tripod").fill("2")
+        self.q("#cameras button").nth(1).click()
+        expect(self.q("#sightline")).to_contain_text("지면 NAP 0.0918 m · 카메라 NAP 2.0918 m")
+        self.q("[name=cameraM]").fill("2.3")
+        expect(self.q("#roofMode")).to_have_value("direct")
+        expect(self.q("#sightline")).to_contain_text("카메라 NAP 2.3 m")
+        self.q("#cameras button").nth(4).click()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33690")
+        self.q("#roofMode").select_option("ground")
+        self.q("#cameras button").last.click()
+        expect(self.q("#sightline")).to_contain_text("지면 미확인")
+        expect(self.q("#sightline")).not_to_contain_text("구도 일치")
+
     def test_roof_plan_and_visibility(self):
         self.settings()
         self.q('[name="foreground"]').select_option("building")
