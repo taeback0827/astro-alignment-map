@@ -1,11 +1,13 @@
 import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, targetLabel } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
+import { dateSearch } from "./dates.js";
 import { alignment, buildingText, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
 const world = lon => lon >= -180 && lon < 180 ? lon : ((lon % 360 + 540) % 360) - 180;
+let savedCamera;
 const styles = [
   {color:"#006862", line:"실선"},
   {color:"#984206", line:"긴 파선", dashArray:"12 6"},
@@ -62,17 +64,24 @@ export function showForecast(settings) {
   if (!selected.length) throw new Error("계산할 전경을 체크하세요.");
   const minutes = localMinutes(settings.date,settings.timeZone);
   const start = minuteIndex(minutes,settings);
+  function forecastDay(model, plan, minutes) {
+    const rows = minutes.map(minute => {
+      const sky = model.sky(minute.time);
+      return { ...minute, sky, c: model.candidate(sky) };
+    });
+    return { plan, rows };
+  }
   const results = selected.map(point => {
     const plan = { ...settings, ...point };
+    const pin = settings.roofPin;
+    if (pin && plan.foreground === "building" && ["id","latitude","longitude","elevationM"]
+      .every(key => pin[key] === plan[key])) plan.cameraM = pin.cameraM;
     const label = pointLabel(point);
     try {
       const delft = inDelft(plan);
       const model = createSearch(delft ? { ...plan, mode: "center" } : plan);
-      const rows = minutes.map(minute => {
-        const sky = model.sky(minute.time);
-        return { ...minute, sky, c: model.candidate(sky) };
-      });
-      return { plan, label, model, rows, delft, visible:true, style:styles[point.number-1] };
+      return { plan, label, model, days:[forecastDay(model, plan, minutes)], delft,
+        visible:true, style:styles[point.number-1] };
     } catch (error) {
       return { label, error: error.message };
     }
@@ -80,7 +89,9 @@ export function showForecast(settings) {
   const valid = results.filter(r => r.model);
   const first = valid[0];
   if (!first) throw new Error(results.map(r => `${r.label}: ${r.error}`).join(" "));
-  let { plan, model, rows, delft } = first;
+  let days, direction, searchId = 0;
+  let { plan, model, delft } = first;
+  let rows = first.days[0].rows;
   let detail = first;
   const compare = valid.length > 1;
   let anchor = [plan.latitude,plan.longitude];
@@ -128,6 +139,8 @@ export function showForecast(settings) {
     el("animate").textContent = "재생";
   }
   function close() {
+    searchId++;
+    el("mapResults").inert = false;
     pause();
     survey = null;
     map?.remove();
@@ -180,6 +193,24 @@ export function showForecast(settings) {
       pause();
       draw(i);
     }
+    const coordinates = el("coordinates");
+    coordinates.onsubmit = event => {
+      event.preventDefault();
+      pick([coordinates.elements.lat.valueAsNumber, coordinates.elements.lon.valueAsNumber]);
+      map.panTo(display(pin), {animate:false});
+    };
+    function showDay(day, i) {
+      pause();
+      rows = day.rows;
+      plan = day.plan;
+      clock.max = rows.length - 1;
+      clock.value = i;
+      ranges = day.ranges;
+      for (const d of days) d.button.setAttribute("aria-pressed", d === day);
+      el("summary").textContent = `${detail.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
+        (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
+      draw(i);
+    }
     let holdTime = false;
     function comparePin(i) {
       el("pinCompare").hidden = !pin || results.length < 2;
@@ -188,6 +219,7 @@ export function showForecast(settings) {
       el("holdTime").setAttribute("aria-pressed",holdTime);
       el("compareRows").replaceChildren(...results.map(result => {
         const row = document.createElement("div");
+        const day = result.days?.find(d => d.plan.date === plan.date);
         row.className = "tools";
         const title = document.createElement("strong");
         title.textContent = result.label;
@@ -195,7 +227,7 @@ export function showForecast(settings) {
         if (result.error) {
           row.append(result.error);
         } else if (holdTime) {
-          const {sky,c} = result.rows[i];
+          const {sky,c} = day.rows[i];
           const hit = result.model.matches(sky,pin);
           const status = document.createElement("span");
           status.textContent = hit ? "현재 위치 일치 · 이동 불필요" : "현재 위치 구도 밖";
@@ -206,11 +238,11 @@ export function showForecast(settings) {
             row.append(metres < 0.5 ? "대표 후보까지 0 m" : `대표 후보까지 직선 ${direction} ${Math.round(metres)} m`);
           } else row.append("대표 후보 없음");
         } else {
-          if (!result.windows.length) row.append("이 날짜에 일치 없음");
-          for (const {start,end,best} of result.windows) {
+          if (!day.windows.length) row.append("이 날짜에 일치 없음");
+          for (const {start,end,best} of day.windows) {
             const wait = i < start ? `${start-i}분 대기` : i > end ? "종료됨" : "지금 일치";
             const button = document.createElement("button");
-            button.textContent = `${minutes[start].label}–${minutes[end].label} · 최적 ${minutes[best].label} · ${wait}`;
+            button.textContent = `${rows[start].label}–${rows[end].label} · 최적 ${rows[best].label} · ${wait}`;
             button.onclick = () => {
               select(result);
               stopAndGo(best);
@@ -226,10 +258,11 @@ export function showForecast(settings) {
     el("holdTime").onclick = () => { pause(); holdTime = true; comparePin(index()); };
     function pick(ll) {
       pause();
-      if (ll && ll !== pin) {
-        if (results.length > 1) follow(false);
+      if (ll) {
         for (const result of results) {
-          if (result.model) result.windows = intervals(result.rows,r => result.model.matches(r.sky,ll)?.error);
+          for (const day of result.days ?? []) {
+            day.windows = intervals(day.rows,r => result.model.matches(r.sky,ll)?.error);
+          }
         }
       }
       pin = ll;
@@ -237,27 +270,101 @@ export function showForecast(settings) {
       if (!fixed && pin && detail.visible && !form.hidden && survey?.height) {
         fixed = viewpoint(terrainPlan, ...pin, survey.height, survey.tripod);
       }
+      savedCamera = pin && {ll:pin, id:plan.id, latitude:plan.latitude, longitude:plan.longitude,
+        elevationM:plan.elevationM, cameraM:plan.cameraM};
+      if (pin) follow(false);
+      coordinates.elements.lat.value = pin?.[0] ?? "";
+      coordinates.elements.lon.value = pin?.[1] ?? "";
       el("unfix").hidden = !pin;
       el("usePin").disabled = !pin;
       const box = el("ranges");
       box.replaceChildren();
-      ranges = pin && !fixed ? results.find(item => item.model === model).windows :
-        intervals(rows,r => fixed ? alignment(terrainPlan,fixed,r.time).error : r.c?.error);
-      for (const range of ranges) {
-        const {start,end,best} = range;
+      el("dayMap").replaceChildren();
+      for (const day of days) {
+        const data = day.rows;
+        const states = new Set();
+        day.ranges = pin && !fixed ? day.windows : intervals(data, r => {
+          if (!fixed) return r.c?.error;
+          const result = alignment(terrainPlan,fixed,r.time);
+          if (result.state.includes("가림") || result.state === "자료 부족") states.add(result.state);
+          if (result.state === "반경 밖") states.add("미검사 · 반경 밖");
+          return result.error;
+        });
         const button = document.createElement("button");
-        const span = start===end ? rows[start].label : rows[start].label+"–"+rows[end].label;
-        button.textContent = pin ? span+" · 최소 오차 "+rows[best].label : span;
+        day.button = button;
+        button.textContent = day.plan.date;
         button.onclick = () => {
-          stopAndGo(pin ? best : start);
-          if (pin) map.panTo(display(pin),{animate:false});
-          else near();
+          const same = data.findIndex(r => r.label === rows[index()].label);
+          showDay(day, same < 0 ? 0 : same);
         };
-        box.append(button);
+        el("dayMap").append(button);
+        const section = document.createElement("div");
+        section.className = "dayRow";
+        const heading = document.createElement("strong");
+        heading.textContent = `${day.plan.date} · ${data[0].label}–${data.at(-1).label} · ${data.length}분`;
+        section.append(heading);
+        for (const {start,end,best} of day.ranges) {
+          function jump(label, i) {
+            const go = document.createElement("button");
+            go.textContent = label;
+            go.onclick = () => {
+              showDay(day, i);
+              if (pin) map.panTo(display(pin),{animate:false});
+              else near();
+              el("geo").scrollIntoView({block:"center"});
+            };
+            section.append(go);
+          }
+          const span = start===end ? data[start].label : data[start].label+"–"+data[end].label;
+          jump(pin ? span+" · 최소 오차 "+data[best].label : span, pin ? best : start);
+          if (pin && start !== end) {
+            jump("시작 "+data[start].label, start);
+            jump("종료 "+data[end].label, end);
+          }
+        }
+        if (states.size) section.append([...states].join(" · "));
+        else if (!day.ranges.length) section.append(pin ? "이날 1분 간격으로 확인한 고정 위치 일치 시각이 없습니다."
+          : "이날 1분 간격으로 찾은 대표 후보가 없습니다.");
+        box.append(section);
       }
-      if (!ranges.length) box.textContent = pin ? "이날 1분 간격으로 확인한 고정 위치 일치 시각이 없습니다."
-        : "이날 1분 간격으로 찾은 대표 후보가 없습니다.";
-      draw(index());
+      const current = days.find(d => d.plan.date === plan.date) ?? days[0];
+      const same = current.rows.findIndex(r => r.label === rows[index()].label);
+      showDay(current, same < 0 ? 0 : same);
+      const scope = fixed ? el("surveyRule").textContent : "기하 추정 · 지형 미검사";
+      el("coverageDates").textContent = `${scope} · ${days.length}일 · 1분 간격`;
+    }
+    async function search(dates, filter) {
+      const id = ++searchId;
+      pause();
+      const next = valid.map(result => ({
+        result, days:[], model:createSearch({...result.plan, direction:filter,
+          mode:result.delft ? "center" : result.plan.mode})
+      }));
+      el("dayMap").replaceChildren();
+      el("ranges").replaceChildren();
+      el("mapResults").inert = true;
+      el("coverageDates").textContent = "날짜별 후보 계산 중";
+      try {
+        for (const date of dates) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (id !== searchId) return;
+          const minutes = localMinutes(date,settings.timeZone);
+          for (const item of next) {
+            item.days.push(forecastDay(item.model, {...item.result.plan,date}, minutes));
+          }
+        }
+      } catch (error) {
+        el("coverageDates").textContent = `미계산 · ${error.message}`;
+        return;
+      } finally {
+        if (id === searchId) el("mapResults").inert = false;
+      }
+      direction = filter;
+      terrainPlan.direction = filter;
+      for (const {result, days, model} of next) Object.assign(result, {days, model});
+      ({days, model} = detail);
+      pick(pin);
+      if (days.length > 1) el("both").click();
     }
     function dot(ll,color,radius,fill,weight=2) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
@@ -463,13 +570,24 @@ export function showForecast(settings) {
       };
       view.clearLayers();
       const estimated = estimate.getAttribute("aria-pressed")==="true";
+      if (estimated && detail.visible) for (const day of days) {
+        if (day.rows === rows) continue;
+        const other = day.rows.find(r => r.label === label);
+        if (!other?.c) continue;
+        L.circleMarker(display(other.c.ll), {color:"#245888", radius:7, fillOpacity:0.8,
+          bubblingMouseEvents:false}).addTo(view).bindTooltip(`${day.plan.date} ${label}`)
+          .on("click", () => {
+            showDay(day,day.rows.indexOf(other));
+            pick(other.c.ll);
+          });
+      }
       for (const item of el("key").querySelectorAll("span:nth-child(-n+2)")) item.hidden = !estimated;
       ring = c ? model.region(sky,c).map(display) : [];
       el("verdicts").replaceChildren();
       for (const item of valid) {
         item.terrain = null;
         if (!item.visible) continue;
-        const row = item.rows[i];
+        const row = item.days.find(day => day.plan.date === plan.date).rows[i];
         const {color, dashArray} = item.style;
         if (pin && compare) {
           const hit = item.model.matches(row.sky,pin);
@@ -488,7 +606,11 @@ export function showForecast(settings) {
         if (area.length) L.polygon(area,{className:"forecast-area",color,weight:2,dashArray,
           fillColor:compare ? color : "url(#estimated)",fillOpacity:compare ? 0.23 : 1,
           interactive:false,smoothFactor:0}).addTo(view);
-        dot(point,"#92390c",8,"#ff9b34",3);
+        L.circleMarker(point,{color:"#92390c",radius:8,fillColor:"#ff9b34",fillOpacity:1,
+          weight:3,bubblingMouseEvents:false}).addTo(view).on("click", () => {
+            select(item);
+            pick(row.c.ll);
+          });
         if (compare) {
           const n = item.plan.number;
           const icon = L.divIcon({className:"forecast-number",iconSize:[24,24],
@@ -535,8 +657,11 @@ export function showForecast(settings) {
       const points = [];
       for (const item of valid.filter(r => r.visible)) {
         points.push(display([item.plan.latitude,item.plan.longitude]));
-        const c = item.rows[index()].c;
-        if (c) points.push(display(c.ll));
+        for (const day of item.days) {
+          if (item !== detail && day.plan.date !== plan.date) continue;
+          const c = day.rows.find(r => r.label === rows[index()].label)?.c;
+          if (c) points.push(display(c.ll));
+        }
       }
       if (pin) points.push(display(pin));
       if (points.length<=1) fit(L.latLng(points[0] ?? anchor).toBounds(plan.radiusKm*2000));
@@ -559,10 +684,13 @@ export function showForecast(settings) {
     };
     function select(result) {
       if (result.button.getAttribute("aria-pressed")==="true") return;
+      searchId++;
+      el("mapResults").inert = false;
       detail = result;
-      ({ plan, model, rows, delft } = result);
+      ({ days, model, delft } = result);
+      plan = days.find(day => day.plan.date === plan.date).plan;
       fixed = undefined;
-      terrainPlan = { ...plan, ...terrainRule };
+      terrainPlan = { ...plan, ...terrainRule, direction };
       estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-pressed",false);
       toggle.textContent = delft ? "델프트 지형·건물 검사" : "후지산 지형 검사";
@@ -584,10 +712,13 @@ export function showForecast(settings) {
       clearSurvey();
       anchor = [plan.latitude,plan.longitude];
       name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
-      el("summary").textContent = `${result.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 ±${plan.toleranceDeg}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m`;
       for (const item of results) item.button.setAttribute("aria-pressed",item === result);
-      if (pin) follow(false);
-      pick(pin);
+      const camera = plan.foreground === "building" && settings.roofPin || savedCamera;
+      const restore = camera && ["id","latitude","longitude","elevationM","cameraM"]
+        .every(key => camera[key] === plan[key]);
+      const restoring = !pin && restore;
+      pick(restoring ? camera.ll : pin);
+      if (restoring) fit([anchor,display(pin)]);
       if (!pin) near();
       if (compare) follow(false);
     }
@@ -629,6 +760,7 @@ export function showForecast(settings) {
       return button;
     }));
     clock.value = start;
+    dateSearch(el("dates"), plan.date, search);
     select(first);
     refresh();
     el("title").focus({preventScroll:true});

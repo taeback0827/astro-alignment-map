@@ -134,6 +134,10 @@ export function equatorial(plan, time, observer, body) {
   return A.Equator(body, time, observer, true, true);
 }
 
+export function inDirection(bearing, direction) {
+  return !direction || Math.abs((bearing - direction.az + 540) % 360 - 180) <= direction.width + epsilon;
+}
+
 export function createSearch(plan) {
   const A = globalThis.Astronomy;
   if (!A) throw new Error("천문 계산 파일을 읽을 수 없습니다.");
@@ -210,6 +214,7 @@ export function createSearch(plan) {
     const z = dot(line,f);
     if (!(z>0 && dot(line,local.up)>0)) return null;
     const X = deg(Math.atan2(dot(line,right),z)), Y = deg(Math.atan2(dot(line,top),z));
+    if (!inDirection(bearing, plan.direction)) return null;
     const result = {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
     if (details) {
       result.altitude = altitude;
