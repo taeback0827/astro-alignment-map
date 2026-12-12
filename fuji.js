@@ -1,4 +1,5 @@
-import { readPlan, storePlan } from "./plan.js";
+import { readPlan, saveReference } from "./plan.js";
+import { pointLabel } from "./points.js";
 import { localMinutes } from "./alignment.mjs";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
@@ -12,7 +13,10 @@ import { placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 
 const $ = selector => document.querySelector(selector);
-const plan = readPlan();
+const query = new URLSearchParams(location.search);
+const id = query.has("point") ? Number(query.get("point")) : null;
+const plan = readPlan(id);
+const option = plan?.options?.points.find(p => p.active && (id === null || id === p.id));
 const summary = $("#summary");
 const slider = $("#minute");
 const period = $("#period");
@@ -106,8 +110,16 @@ function lighting(observer, time) {
 
 async function load() {
   if (!plan) {
-    summary.textContent = "촬영 구도 설정에서 전경 한 곳만 체크하고 유효한 계획을 저장하세요.";
+    summary.textContent = id === null ? "촬영 구도 설정에서 전경 한 곳만 체크하고 유효한 계획을 저장하세요."
+      : "삭제했거나 체크하지 않은 전경입니다. 촬영 구도 설정에서 다시 선택하세요.";
     return;
+  }
+  if (option && id !== null) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "point";
+    input.value = option.id;
+    form.append(input);
   }
   if (!window.Astronomy) {
     summary.textContent = "천문 계산 자료를 불러오지 못했습니다. 연결을 확인하세요.";
@@ -126,7 +138,8 @@ async function load() {
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
       : shape.rule === "segment" ? `전경 실제 선분 ${shape.segment.start + 1}번 → ${shape.segment.end + 1}번 · ${+(shape.segment.ratio * 100).toFixed(5)}% 고정`
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
-    summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
+    summary.textContent = (option ? `${pointLabel(option)} · ` : "") +
+      `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
@@ -139,7 +152,6 @@ async function load() {
     }
   }
   periods();
-  const query = new URLSearchParams(location.search);
   const criterion = form.elements.moonCriterion;
   const { tripodM, errorM } = form.elements;
   const tolerance = form.elements.contactToleranceDeg;
@@ -472,16 +484,7 @@ async function load() {
     const next = structuredClone(plan);
     delete next.shape;
     Object.assign(next, point);
-    if (next.options) {
-      const options = next.options;
-      const active = options.points.find(p => p.active) ?? options.points.find(p => p.id === options.editing);
-      if (active) {
-        for (const p of options.points) p.active = p === active;
-        Object.assign(active, point, { manual: true, foreground: "mountain", source: "국토지리원 DEM 단면" });
-        options.editing = active.id;
-      } else delete next.options;
-    }
-    if (storePlan(next)) form.requestSubmit();
+    if (saveReference(next, option?.id, "국토지리원 DEM 단면")) form.requestSubmit();
     else $("#depthInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
   });
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
@@ -500,11 +503,12 @@ async function load() {
           draft.shape = { ...plan.shape, rule: "fixed", index: candidate.index };
         } else if (candidate) {
           const [latitude, longitude, elevationM] = candidate.point;
-          Object.assign(draft, { latitude, longitude, elevationM, options: structuredClone(plan.options) });
-          const point = draft.options?.points.find(p => p.active);
-          if (point) Object.assign(point, { latitude, longitude, elevationM, manual: true, source: "눈높이 사진" });
+          Object.assign(draft, { latitude, longitude, elevationM });
         }
-        if (!storePlan({ ...plan, ...draft })) throw new Error("저장할 수 없어 기존 구도를 유지했습니다.");
+        const source = candidate && !plan.shape ? "눈높이 사진" : null;
+        if (!saveReference({ ...plan, ...draft }, option?.id, source, draft.placement)) {
+          throw new Error("저장할 수 없어 기존 구도를 유지했습니다.");
+        }
         Object.assign(plan, draft);
         if (nextDay !== day) {
           day = nextDay;
@@ -579,7 +583,7 @@ async function load() {
       ctx.fillStyle = "white";
       ctx.fillRect(x - 3, y - 3, 6, 6);
       if (top.uncertain) {
-        const margin = Math.max(6, scale * focal * (plan.shape?.errorM ?? 0) / top.distance);
+        const margin = Math.max(6, scale * focal * (top.heightErrorM ?? plan.shape?.errorM ?? 0) / top.distance);
         ctx.strokeStyle = "#91d2c9";
         ctx.beginPath();
         ctx.moveTo(x - 3, y + margin);
@@ -824,7 +828,7 @@ async function load() {
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");
-    drawMap(frame, selected, profiles?.[selected]);
+    drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
     inspection.hidden = roof || !site?.observer;
@@ -916,7 +920,7 @@ async function load() {
     resetScan();
     if (moon) readCriterion();
     previous = slider.disabled ? undefined : frames;
-    $("#storage").textContent = storePlan(plan) ? "" : "저장소 접근 불가 · 변경 사항을 저장하지 못했습니다.";
+    $("#storage").textContent = saveReference(plan, option?.id) ? "" : "전경 선택 또는 저장소를 확인하세요. 변경 사항을 저장하지 못했습니다.";
     calculate(slider.valueAsNumber).catch(reportError);
   }
   criterion.onchange = tolerance.onchange = revise;
