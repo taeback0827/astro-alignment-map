@@ -2,7 +2,7 @@ import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
-import { dateSearch } from "./dates.js";
+import { dateProgress, dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
@@ -995,10 +995,12 @@ async function load() {
   let dates = [plan.date], pendingDates;
   const checkDates = $("#checkDates");
   const dateWindows = $("#dateWindows");
+  const progress = $("#dateProgress");
   const checkLabel = `고정 위치의 날짜별 시간대 찾기 · 하루 전체 · ${moon ? "1초" : "1분"} 간격`;
   checkDates.textContent = checkLabel;
   function clearDates() {
     pendingDates = null;
+    progress.textContent = "";
     dateWindows.replaceChildren();
     checkDates.textContent = checkLabel;
   }
@@ -1036,15 +1038,21 @@ async function load() {
   }
   dateSearch($("#dates"), plan.date, selectDates);
   checkDates.onclick = async () => {
-    if (pendingDates) return clearDates();
+    if (pendingDates) {
+      pendingDates = null;
+      checkDates.textContent = checkLabel;
+      progress.textContent = `취소 · ${progress.textContent}`;
+      return;
+    }
     pause();
     const job = {};
     pendingDates = job;
+    checkDates.textContent = "날짜 탐색 취소";
     dateWindows.replaceChildren();
     const step = moon ? 1 : 60;
     let lastPaint = performance.now();
     try {
-      for (const d of dates) {
+      for (const [index, d] of dates.entries()) {
         const minutes = localMinutes(d, plan.timeZone);
         const count = minutes.length * 60 / step;
         const samples = [];
@@ -1052,11 +1060,16 @@ async function load() {
         const midnight = minutes[0].time.getTime();
         const stampAt = n => minutes[Math.floor(n * step / 60)].label.replace(/^(..:..)/,
           time => moon ? `${time}:${String(n % 60).padStart(2, "0")}` : time);
+        function update(n) {
+          progress.textContent = `${dateProgress(dates, index)} · ${d} ${roof ? "건물" : "지형"} 표본 ${n}/${count}개 완료 · ${stampAt(n)}부터 미검사`;
+        }
+        update(0);
         for (let i = 0; i < count; i++) {
           const time = new Date(midnight + i * step * 1000);
           let r = resultAt(selected, time);
           const loading = height.load?.();
           if (loading) {
+            update(i);
             await loading;
             if (pendingDates !== job) return;
             r = resultAt(selected, time);
@@ -1064,8 +1077,8 @@ async function load() {
           const unknown = r.state === "자료 부족" || r.state === "반경 밖";
           if (unknown || r.state.includes("가림")) states.add(r.state === "반경 밖" ? "미검사 · 반경 밖" : r.state);
           samples.push(unknown ? undefined : r.error ?? null);
-          if (performance.now() - lastPaint > 32) {
-            checkDates.textContent = `${d} ${stampAt(i)}까지 검사 중 · 취소`;
+          if (i + 1 < count && performance.now() - lastPaint > 32) {
+            update(i + 1);
             await new Promise(resolve => setTimeout(resolve, 0));
             if (pendingDates !== job) return;
             lastPaint = performance.now();
@@ -1092,9 +1105,10 @@ async function load() {
           }
         }
         dateWindows.append(row);
+        progress.textContent = `${dateProgress(dates, index + 1)} · ${d} 표본 ${count}/${count}개 완료`;
       }
     } catch (error) {
-      dateWindows.append(`미계산 · ${error.message}`);
+      if (pendingDates === job) dateWindows.append(`미계산 · ${error.message}`);
     } finally {
       if (pendingDates === job) {
         pendingDates = null;
@@ -1152,7 +1166,7 @@ async function load() {
   async function calculate(minute = Number(period.value)) {
     save.disabled = true;
     searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
-    checkDates.disabled = true;
+    checkDates.disabled = !pendingDates;
     clearLow();
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
@@ -1379,6 +1393,7 @@ async function load() {
     }
     retry.onclick = async () => {
       retry.disabled = true;
+      clearDates();
       try {
         height = await terrain(lat, lon);
         height.onLoad = showTerrain;

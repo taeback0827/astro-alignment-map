@@ -4,7 +4,7 @@ import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { skyConditions } from "../m31-sky.js";
 import { alignment, skyPosition } from "../alignment.js";
 import { photoDirection, project } from "../silhouette.js";
-import { createSearch, framing, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
+import { createSearch, framing, localMinutes, minuteIndex, inDirection, shootingTime } from "../alignment.mjs";
 
 globalThis.Astronomy = Astronomy;
 const plan = {
@@ -108,6 +108,13 @@ test("화면 배치를 바꿔도 같은 목표의 촬영지는 이동하지 않�
   assert.ok(point);
   assert.deepEqual(shifted.candidate(sky).ll, point.ll);
   assert.ok(shifted.inspect(sky, point.ll).matched);
+});
+
+test("05:40 출발, 설치 8분: 06:00 목표와 06:05 종료를 따로 비교한다", () => {
+  assert.deepEqual(shootingTime(340,10,8,360,365),
+    {ready:358, deadline:342, margin:2, remaining:7});
+  assert.deepEqual(shootingTime(340,15,8,360,365),
+    {ready:363, deadline:337, margin:-3, remaining:2});
 });
 
 test("진북 양쪽 경계는 포함하고 촬영 방향과 천체 간격은 따로 판정한다", () => {
