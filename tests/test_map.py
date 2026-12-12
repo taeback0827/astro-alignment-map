@@ -462,6 +462,80 @@ class MapTests(unittest.TestCase):
         expect(other.locator("[name=toleranceDeg]")).to_have_value("0.4")
         expect(other.locator("[name=toleranceYDeg]")).to_have_value("0.02")
 
+    def test_named_plans_preserve_alternatives_and_delft(self):
+        self.settings()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("#pointList input").last.check()
+        self.q("[name=startTime]").fill("14:37")
+        def current():
+            return self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+
+        original = current()
+        original["options"]["points"][0]["shape"] = {
+            "type": "line", "rule": "position", "percent": 30,
+            "vertices": [[35.36, 138.73, 3776], [35.361, 138.731, 3770]],
+        }
+        self.page.evaluate("p => localStorage.setItem('shootingPlan', JSON.stringify(p))", original)
+        self.page.reload()
+        self.q("#library summary").click()
+        name = self.q("#planName")
+        plans = self.q("#savedPlans")
+        name.fill("후지산")
+        self.q("#saveNew").click()
+        self.q("#copyPlan").click()
+        name.fill("후지산 망원")
+        self.q("#renamePlan").click()
+        self.q("[name=focalLengthMm]").fill("400")
+        self.page.once("dialog", lambda d: d.accept())
+        self.q("#replacePlan").click()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        roof = current()
+        name.fill("델프트")
+        self.q("#saveNew").click()
+        plans.select_option(index=0)
+        name.fill("후지산 원본")
+        self.q("#renamePlan").click()
+        self.assertEqual(current(), roof)
+        expect(self.q("#precision")).to_contain_text("LoD2.2")
+
+        self.page.reload()
+        for index, expected in enumerate([original, dict(original, focalLengthMm=400), roof]):
+            self.q("#library summary").click()
+            plans.select_option(index=index)
+            self.page.once("dialog", lambda d: d.accept())
+            with self.page.expect_navigation():
+                self.q("#openPlan").click()
+            self.assertEqual(current(), expected)
+
+    def test_same_name_cancel_and_storage_failure(self):
+        self.settings()
+        self.q("#library summary").click()
+        self.q("#planName").fill("산")
+        lens = self.q("[name=focalLengthMm]")
+        for value in ("200", "300"):
+            lens.fill(value)
+            self.q("#saveNew").click()
+        expect(self.q("#savedPlans option")).to_have_count(2)
+        self.q("#savedPlans").select_option(index=0)
+        lens.fill("")
+        self.page.once("dialog", lambda d: d.dismiss())
+        self.q("#openPlan").click()
+        expect(lens).to_have_value("")
+        lens.fill("500")
+        self.page.evaluate("() => { Storage.prototype.setItem = () => { throw new DOMException('quota') } }")
+        self.q("#saveNew").click()
+        expect(self.q("#libraryStatus")).to_contain_text("저장하지 못했습니다")
+        self.page.reload()
+        self.q("#library summary").click()
+        expect(self.q("#savedPlans option")).to_have_count(2)
+        self.q("#savedPlans").select_option(index=0)
+        self.page.once("dialog", lambda d: d.accept())
+        self.q("#openPlan").click()
+        expect(lens).to_have_value("200")
+
     def test_place_preview_cancel_and_adjust(self):
         self.settings()
         features = [{"properties": {"name": "백산", "city": city, "osm_value": "peak"},

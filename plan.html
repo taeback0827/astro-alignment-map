@@ -19,6 +19,22 @@
       <h1>산·건물 촬영지 찾기</h1>
       <span><a href="./">호숫가 예제</a> · <a href="fuji.html">후지산 정렬 지도 · 능선과 지붕 그리기</a></span>
     </header>
+    <details id="library">
+      <summary>기기에 저장한 촬영 계획</summary>
+      <p>편집 중인 계획은 자동 저장됩니다. 아래 목록은 직접 저장할 때만 바뀝니다.</p>
+      <div class="tools">
+        <label>계획 이름<input id="planName" maxlength="60" autocomplete="off"></label>
+        <button id="saveNew">현재 계획 새로 저장</button>
+      </div>
+      <div class="tools" id="planActions" hidden>
+        <label>저장한 계획<select id="savedPlans"></select></label>
+        <button id="openPlan">열기</button>
+        <button id="copyPlan">복제</button>
+        <button id="renamePlan">이름 변경</button>
+        <button id="replacePlan">현재 내용으로 덮어쓰기</button>
+      </div>
+      <p id="libraryStatus" role="status"></p>
+    </details>
     <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 아래에서 해당 지점의 좌표와 해발을 바꿀 수 있습니다. 이 브라우저에 자동 저장됩니다.</p>
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">

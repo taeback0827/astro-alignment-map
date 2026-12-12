@@ -97,8 +97,97 @@ function readStored() {
   }
 }
 
+function setupLibrary() {
+  const key = "namedShootingPlans";
+  const list = document.querySelector("#savedPlans");
+  const name = document.querySelector("#planName");
+  const status = document.querySelector("#libraryStatus");
+  let records = [];
+
+  function message(text, error = false) {
+    status.classList.toggle("error", error);
+    status.textContent = text;
+  }
+
+  function render(items, index) {
+    records = items;
+    list.replaceChildren(...items.map(({ name, plan }, i) =>
+      new Option(`${i + 1}. ${name} · ${plan.date} ${plan.startTime} · ${plan.focalLengthMm} mm`, i)));
+    document.querySelector("#planActions").hidden = !items.length;
+    list.selectedIndex = index;
+    name.value = items[index]?.name ?? "";
+  }
+
+  function load() {
+    try {
+      const items = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (Array.isArray(items) && items.every(item => typeof item?.name === "string" && item.plan?.options))
+        return items;
+    } catch { /* 저장소 접근 제한 또는 손상된 목록 */ }
+    message("목록을 읽지 못해 저장하지 못했습니다. 브라우저 저장소를 확인하세요.", true);
+    return null;
+  }
+
+  list.onchange = () => {
+    name.value = records[list.selectedIndex].name;
+    message("계획 이름을 고친 뒤 ‘이름 변경’을 누르세요.");
+  };
+  function act(action) {
+    const items = load();
+    if (!items) return;
+    let index = list.selectedIndex;
+    const selected = items[index];
+    if (action !== "saveNew" && JSON.stringify(selected) !== JSON.stringify(records[index])) {
+      render(items, 0);
+      message("다른 창에서 목록이 바뀌었습니다. 계획을 다시 선택하세요.", true);
+      return;
+    }
+    if (action === "openPlan") {
+      if (!confirm(`‘${selected.name}’을 열면 현재 편집 내용이 바뀝니다. 따로 저장하지 않은 변경을 버리고 열까요?`)) return;
+      if (saveOptions(selected.plan)) location.reload();
+      else message("현재 계획을 저장하지 못했습니다. 편집 내용을 유지합니다.", true);
+      return;
+    }
+    const title = name.value.trim();
+    if ((action === "saveNew" || action === "renamePlan") && !title) {
+      message("계획 이름을 입력하세요.", true);
+      name.focus();
+      return;
+    }
+    if ((action === "saveNew" || action === "replacePlan") && !currentPlan) {
+      message("전경과 촬영 조건을 확인한 뒤 저장하세요.", true);
+      return;
+    }
+    if (action === "saveNew") {
+      index = items.push({ name: title, plan: currentPlan }) - 1;
+    } else if (action === "copyPlan") {
+      index = items.push({ name: `${selected.name.slice(0, 56)} 복사본`, plan: selected.plan }) - 1;
+    } else if (action === "renamePlan") {
+      selected.name = title;
+    } else {
+      if (!confirm(`${index + 1}. ‘${selected.name}’을 현재 편집 내용으로 덮어쓸까요?`)) return;
+      selected.plan = currentPlan;
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify(items));
+    } catch {
+      message("저장하지 못했습니다. 기존 목록은 그대로입니다. 저장 공간과 권한을 확인하세요.", true);
+      return;
+    }
+    render(structuredClone(items), index);
+    message(`‘${items[index].name}’을 저장했습니다. 편집 중인 계획은 그대로입니다.`);
+  }
+
+  for (const button of document.querySelectorAll("#library button")) {
+    button.onclick = () => act(button.id);
+  }
+  const items = load();
+  if (items) render(items, 0);
+}
+
 const form = document.querySelector("#plan");
 if (form) {
+  setupLibrary();
   const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
   const frame = document.querySelector("#frame");
   const marker = document.querySelector("#marker");
