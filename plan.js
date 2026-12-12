@@ -27,6 +27,12 @@ function readStored() {
     const plan = JSON.parse(localStorage.getItem(key));
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    if (plan.placement) {
+      const { x, y, gap, unit, segment } = plan.placement;
+      if (![x, y, gap].every(Number.isFinite) || !["deg", "diameter"].includes(unit)) return null;
+      if (segment && (!Array.isArray(segment) || segment.length > 65 ||
+          segment.some(p => !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)))) return null;
+    }
     if (plan.options) {
       const { points, mode, editing, nextId } = plan.options;
       if (!Array.isArray(points) || points.length > 4 || !["single", "each"].includes(mode)
@@ -78,11 +84,13 @@ if (form) {
     const roof = saved.foreground === "building";
     const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
     const count = shape.vertices?.length ?? 0;
-    const fixed = shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
+    const segment = shape.rule === "segment" && shape.segment;
+    const fixed = segment ? segment.point : shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
     const describe = ([lat, lon, z]) => `${lat}°, ${lon}° · 해발 ${z} m`;
     const hasPoint = Array.isArray(fixed) && fixed.length === 3 && fixed.every(Number.isFinite);
     const rule = {
       fixed: `${shape.index === -1 ? "채택점" : `${shape.index + 1}번 꼭짓점`} 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
+      segment: segment && `실제 선분 ${segment.start + 1}번 → ${segment.end + 1}번 · ${+(segment.ratio * 100).toFixed(5)}% · ${hasPoint ? describe(fixed) : "높이 미확인"}`,
       highest: `보이는 최고점 · 동점이면 ${shape.tie === "right" ? "오른쪽" : "왼쪽"}`,
       position: `보이는 윤곽의 왼쪽에서 ${shape.percent}%`,
       any: "구간 안 어디든",
@@ -92,7 +100,7 @@ if (form) {
       (incomplete ? " · 정렬 지도에서 꼭짓점을 더 지정하세요." : "");
     const point = hasPoint ? fixed : [saved.latitude, saved.longitude, saved.elevationM];
     document.querySelector("#pointInfo").textContent =
-      `저장한 형상과 선택 규칙을 지우고 ${hasPoint ? "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
+      `저장한 형상과 선택 규칙을 지우고 ${hasPoint ? segment ? "고정한 선분 위치" : "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
     document.querySelector("#usePoint").onclick = () => {
       if (!currentPlan) {
         form.querySelector(":invalid")?.focus();
@@ -181,6 +189,13 @@ if (form) {
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
+      if (saved.placement && plan.target === "moon") {
+        if (plan.offsetXDeg === saved.offsetXDeg && plan.offsetYDeg === saved.offsetYDeg) {
+          plan.placement = saved.placement;
+        } else {
+          plan.moonCriterion = "center";
+        }
+      }
       if (shape) {
         plan.shape = shape;
         plan.options = saved.options;
