@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch } from "../alignment.mjs";
-import { alignment, pixel, refineRow, sight, sightSections, terrainDepths, viewpoint } from "../alignment.js";
+import { alignment, pixel, refineRow, sight, sightSections, terrain, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project, skyBetween } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
 
@@ -94,6 +94,37 @@ test("표고를 읽은 셀 안쪽이 아니라 단면 검사 거리에 지도 �
   for (const point of [...depth.samples, ...front.samples.slice(1)]) {
     assert.ok(Math.abs(point.lat / metre - point.m) < 1e-6);
   }
+});
+
+test("구역 밖 전경과 천체 시선이 지나는 타일만 더 읽고 짧은 대각선 결측을 구별한다", async t => {
+  const keys = [];
+  const tile = Array(256).fill(Array(256).fill("0").join(",")).join("\n");
+  t.mock.method(globalThis, "fetch", async url => {
+    const key = url.split("/11/")[1];
+    keys.push(key);
+    return key === "1811/807.txt" ? new Response(null, { status: 404 }) : new Response(tile);
+  });
+  const lat = 35.360738, lon = 138.727373;
+  const west = { ...plan, latitude: lat, longitude: 138.427373, elevationM: 3776 };
+  const height = await terrain(lat, lon);
+  keys.length = 0;
+  const camera = viewpoint(west, lat, lon, height);
+  // 방위 324.6959°에서 33120 m는 1812/807, 33126~33131 m는
+  // 1811/807, 33150 m는 1811/806이다. 양 끝 표본으로는 결측을 놓친다.
+  const diagonal = { azimuth: 324.6959, altitude: 4 };
+  sightSections(camera, diagonal, false, 34000);
+  await height.load();
+  assert.deepEqual(keys.sort(), ["1811/806.txt", "1811/807.txt", "1811/808.txt"]);
+  assert.equal(height(lat, west.longitude), 0);
+  const site = viewpoint(west, lat, lon, height);
+  assert.equal(site.foreground, "통과");
+  const [front, sky] = sightSections(site, diagonal, false, 34000);
+  assert.equal(front.gaps.length, 0);
+  assert.equal(sky.trace.state, "자료 부족");
+  assert.equal(sky.trace.partial.checkedM, 33120);
+  assert.ok(sky.gaps[0].m > 33125 && sky.gaps[0].m < 33132);
+  assert.equal(sky.samples.at(-1).height, 0);
+  assert.equal(height.load(), undefined);
 });
 
 test("기울어진 사진의 시선과 두 둔덕의 진입·이탈을 거리순으로 복원한다", () => {
@@ -354,6 +385,33 @@ test("후지산 지형 표본에서 달의 방향과 중심 겹침을 구별", (
   const centered = alignment({ ...fuji, offsetYDeg: 0, toleranceDeg: 4 }, site, sample);
   assert.equal(centered.state, "불일치");
   assert.equal(centered.error, undefined);
+});
+
+const wide = { ...plan, elevationM: 1.68, focalLengthMm: 18, offsetXDeg: 44.72,
+  offsetYDeg: 31, toleranceDeg: 0.01, mode: "outline" };
+const dist = 0.0024700232794489492;
+
+test("광각 사진 모서리에서 달 중심은 들어와도 오른쪽 끝은 45.012926°로 잘린다", () => {
+  const site = viewpoint(wide, 0, 0, () => 0);
+  const position = { azimuth: 44.7200261521912, altitude: 23.119823221311183, dist };
+  assert.equal(alignment({ ...wide, mode: "center" }, site, sample, position).state, "일치");
+  assert.equal(alignment(wide, site, sample, position).state, "불일치");
+});
+
+test("광각 사진 네 변에서 달 원반이 접하는 위치 바로 안팎을 구분한다", () => {
+  // 아래쪽 경계도 지평선 위에 두고, 원반이 닿는 중심 투영각에서 0.0001°씩 옮긴다.
+  const site = { ...viewpoint(wide, 0, 0, () => 0), alt: 50 };
+  const rad = Math.PI / 180;
+  for (const sign of [-1, 1]) {
+    for (const delta of [-0.0001, 0.0001]) {
+      for (const [x, y] of [[sign * (44.707064 + delta), 31], [40, sign * (33.361093 + delta)]]) {
+        const { az, alt } = photoDirection(site, Math.tan(x * rad), -Math.tan(y * rad), 1);
+        const frame = { ...wide, offsetXDeg: x, offsetYDeg: y };
+        const result = alignment(frame, site, sample, { azimuth: az, altitude: alt, dist });
+        assert.equal(result.state, delta < 0 ? "일치" : "불일치", `(${x}°, ${y}°)`);
+      }
+    }
+  }
 });
 
 const moon = { ...m31, target: "moon", focalLengthMm: 200, offsetYDeg: 0, toleranceDeg: 4 };
