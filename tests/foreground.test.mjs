@@ -5,6 +5,7 @@ import { alignment, sightSections } from "../alignment.js";
 import { match, profile } from "../foreground.js";
 import { outlineSuggestions, terrainSuggestions } from "../ridge.js";
 import { buildings, latLon } from "../roof.js";
+import { boundaryError } from "../shape-map.js";
 
 globalThis.Astronomy = Astronomy;
 const m = 1 / 111195;
@@ -15,6 +16,21 @@ const plan = {
 };
 const south = { lat: 0, lon: 0 };
 const time = new Date("2026-12-20T13:40Z");
+
+test("경계 오류는 문제 번호를 가리키고 같은 위치의 서로 다른 높이는 보존한다", () => {
+  const a = [0, 0, 10], b = [0, 1, 11], c = [1, 1, 12], d = [1, 0, 13];
+  const check = vertices => boundaryError({ type: "area", vertices });
+  assert.match(check([a, b]), /3번/);
+  assert.match(check([a, b, b, c]), /2–3번.*중복/);
+  assert.match(check([a, b, c, a]), /4–1번.*중복/);
+  assert.match(check([a, b, [0, 2, 12]]), /면적이 0/);
+  assert.match(check([a, c, b, d]), /1–2번.*3–4번.*교차/);
+  assert.match(check([a, b, d, c]), /2–3번.*4–1번.*교차/);
+  const vertical = [a, b, [0, 1, 15], c, d];
+  assert.equal(check(vertical), "");
+  assert.deepEqual(vertical.slice(1, 3), [[0, 1, 11], [0, 1, 15]]);
+  assert.equal(boundaryError({ type: "line", vertices: [a, c, b, d] }), "");
+});
 
 test("높이 누락 너머를 잇지 않고 해발 동점과 평탄부를 그린 순서대로 남긴다", () => {
   const vertices = [6, 3, 7, 7, 7, 3, 6, null, 1, 7].map((z, i) => [0, i * m, z]);

@@ -57,6 +57,19 @@
         <div id="drawing" hidden>
           <div class="tools">
             <label>지도 클릭 <select id="vertex"></select></label>
+            <button id="deleteVertex" disabled>선택한 점 삭제</button>
+            <label>변 <select id="edge"></select></label>
+            <button id="insertVertex" disabled>중간점 삽입</button>
+          </div>
+          <dialog id="pinDelete" aria-labelledby="deleteTitle">
+            <p id="deleteTitle"></p>
+            <div class="tools">
+              <label>새 기준 <select id="replacement"></select></label>
+              <button id="confirmDelete" disabled>변경 후 삭제</button>
+              <button id="cancelDelete" autofocus>취소</button>
+            </div>
+          </dialog>
+          <div class="tools">
             <label>높이 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
             <label>해발 m <input type="number" id="z" step="any" placeholder="미확인"></label>
             <label>높이 오차 ±m <input type="number" id="dz" min="0" step="any"></label>
