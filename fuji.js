@@ -44,7 +44,15 @@ async function load() {
   }
   const query = new URLSearchParams(location.search);
   const criterion = form.elements.moonCriterion;
+  const { tripodM, errorM } = form.elements;
   const tolerance = form.elements.contactToleranceDeg;
+  for (const field of [tripodM, errorM, tolerance]) {
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      field.blur();
+    });
+  }
   const moon = plan.target === "moon";
   $("#moon-rule").hidden = criterion.disabled = !moon;
   for (const field of form.querySelectorAll("[name]")) {
@@ -63,19 +71,37 @@ async function load() {
   $("#survey").hidden = false;
   if (moon) readCriterion();
   if (!form.reportValidity()) {
-    status.textContent = "구역 좌표를 확인하세요.";
+    status.textContent = "구역 좌표와 높이 입력을 확인하세요.";
     return;
   }
   const lat = form.elements.lat.valueAsNumber;
   const lon = form.elements.lon.valueAsNumber;
-  criterion.disabled = tolerance.disabled = true;
+  const resolution = Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
+  $("#sampling").textContent = `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 시선 검사 간격 30 m · ` +
+    "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
+  criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   const height = await terrain(lat, lon);
+  tripodM.disabled = errorM.disabled = false;
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const sites = Array.from({ length: 77 }, (_, i) => viewpoint(plan,
+  const survey = () => Array.from({ length: 77 }, (_, i) => viewpoint(plan,
     lat + (3 - Math.floor(i / 11)) * 250 / 111195,
-    lon + (i % 11 - 5) * 250 / (111195 * Math.cos(lat * Math.PI / 180)), height));
+    lon + (i % 11 - 5) * 250 / (111195 * Math.cos(lat * Math.PI / 180)), height,
+    tripodM.valueAsNumber, errorM.valueAsNumber));
+  let sites = survey();
+  function heights(site) {
+    return Number.isFinite(site.eye)
+      ? `지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
+      : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
+  }
+  function clearance(name, trace) {
+    const gap = Math.min(trace.clearanceM, trace.sameCellM);
+    const value = trace.missing || !Number.isFinite(gap) ? "미확인" : `${gap.toFixed(3)}\u00a0m`;
+    const range = trace.range === "경계" ? "경계 (통과·가림 모두 가능)" : trace.range;
+    return `${name} 시선 여유 ${value} · 기준 ${trace.state} · ` +
+      (range ? `±${errorM.valueAsNumber}\u00a0m 가정 시 ${range}` : "수직 오차 미확인");
+  }
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames;
@@ -165,7 +191,7 @@ async function load() {
   }
   for (const [i, site] of sites.entries()) {
     const dot = document.createElement("button");
-    const shade = Math.max(55, 98 - site.eye / 70);
+    const shade = Math.max(55, 98 - site.ground / 70);
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
@@ -176,9 +202,9 @@ async function load() {
         access: "접근·야간 개방 미확인 · 건물 미확인",
         errorAt: m => frames.get(m)[i].error,
         view(m) {
+          const site = sites[i];
           const r = frames.get(m)[i];
-          const eye = Number.isFinite(site.eye) ? `해발 ${site.eye.toFixed(2)} m` : "해발 미확인";
-          const direction = `눈높이 1.6 m (${eye}) · 전경 방위 ${site.az.toFixed(3)}°`;
+          const direction = `${heights(site)} · 전경 방위 ${site.az.toFixed(3)}°`;
           if (!site.observer) return {
             state: r.state, direction: `${direction} · 지형 미확인`, error: "정렬 오차 미확인",
           };
@@ -259,7 +285,9 @@ async function load() {
         : state === "반경 밖" ? "outside" : state === "불일치" || state === "윤곽 잘림" ? "" : "unknown";
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
-      dot.title = `${coordinates(sites[i])} · ${state}`;
+      const boundary = sites[i].trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
+      dot.classList.toggle("boundary", boundary);
+      dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "");
       dot.setAttribute("aria-label", dot.title);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
@@ -277,9 +305,13 @@ async function load() {
     scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     $("#detail").textContent = "";
+    $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {
       const r = frame[selected];
-      $("#detail").textContent = `지면 ${(site.eye - 1.6).toFixed(2)} m · 전경 ${site.foreground} ` +
+      const sky = r.trace ?? r.skyTrace;
+      $("#clearance").textContent += "\n" + clearance("전경", site.trace) +
+        (sky ? "\n" + clearance(target, sky) : "");
+      $("#detail").textContent = `전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
       if (moon) $("#detail").textContent += ` · ${errors(r)}`;
@@ -309,6 +341,16 @@ async function load() {
     }
   }
   period.onchange = () => calculate().catch(reportError);
+  tripodM.onchange = errorM.onchange = () => {
+    if (!tripodM.reportValidity() || !errorM.reportValidity()) {
+      tripodM.value = sites[0].tripodM;
+      errorM.value = Number.isFinite(sites[0].errorM) ? sites[0].errorM : "";
+      return;
+    }
+    resetScan();
+    sites = survey();
+    calculate(slider.valueAsNumber).catch(reportError);
+  };
   criterion.onchange = tolerance.onchange = () => {
     resetScan();
     readCriterion();

@@ -19,6 +19,14 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #grid .unknown::before, .legend .unknown::before { background: repeating-linear-gradient(135deg, white 0 3px, #475f66 3px 5px); }
 #grid .outside::before, .legend .outside::before { height: 1px; border: 0; background: #465f62; }
 #detail { font-size: 14px; line-height: 1.7; }
+#sampling, #clearance { font-size: 14px; line-height: 1.6; text-align: left; }
+#clearance { white-space: pre-line; font-weight: bold; word-break: keep-all; }
+#grid .boundary { position: relative; }
+#grid .boundary::after, .legend .boundary::before {
+  content: ""; width: 8px; height: 8px; border: 1px solid #5b3900; border-radius: 1px;
+  background: #ffcb55; transform: rotate(45deg);
+}
+#grid .boundary::after { position: absolute; top: 2px; right: 2px; }
 #scan { width: auto; padding: 8px 14px; margin-top: 12px; word-break: keep-all; }
 #precision { line-height: 1.7; font-variant-numeric: tabular-nums; }
 #precision:not(:empty) { margin-top: 8px; }

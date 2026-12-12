@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment, viewpoint } from "../alignment.js";
+import { alignment, sight, viewpoint } from "../alignment.js";
 import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
@@ -13,6 +13,47 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+test("300 m 앞 1.6 m 능선: 지상 높이와 장애물 표고 오차를 분리한다", () => {
+  const profile = lat => Math.abs(lat / metre - 300) < 1 ? 1.6 : 0;
+  for (const [height, state] of [[1.2, "가림"], [2, "통과"], [1.6, "통과"]]) {
+    const site = viewpoint({ ...plan, cameraM: 900 }, 0, 0, profile, height);
+    assert.equal(site.eye, height);
+    const trace = sight(site, 0, 0, 600, false);
+    assert.equal(trace.state, state);
+    // 구면과 수평선의 차이는 300 m에서 약 7 mm다.
+    assert.ok(Math.abs(trace.clearanceM - (height - 1.6 + 0.007)) < 0.001);
+    assert.equal(trace.range, undefined);
+    if (height === 1.6) {
+      assert.equal(sight(site, 0, 0, 600, false, 0.5).range, "경계");
+      assert.equal(sight(site, 0, 0, 600, false, 0).range, "통과");
+    }
+  }
+});
+
+test("표고 누락 뒤에도 시선을 확실히 막는 능선은 가림으로 남긴다", () => {
+  const site = viewpoint(plan, 0, 0, lat => {
+    const distance = Math.round(lat / metre);
+    return distance === 300 ? NaN : distance === 450 ? 3 : 0;
+  });
+  const trace = sight(site, 0, 0, 600, false, 0.5);
+  assert.equal(trace.state, "가림");
+  assert.equal(trace.range, "가림");
+  assert.equal(trace.lastM, 450);
+  assert.equal(trace.missing, true);
+});
+
+test("첫 가림 뒤 더 높은 능선이나 결측이 있으면 경계로 단정하지 않는다", () => {
+  for (const [next, expected] of [[3, "가림"], [NaN, "미확인"]]) {
+    const site = viewpoint(plan, 0, 0, lat => {
+      const m = Math.round(lat / metre);
+      return m === 300 ? 1.8 : m === 450 ? next : 0;
+    });
+    const trace = sight(site, 0, 0, 600, false, 0.5);
+    assert.equal(trace.lastM, 300);
+    assert.equal(trace.range, expected);
+  }
+});
 
 test("정오를 걸친 접촉과 양쪽 정각 표본이 놓친 접촉을 초 단위로 찾는다", () => {
   const noon = 12 * 3600;

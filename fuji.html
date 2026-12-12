@@ -32,12 +32,20 @@
         <label id="contact" hidden>접촉 허용 오차 (°)
           <input name="contactToleranceDeg" type="number" min="0" max="0.2" step="any" required value="0.02" disabled>
         </label>
+        <label>카메라 지상 높이 (m)
+          <input name="tripodM" type="number" min="0" step="any" required value="1.6">
+        </label>
+        <label>장애물 표고 오차 가정 (±m)
+          <input name="errorM" type="number" min="0" step="any" placeholder="미확인">
+        </label>
       </form>
+      <p id="sampling"></p>
       <div class="scale"><span>↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
       <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>
       <div class="legend">
         <span id="status" role="status">지형 불러오는 중</span>
         <span class="blocked">가림</span><span class="unknown">미확인</span>
+        <span class="boundary">경계 · 통과와 가림 모두 가능</span>
         <span class="outside">반경 밖</span><span class="deck">고정 위치</span>
       </div>
       <div class="controls">
@@ -51,13 +59,14 @@
       <p id="light" hidden></p>
       <section id="fixed" aria-label="고정 위치의 촬영 시간">
         <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
+        <div id="clearance"></div>
         <div id="detail"></div>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
         <div id="precision" role="status"></div>
       </section>
-      <p>사이에 있는 땅은 미검사입니다. 눈높이 1.6 m · 1분 간격 · 대기 굴절 제외 · 건물과 현장 접근, 밝기 및 날씨 미확인</p>
+      <p>사이에 있는 땅은 미검사입니다. 1분 간격 · 대기 굴절 제외 · 건물과 현장 접근, 밝기 및 날씨 미확인</p>
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
         <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
     </section>
