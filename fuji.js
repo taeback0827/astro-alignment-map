@@ -1,7 +1,7 @@
 import { readPlan, storePlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
 import { terrain, viewpoint, alignment, skyEdge } from "./alignment.js";
-import { playback, rangesBetween } from "./timeline.js";
+import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
@@ -98,6 +98,76 @@ async function load() {
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames, previous;
+  function resultAt(i, time) {
+    return profiles ? match(plan, profiles[i], time) : alignment(plan, sites[i], time);
+  }
+  let seconds = [];
+  const scan = $("#scan");
+  const precision = $("#precision");
+  const scanLabel = scan.textContent;
+  let pendingScan;
+  function cancelScan() {
+    pendingScan = undefined;
+    scan.textContent = scanLabel;
+  }
+  function resetScan() {
+    cancelScan();
+    seconds = [];
+    precision.replaceChildren();
+  }
+  function stamp(s) {
+    return label(Math.floor(s / 60)).replace(/^\d\d:\d\d/, time =>
+      `${time}:${String(s % 60).padStart(2, "0")}`);
+  }
+  function showScan() {
+    const { checked, windows, missing } = moonWindows(seconds);
+    precision.replaceChildren();
+    function line(text) {
+      const row = document.createElement("div");
+      row.textContent = text;
+      precision.append(row);
+    }
+    const spans = ranges => ranges.map(r => `${stamp(r.start)}–${stamp(r.end)}`).join(", ");
+    line("1초 간격 · 검사 완료 " + (spans(checked) || "없음"));
+    if (missing.length) line("자료 부족 · 미확인 " + spans(missing));
+    if (checked.length && !windows.length) line("검사한 범위에서 일치 없음");
+    for (const { start, best, end, startKnown, endKnown } of windows) {
+      const from = startKnown ? "시작" : "시작 미확인 · 첫 일치";
+      const to = endKnown ? "종료" : "마지막 일치";
+      line(`${from} ${stamp(start)} · 최소 오차 ${stamp(best)} · ${to} ${stamp(end)}` +
+        (endKnown ? "" : " · 종료 미확인"));
+    }
+  }
+  scan.onclick = async () => {
+    if (pendingScan) return cancelScan();
+    if (!moon || selected === undefined) return;
+    pause();
+    const first = Number(slider.min) * 60;
+    const until = (Number(slider.max) + 1) * 60;
+    const midnight = day[0].time.getTime();
+    const batch = [];
+    pendingScan = batch;
+    let lastPaint = performance.now();
+    try {
+      for (let s = first; s < until; s++) {
+        const result = resultAt(selected, new Date(midnight + s * 1000));
+        batch.push(result.state === "자료 부족" ? undefined : result.error ?? null);
+        if (performance.now() - lastPaint > 32) {
+          scan.textContent = `탐색 중 ${Math.floor(100 * batch.length / (until - first))}% · 취소`;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (pendingScan !== batch) return;
+          lastPaint = performance.now();
+        }
+      }
+      // 취소된 구간의 일부만 이전 검사에 섞이지 않도록 완료 후 반영.
+      batch.forEach((value, index) => { seconds[first + index] = value; });
+      showScan();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      if (pendingScan === batch) cancelScan();
+    }
+  };
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
@@ -176,6 +246,7 @@ async function load() {
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
+      if (selected !== i) resetScan();
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
@@ -209,6 +280,7 @@ async function load() {
     grid.append(dot);
   }
   $("#clear").onclick = () => {
+    resetScan();
     selected = undefined;
     compare(null);
     show();
@@ -245,6 +317,7 @@ async function load() {
     $("#delta").textContent = parts.join(" · ");
   }
   async function calculate(minute = Number(period.value)) {
+    cancelScan();
     const job = ++generation;
     pause();
     const start = Number(period.value);
@@ -266,8 +339,8 @@ async function load() {
     let lastPaint = performance.now();
     for (let m = start; m <= end; m++) {
       const row = [];
-      for (const [i, site] of sites.entries()) {
-        row.push(profiles ? match(plan, profiles[i], day[m].time) : alignment(plan, site, day[m].time));
+      for (const i of sites.keys()) {
+        row.push(resultAt(i, day[m].time));
         if ((shape || plan.target === "M31" && plan.mode === "outline") && performance.now() - lastPaint > 45) {
           slider.disabled = $("#play").disabled = true;
           $("#fixed").hidden = $("#light").hidden = true;
@@ -322,6 +395,7 @@ async function load() {
     $("#clear").disabled = !site;
     if (site) paint($("#preview"), selected, m);
     else $("#preview").hidden = true;
+    scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     $("#detail").textContent = "";
     if (site?.observer) {
@@ -361,6 +435,7 @@ async function load() {
     calculate().catch(reportError);
   };
   function revise() {
+    resetScan();
     if (moon) readCriterion();
     previous = frames;
     $("#storage").textContent = storePlan(plan) ? "" : "저장소 접근 불가 · 변경 사항을 저장하지 못했습니다.";
