@@ -1,5 +1,6 @@
 import { showForecast } from "./forecast.js";
 import { editPoints } from "./points.js";
+import { verifiedRoof } from "./roof-pick.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -17,7 +18,7 @@ export function readPlan() {
   const plan = readStored();
   if (!plan?.options || plan.shape) return plan;
   const active = plan.options.points.filter(p => p.active);
-  if (active.length !== 1) return null;
+  if (active.length !== 1 || !verifiedRoof(active[0])) return null;
   const { latitude, longitude, elevationM, foreground } = active[0];
   return { ...plan, latitude, longitude, elevationM, foreground };
 }
@@ -122,6 +123,7 @@ if (form) {
       }
       const pointOption = single.options?.points.find(p => p.active);
       if (pointOption) {
+        delete pointOption.roof;
         Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
         single.options.editing = pointOption.id;
       }
@@ -202,6 +204,13 @@ if (form) {
       }
     }
     if (points) plan.options = points.state;
+    const stale = points?.state.points.find(p => (p.active || p.id === points.state.editing) && !verifiedRoof(p));
+    if (stale) {
+      result.textContent = `전경 ${stale.number}번 · 원자료 또는 부위가 달라졌습니다. 지붕점을 다시 확인하고 확정하세요.`;
+      result.classList.add("error");
+      form.dispatchEvent(new Event("planchange"));
+      return;
+    }
     currentPlan = plan;
     stored = storePlan(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,

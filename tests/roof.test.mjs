@@ -4,9 +4,35 @@ import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch } from "../alignment.mjs";
 import { alignment, buildingCheck, viewpoint } from "../alignment.js";
+import { highest, nearby, projectRoof, roofReference, sample, verifiedRoof } from "../roof-pick.js";
 import { buildings, delftGrid, delftHeight, delftScene, latLon, obstruction, skyObstruction, roofSight } from "../roof.js";
 
 globalThis.Astronomy = Astronomy;
+
+test("겹친 처마는 앞에서 뒤 순서로, 지붕 동점은 모두 남기고 첨탑은 따로 고른다", () => {
+  const project = projectRoof([0, 4, 10], 0, 0, 20);
+  const hits = nearby([sample], project, 420, 170, 12);
+  assert.deepEqual(hits.map(p => p.point), [[6, 0, 10], [6, 8, 10]]);
+  assert.deepEqual(nearby([sample], project, 300, 170, 12).map(p => p.point), [[0, 0, 10], [0, 8, 10]]);
+  assert.deepEqual(highest(sample, "roof").map(p => p.point), sample.ring);
+  assert.deepEqual(highest(sample, "building").map(p => p.point), [[0, 4, 14]]);
+  assert.deepEqual(highest(buildings[0], "building"), []);
+  assert.deepEqual(nearby([buildings[2]], project, 300, 170, Infinity), []);
+  const roof = { ...sample, spire: null };
+  for (const [y, expected] of [[-20, 0], [28, 8]]) {
+    assert.deepEqual(highest(roof, "visible", [0, y], 1.65, [roof]).map(p => p.point), [[0, expected, 10]]);
+  }
+});
+
+test("델프트 모서리 중간을 복원하되 같은 평면 좌표의 다른 지붕으로 바꾸지 않는다", () => {
+  const point = [-22.2325, -23.985, 11.286];
+  const [latitude, longitude] = latLon(point);
+  const p = { foreground: "building", latitude, longitude, elevationM: 11.286,
+    roof: roofReference({ id: "33689", kind: "모서리", point }) };
+  assert.ok(verifiedRoof(p));
+  assert.ok(!verifiedRoof({ ...p, roof: { ...p.roof, id: "33690" } }));
+  assert.ok(!verifiedRoof({ ...p, roof: { ...p.roof, source: "다른 판본" } }));
+});
 
 test("같은 평면 좌표의 델프트 지붕 끝을 건물별 NAP 높이로 구별한다", () => {
   const shared = buildings.flatMap(({ id, ring }) => ring

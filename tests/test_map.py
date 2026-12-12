@@ -715,6 +715,40 @@ class MapTests(unittest.TestCase):
         self.page.reload()
         check("복원", 1, "15:00", "건물 가림 · 33689")
 
+    def test_roof_picker_keeps_lower_point(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#roofPicker summary").click()
+        self.q("#roofPitch").fill("90")
+        view = self.q("#roofView")
+        box = view.bounding_box()
+        view.click(position={"x": box["width"] * (300 - 7.548 * 2.6) / 600,
+                             "y": box["height"] * (170 - 24.518 * 2.6) / 340})
+        choices = self.q("#roofChoices button")
+        expect(choices.filter(has_text="33690 꼭짓점")).to_contain_text("11.006")
+        choices.filter(has_text="33689 꼭짓점").click()
+        self.q("#delftTime").click()
+        self.q("#roofYaw").fill("90")
+        self.q("#roofZoom").fill("3")
+        self.q("#cameras button").nth(4).click()
+        expect(self.q("#roofFixed")).to_contain_text("건물 가림 · 33690")
+        self.q("#roofZoom").fill("1")
+        self.page.reload()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33689")
+        point = self.page.evaluate("JSON.parse(localStorage.shootingPlan).options.points[0]")
+        self.assertEqual((point["number"], point["roof"]["id"], point["roof"]["point"]),
+                         (1, "33689", [-7.548, 24.518, 10.771]))
+        self.page.evaluate("""() => {
+          const plan = JSON.parse(localStorage.shootingPlan);
+          plan.options.points[0].roof.source = '다른 판본';
+          localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        expect(self.q("#result")).to_contain_text("다시 확인")
+        expect(self.q("#inspection")).to_be_hidden()
+        self.q("#corners button").nth(2).click()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33689")
+
     def test_roof_plan_and_visibility(self):
         self.settings()
         self.q('[name="foreground"]').select_option("building")
