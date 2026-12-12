@@ -936,7 +936,8 @@ async function load() {
       return tick;
     }));
     const next = new Map();
-    $("#drawing").inert = true;
+    // 새 꼭짓점 입력은 generation을 바꿔 이전 계산을 취소한다. 이전 추천만 잠근다.
+    $("#ridgeSuggestions").inert = true;
     drawMap(null);
     const shape = currentShape() || moon && plan.moonCriterion === "contour";
     profiles = shape ? sites.map(cameraProfile) : null;
@@ -961,7 +962,7 @@ async function load() {
     }
     frames = next;
     checkDates.disabled = false;
-    $("#drawing").inert = false;
+    $("#ridgeSuggestions").inert = false;
     grid.style.visibility = "";
     slider.disabled = $("#play").disabled = $("#fixed").hidden = false;
     jump(minute);
