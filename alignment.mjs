@@ -9,18 +9,39 @@ const unit = p => p.map(v => v / Math.hypot(...p));
 const cross = ([x,y,z],[X,Y,Z]) => [y*Z-z*Y, z*X-x*Z, x*Y-y*X];
 const deg = v => v / rad;
 
-// 사진의 오른쪽·아래쪽 좌표. 뒤에서 카메라를 시계 방향으로 돌리면 장면은 반대로 돈다.
-export function rollPhoto(x, y, rollDeg = 0) {
-  if (!rollDeg) return [x, y];
-  const c = Math.cos(rollDeg * rad), s = Math.sin(rollDeg * rad);
-  return [c * x + s * y, c * y - s * x];
-}
-
-export function inPhoto(plan, x, y, rounding = 0) {
-  if (Math.max(Math.abs(x), Math.abs(y)) >= 90) return false;
-  const [u, v] = rollPhoto(Math.tan(x * rad), -Math.tan(y * rad), plan.rollDeg);
-  return deg(Math.atan(Math.abs(u))) <= deg(Math.atan(plan.sensorWidthMm / (2 * plan.focalLengthMm))) + rounding &&
-    deg(Math.atan(Math.abs(v))) <= deg(Math.atan(plan.sensorHeightMm / (2 * plan.focalLengthMm))) + rounding;
+// 전경을 향한 좌표계에서 상하 회전 후 좌우 회전한다. 전경 (0,0,1)이
+// 센서의 지정 위치에 맺히도록 좌우 회전에 따른 깊이 변화까지 반영한다.
+export function framing(plan) {
+  const { frameX = 50, frameY = 50, sensorWidthMm, sensorHeightMm, focalLengthMm: focal } = plan;
+  // 뒤에서 본 카메라의 시계 방향이 양수다. 지정한 전경 위치를 먼저 수평 좌표로 되돌린다.
+  const roll = (plan.rollDeg ?? 0) * rad;
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  const u = (frameX / 100 - 0.5) * sensorWidthMm;
+  const v = (frameY / 100 - 0.5) * sensorHeightMm;
+  const yaw = Math.atan((cr * u - sr * v) / focal);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const pitch = Math.atan((sr * u + cr * v) * c / focal);
+  const a = Math.cos(pitch), b = Math.sin(pitch);
+  function rotate(x, y, z) {
+    const depth = b * y + a * z;
+    const right = c * x + s * depth, up = a * y - b * z;
+    return [cr * right - sr * up, sr * right + cr * up, c * depth - s * x];
+  }
+  function inverse(x, y, z) {
+    const right = cr * x + sr * y, up = cr * y - sr * x;
+    const depth = c * z + s * right;
+    return [c * right - s * z, a * up + b * depth, a * depth - b * up];
+  }
+  function project(x, y) {
+    if (Math.abs(x) >= 90 || Math.abs(y) >= 90) return;
+    const [u, v, z] = rotate(Math.tan(x * rad), Math.tan(y * rad), 1);
+    if (z > 0) return [focal * u / z, -focal * v / z];
+  }
+  function offsets(u, v) {
+    const [x, y, z] = inverse(u, -v, focal);
+    if (z > 0) return [deg(Math.atan2(x, z)), deg(Math.atan2(y, z))];
+  }
+  return { rotate, inverse, project, offsets, pitch, c, s, cr, sr };
 }
 
 function basis(lat, lon) {
@@ -119,7 +140,13 @@ export function createSearch(plan) {
     throw new Error("경도, 허용 오차, 렌즈와 센서 크기를 확인하세요.");
   if (Math.abs(latitude)>83 || radiusKm>100 || radiusKm<=0)
     throw new Error("위도 ±83° 이내, 반경 100 km 이내의 구역을 선택하세요.");
-  if (!inPhoto(plan,x,y)) throw new Error("천체 중심을 화각 안에 놓으세요.");
+  const lens = framing(plan);
+  function inside(dx,dy) {
+    const p = lens.project(dx,dy);
+    return p && Math.abs(p[0]) <= sensorWidthMm/2 + focalLengthMm*epsilon*rad &&
+      Math.abs(p[1]) <= sensorHeightMm/2 + focalLengthMm*epsilon*rad;
+  }
+  if (!inside(x,y)) throw new Error("천체 중심을 화각 안에 놓으세요.");
   if (plan.mode==="outline") throw new Error("전체 윤곽은 아직 판정할 수 없습니다. 중심 정렬로 바꿔 주세요.");
   const anchor = ecef(latitude,longitude,elevationM);
   const {up,east,north} = basis(latitude,longitude);
@@ -199,15 +226,14 @@ export function createSearch(plan) {
   function offset(s,i,n) {
     const a = 2*Math.PI*i/n, cx = Math.cos(a), cy = Math.sin(a);
     const r = Math.min(limit(s),tol/Math.max(Math.abs(cx),Math.abs(cy)));
-    const point = t => [x+t*cx,y+t*cy];
-    if (inPhoto(plan,...point(r))) return point(r);
-    // 회전한 센서 경계와 허용 범위가 만나는 지점까지 중심에서 이동한다.
     let lo=0, hi=r;
-    for (let j=0;j<32;j++) {
+    if (inside(x+r*cx,y+r*cy)) return [x+r*cx,y+r*cy];
+    for (let j=0;j<24;j++) {
       const mid=(lo+hi)/2;
-      if (inPhoto(plan,...point(mid))) lo=mid; else hi=mid;
+      if (inside(x+mid*cx,y+mid*cy)) lo=mid;
+      else hi=mid;
     }
-    return point(lo);
+    return [x+lo*cx,y+lo*cy];
   }
   function candidate(s) {
     const center = solve(s,x,y);
@@ -239,7 +265,7 @@ export function createSearch(plan) {
     return ring;
   }
   function accepted(s,p) {
-    if (!p || !inPhoto(plan,p.x,p.y,epsilon)) return null;
+    if (!p || !inside(p.x,p.y)) return null;
     return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
   }
   const matches = (s,ll) => accepted(s,project(s,ll));

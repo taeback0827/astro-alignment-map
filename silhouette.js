@@ -1,34 +1,38 @@
 import { coverage, ridge, sightSections } from "./alignment.js";
-import { rollPhoto } from "./alignment.mjs";
 import { localPoint, roofBlocker, roofEdges } from "./roof.js";
 
 const rad = Math.PI / 180;
 
 // 센서 중심에서 오른쪽·아래쪽으로 잰 좌표를 촬영지의 방위와 고도로 되돌린다.
-export function photoDirection(site, x, y, focal, rollDeg = 0) {
-  [x, y] = rollPhoto(x, y, -rollDeg);
+export function photoDirection(site, x, y, focal, lens) {
+  if (lens) {
+    [x, y, focal] = lens.inverse(x, -y, focal);
+    y = -y;
+  }
   const sin = Math.sin(site.alt * rad), cos = Math.cos(site.alt * rad);
   const forward = focal * cos + y * sin;
   return { az: site.az + Math.atan2(x, forward) / rad,
     alt: Math.atan2(focal * sin - y * cos, Math.hypot(x, forward)) / rad };
 }
 
-// 광축은 선택한 전경점, +x는 오른쪽, +y는 사진 아래쪽이다.
-export function project(site, { az, alt }, focal, rollDeg = 0) {
+// 전경 기준 방향을 광축으로 회전한다. +x는 오른쪽, +y는 사진 아래쪽이다.
+export function project(site, { az, alt }, focal, lens) {
   const d = (az - site.az) * rad, h = alt * rad, f = site.alt * rad;
   const ahead = Math.cos(h) * Math.cos(d);
-  const depth = Math.sin(h) * Math.sin(f) + ahead * Math.cos(f);
+  let depth = Math.sin(h) * Math.sin(f) + ahead * Math.cos(f);
+  let x = Math.cos(h) * Math.sin(d), y = Math.sin(h) * Math.cos(f) - ahead * Math.sin(f);
+  if (lens) [x, y, depth] = lens.rotate(x, y, depth);
   if (depth <= 0) return;
   const k = focal / depth;
-  return rollPhoto(k * Math.cos(h) * Math.sin(d), k * (ahead * Math.sin(f) - Math.sin(h) * Math.cos(f)), rollDeg);
+  return [k * x, -k * y];
 }
 
 // 지점이 아닌 사진 속 방향이다. 초점거리로 나눈 센서 좌표에서 비율을 적용한다.
-export function skyBetween(site, left, right, ratio, gap) {
+export function skyBetween(site, left, right, ratio, gap, lens) {
   for (const [side, edge] of [["왼쪽", left], ["오른쪽", right]]) {
     if (edge.foreground !== "통과") return { reason: `${side} 경계 ${edge.foreground}` };
   }
-  const a = project(site, left, 1), b = project(site, right, 1);
+  const a = project(site, left, 1, lens), b = project(site, right, 1, lens);
   if (!a || !b) return { reason: "경계가 카메라 뒤에 있습니다." };
   if (Math.abs(b[0] - a[0]) < 1e-9) return { reason: "두 경계가 겹칩니다." };
   if (a[0] > b[0]) return { reason: "좌우 경계의 순서가 바뀌었습니다." };
@@ -37,12 +41,12 @@ export function skyBetween(site, left, right, ratio, gap) {
   // 윤곽과 간격을 반영한 방향이 원래 열에 돌아오는지 확인한다.
   let y = 0;
   for (let i = 0; i < 12; i++) {
-    const { az } = photoDirection(site, x, y, 1);
+    const { az } = photoDirection(site, x, y, 1, lens);
     const line = ridge(site, az);
     if (line.missing || !line.edges.length) return { reason: "윤곽 표고 미확인" };
     const alt = line.edges[0] + gap;
     const sky = { az: (az + 360) % 360, alt };
-    const p = project(site, sky, 1);
+    const p = project(site, sky, 1, lens);
     if (!p || Math.abs(alt) >= 90) return { reason: "간격이 투영 범위를 벗어납니다." };
     if (Math.abs(p[0] - x) < 1e-8) return sky;
     y = p[1];
@@ -64,19 +68,18 @@ export function centerSight(site, result, contact) {
 
 // 기울어진 사진에서는 같은 방위도 행마다 x가 다르다. 각 화소를 역투영해
 // 그 방향의 가장 가까운 가시 면만 칠하고, 자료 공백을 가로질러 잇지 않는다.
-export function silhouette(site, width, height, focal, rollDeg = 0) {
+export function silhouette(site, width, height, focal, lens) {
   const layer = document.createElement("canvas");
   layer.width = width;
   layer.height = height;
   const ctx = layer.getContext("2d");
   const image = ctx.createImageData(width, height);
-  const sin = Math.sin(site.alt * rad), cos = Math.cos(site.alt * rad);
-  // 센서 네 모서리를 포함하는 수평 좌표 범위에서 지형을 표집한다.
-  const [c, s] = rollPhoto(1, 0, -rollDeg);
-  const span = Math.abs(c) * width + Math.abs(s) * height;
-  const rise = Math.abs(s) * width + Math.abs(c) * height;
-  const near = focal * cos - rise / 2 * Math.abs(sin);
-  const half = near <= 0 ? Math.PI : Math.atan2(span / 2, near);
+  const { pitch = 0, c = 1, s = 0, cr = 1, sr = 0 } = lens ?? {};
+  const sin = Math.sin(site.alt * rad + pitch), cos = Math.cos(site.alt * rad + pitch);
+  const span = Math.abs(cr) * width + Math.abs(sr) * height;
+  const rise = Math.abs(sr) * width + Math.abs(cr) * height;
+  const near = focal * c * cos - rise / 2 * Math.abs(sin) - span / 2 * Math.abs(s * cos);
+  const half = near <= 0 ? Math.PI : Math.atan2(span / 2 * c + focal * Math.abs(s), near);
   const origin = site.scene?.origin ?? (site.buildingTrace && localPoint(site.lat, site.lon));
   // 지형은 사진 한 열당 두 구간으로 방위를 나눈다. 이웃한 능선의 높이는 섞지 않는다.
   const count = Math.ceil(span) * (origin ? 1 : 2);
@@ -90,10 +93,11 @@ export function silhouette(site, width, height, focal, rollDeg = 0) {
   for (let row = 0; row < height; row++) {
     const v = row + 0.5 - height / 2;
     for (let col = 0; col < width; col++) {
-      const u = col + 0.5 - width / 2;
-      const x = c * u - s * v, y = s * u + c * v;
-      const forward = focal * cos + y * sin;
-      const up = focal * sin - y * cos;
+      const dx = col + 0.5 - width / 2;
+      const u = cr * dx - sr * v, y = sr * dx + cr * v;
+      const x = c * u - s * focal, depth = c * focal + s * u;
+      const forward = depth * cos + y * sin;
+      const up = depth * sin - y * cos;
       const ray = rays[Math.round((Math.atan2(x, forward) / half + 1) * count / 2)];
       const alt = Math.atan2(up, Math.hypot(x, forward)) / rad;
       const index = ray.edges.findIndex(edge => edge >= alt);

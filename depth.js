@@ -1,10 +1,12 @@
 import { terrainDepths, viewpoint } from "./alignment.js";
+import { framing } from "./alignment.mjs";
 import { photoDirection, project, skyBetween } from "./silhouette.js";
 
 const $ = id => document.getElementById(id);
 const number = i => i < 20 ? String.fromCodePoint(0x2460 + i) : String(i + 1);
 
 export function depthPicker(plan, pause, confirm) {
+  const lens = framing(plan);
   const photo = $("fixedPhoto"), label = $("depthLabel"), plot = $("depthPlot");
   const canvas = plot.querySelector("canvas"), info = $("depthInfo"), list = $("depthList");
   const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
@@ -14,7 +16,7 @@ export function depthPicker(plan, pause, confirm) {
   const buttons = { ground: $("pinGround"), left: $("pinLeft"), right: $("pinRight") };
 
   function mark(id, ray) {
-    const p = project(site, ray, focal, plan.rollDeg);
+    const p = project(site, ray, focal, lens);
     const el = $(id);
     el.hidden = !p || Math.abs(p[0]) > width / 2 || Math.abs(p[1]) > height / 2;
     if (el.hidden) return " · 사진 화각 밖";
@@ -41,7 +43,7 @@ export function depthPicker(plan, pause, confirm) {
       result.textContent = "가로 비율(0~100%)과 상하 간격을 입력하세요.";
       return;
     }
-    const sky = skyBetween(site, view(left), view(right), ratio.valueAsNumber / 100, gap.valueAsNumber);
+    const sky = skyBetween(site, view(left), view(right), ratio.valueAsNumber / 100, gap.valueAsNumber, lens);
     result.textContent = sky.reason ?? (`방위 ${sky.az.toFixed(3)}° · 고도 ${sky.alt.toFixed(3)}°` +
       (gap.valueAsNumber < 0 ? " · 윤곽 아래" : "") + mark("skyMark", sky));
   }
@@ -80,7 +82,7 @@ export function depthPicker(plan, pause, confirm) {
         el.setAttribute("aria-pressed", String(+el.dataset.depth === i));
       }
     }
-    const p = project(site, direction, focal, plan.rollDeg);
+    const p = project(site, direction, focal, lens);
     const inside = p && Math.abs(p[0]) <= width / 2 && Math.abs(p[1]) <= height / 2;
     label.hidden = !inside || !hit;
     $("useDepth").disabled = !hit;
@@ -184,7 +186,7 @@ export function depthPicker(plan, pause, confirm) {
     if (!site) return;
     const box = photo.getBoundingClientRect();
     inspect(photoDirection(site, ((e.clientX - box.left) / box.width - 0.5) * width,
-      ((e.clientY - box.top) / box.height - 0.5) * height, focal, plan.rollDeg));
+      ((e.clientY - box.top) / box.height - 0.5) * height, focal, lens));
   };
   $("centerRay").onclick = () => inspect(site);
   $("cancelDepth").onclick = () => reset("기존 전경을 유지했습니다.");

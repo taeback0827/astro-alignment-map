@@ -1,5 +1,5 @@
 import { showForecast } from "./forecast.js";
-import { inPhoto, rollPhoto } from "./alignment.mjs";
+import { framing } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
 import { planFiles } from "./plan-file.js";
@@ -62,6 +62,10 @@ function readStored(candidate) {
     const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    if (plan.rollDeg !== undefined && (!Number.isFinite(plan.rollDeg) || Math.abs(plan.rollDeg) > 180)) return null;
+    for (const value of [plan.frameX, plan.frameY]) {
+      if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 100)) return null;
+    }
     const validDirection = d => d == null || (Number.isFinite(d.az) && d.az >= 0 && d.az < 360 &&
       Number.isFinite(d.width) && d.width >= 0 && d.width <= 180);
     if (!validDirection(plan.direction)) return null;
@@ -451,28 +455,29 @@ if (form) {
     frame.style.aspectRatio = `${width} / ${height}`;
     frame.style.width = `min(100%, ${52 * width / height}vh)`;
 
-    // 기준점이 광축에 있을 때 각 축의 각도를 센서 위 백분율로 바꾼다.
-    document.querySelector("#level").style.transform = `rotate(${-plan.rollDeg}deg)`;
     for (const button of form.querySelectorAll("[data-roll]")) {
       button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);
     }
-    const diagonal = Math.hypot(width, height);
-    const limit = angle(diagonal / 2, focal);
-    const position = (offset, size) =>
-      50 + 100 * focal * Math.tan(Math.max(-limit, Math.min(limit, offset)) / degrees) / size;
-    const inside = inPhoto(plan, x, y);
+    document.querySelector("#level").style.transform = `rotate(${-plan.rollDeg}deg)`;
+    frame.style.setProperty("--frame-x", `${plan.frameX}%`);
+    frame.style.setProperty("--frame-y", `${plan.frameY}%`);
+    const lens = framing(plan);
+    const point = lens.project(x, y);
+    const inside = point && Math.abs(point[0]) <= width / 2 && Math.abs(point[1]) <= height / 2;
     marker.hidden = !inside;
-    marker.style.left = `${position(x, width)}%`;
-    marker.style.top = `${position(-y, height)}%`;
-    box.hidden = tolerance === 0 || Math.abs(x) > limit + tolerance || Math.abs(y) > limit + tolerance;
-    box.style.inset = [
-      position(-y - tolerance, height), position(-x - tolerance, width),
-      position(y - tolerance, height), position(x - tolerance, width),
-    ].map(value => `${value}%`).join(" ");
+    if (inside) {
+      marker.style.left = `${50 + 100 * point[0] / width}%`;
+      marker.style.top = `${50 + 100 * point[1] / height}%`;
+    }
+    const clamp = v => Math.max(-89.999999, Math.min(89.999999, v));
+    const corners = [[-1,-1], [1,-1], [1,1], [-1,1]].map(([i, j]) =>
+      lens.project(clamp(x + i * tolerance), clamp(y + j * tolerance))).filter(Boolean);
+    box.setAttribute("points", tolerance ? corners.map(([u, v]) =>
+      `${50 + 100 * u / width},${50 + 100 * v / height}`).join(" ") : "");
 
     const name = plan.target === "moon" ? "달" : "M31";
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
-      : `${name} 중심이 화면 밖입니다. 간격이나 초점거리를 줄이세요.`;
+      : `${name} 중심이 화면 밖입니다. 전경 배치나 초점거리를 조절하세요.`;
     if (shape && inside) {
       result.textContent += " 실제 전경과 천체의 정렬은 정렬 지도에서 확인하세요.";
     } else if (plan.mode === "outline" && inside) {
@@ -484,15 +489,35 @@ if (form) {
     form.dispatchEvent(new Event("planchange"));
   }
 
+  const place = document.querySelector("#placeFront");
+  const hint = document.querySelector("#frameHint");
+  const originalHint = hint.textContent;
+  place.onclick = () => {
+    const placing = frame.classList.toggle("placing");
+    place.setAttribute("aria-pressed", placing);
+    hint.textContent = placing ? "사진을 눌러 전경 십자를 옮기세요. 천체와의 간격은 유지됩니다." : originalHint;
+  };
+  document.querySelector("#resetFront").onclick = () => {
+    form.elements.frameX.value = form.elements.frameY.value = 50;
+    if (frame.classList.contains("placing")) place.click();
+    update();
+  };
   function move(event) {
+    if (!currentPlan) return;
     const rect = frame.getBoundingClientRect();
-    const { sensorWidthMm, sensorHeightMm, focalLengthMm } = form.elements;
     const horizontal = (event.clientX - rect.left) / rect.width - 0.5;
     const vertical = 0.5 - (event.clientY - rect.top) / rect.height;
-    const [x, y] = rollPhoto(horizontal * sensorWidthMm.valueAsNumber,
-      -vertical * sensorHeightMm.valueAsNumber, -form.elements.rollDeg.valueAsNumber);
-    form.elements.offsetXDeg.value = angle(x, focalLengthMm.valueAsNumber).toFixed(5);
-    form.elements.offsetYDeg.value = angle(-y, focalLengthMm.valueAsNumber).toFixed(5);
+    if (frame.classList.contains("placing")) {
+      const percent = v => Math.max(0, Math.min(100, 50 + 100 * v)).toFixed(4);
+      form.elements.frameX.value = percent(horizontal);
+      form.elements.frameY.value = percent(-vertical);
+    } else {
+      const offsets = framing(currentPlan).offsets(horizontal * currentPlan.sensorWidthMm,
+        -vertical * currentPlan.sensorHeightMm);
+      if (!offsets) return;
+      form.elements.offsetXDeg.value = offsets[0].toFixed(5);
+      form.elements.offsetYDeg.value = offsets[1].toFixed(5);
+    }
     update();
   }
 

@@ -1,5 +1,5 @@
 import { moonTarget, terrainDepths } from "./alignment.js";
-import { rollPhoto } from "./alignment.mjs";
+import { framing } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
 
 const rad = Math.PI / 180;
@@ -22,6 +22,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   x.value = initial.x;
   y.value = initial.y;
   const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
+  const lens = framing(plan);
   const photos = [...dialog.querySelectorAll(".photo")];
   let minute, active = 0, candidates = [];
   const scene = i => sceneAt(entries[i].key, minute, photos[i].querySelector("canvas"));
@@ -63,9 +64,10 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
         return;
       }
       const goal = moonTarget(change(), result.radiusDeg);
-      const [u, v] = rollPhoto(focal * Math.tan(goal.x * rad), -focal * Math.tan(goal.y * rad), plan.rollDeg);
-      const left = 50 + 100 * u / width;
-      const top = 50 + 100 * v / height;
+      const p = lens.project(goal.x, goal.y);
+      const left = p ? 50 + 100 * p[0] / width : -100;
+      const top = p ? 50 + 100 * p[1] / height : -100;
+      target.hidden = !p;
       target.style.left = `${left}%`;
       target.style.top = `${top}%`;
       target.style.width = `${200 * focal * Math.tan(result.radiusDeg * rad) / width}%`;
@@ -82,7 +84,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       if (result.contact) {
         note.textContent += ` · 실제 윤곽 간격 ${result.contact.gap.toFixed(4)}°`;
         for (const name of ["point", "edge"]) {
-          const p = project(anchor, result.contact[name], focal, plan.rollDeg);
+          const p = project(anchor, result.contact[name], focal, lens);
           const mark = photo.querySelector(`.${name}`);
           mark.hidden = !p;
           if (!p) continue;
@@ -97,7 +99,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   function pick(i, u, v) {
     const { anchor, rays, columns } = scene(i);
     const distance = direction => {
-      const p = project(anchor, direction, focal);
+      const p = project(anchor, direction, focal, lens);
       return p ? Math.hypot(p[0] - u, p[1] - v) : Infinity;
     };
     const near = 22 * width / photos[i].querySelector("canvas").getBoundingClientRect().width;
@@ -142,7 +144,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
         }
       }
       if (!anchor.buildingTrace && !anchor.scene) {
-        const { hits } = terrainDepths(anchor, photoDirection(anchor, u, v, focal));
+        const { hits } = terrainDepths(anchor, photoDirection(anchor, u, v, focal, lens));
         hits.forEach(({ lat, lon, height, state, m }, j) => {
           candidates.push({ point: [lat, lon, height], name: `${j + 1}번 ${m.toFixed(1)} m · ${state}` });
         });
@@ -169,11 +171,12 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       const box = plane.getBoundingClientRect();
       const u = ((event.clientX - box.left) / box.width - 0.5) * width;
       const v = ((event.clientY - box.top) / box.height - 0.5) * height;
-      const [right, down] = rollPhoto(u, v, -(plan.rollDeg ?? 0));
-      if (fields.action.selectedIndex) return pick(i, right, down);
+      if (fields.action.selectedIndex) return pick(i, u, v);
+      const offsets = lens.offsets(u, v);
+      if (!offsets) return;
       manual();
-      x.value = round(Math.atan(right / focal) / rad / scale());
-      y.value = round(-Math.atan(down / focal) / rad / scale());
+      x.value = round(offsets[0] / scale());
+      y.value = round(offsets[1] / scale());
       draw();
     }
     photo.onpointerdown = event => {

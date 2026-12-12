@@ -420,6 +420,25 @@ class MapTests(unittest.TestCase):
         self.assertAlmostEqual(float(self.q("[name=offsetXDeg]").input_value()), 4, delta=0.03)
         self.assertAlmostEqual(float(self.q("[name=offsetYDeg]").input_value()), 0, delta=0.03)
 
+    def test_frame_placement_keeps_gap_and_restores(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("4")
+        expect(self.q("#marker")).to_be_hidden()
+        self.q("#placeFront").click()
+        frame = self.q("#frame")
+        size = frame.bounding_box()
+        frame.click(position={"x": size["width"] / 3, "y": size["height"] * 2 / 3})
+        expect(self.q("#marker")).to_be_visible()
+        self.assertAlmostEqual(float(self.q("[name=frameX]").input_value()), 100 / 3, delta=0.5)
+        self.q("[name=frameY]").fill("66.6667")
+        self.page.reload()
+        expect(self.q("[name=frameY]")).to_have_value("66.6667")
+        expect(self.q("#marker")).to_be_visible()
+        self.q("#resetFront").click()
+        expect(self.q("#marker")).to_be_hidden()
+        expect(self.q("[name=offsetXDeg]")).to_have_value("0")
+        expect(self.q("[name=offsetYDeg]")).to_have_value("4")
+
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
         lens = self.q('[name="focalLengthMm"]')

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { createSearch } from "../alignment.mjs";
+import { createSearch, framing } from "../alignment.mjs";
 import { alignment, pixel, refineRow, sight, sightSections, skyEdge, terrain, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project, skyBetween } from "../silhouette.js";
 import { moonWindows, exposureStarts, exposureShots } from "../timeline.js";
@@ -39,6 +39,36 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+test("다른 촬영지에서도 삼분할 교점의 역투영은 원래 전경 방향이다", () => {
+  const lens = framing({ ...plan, frameX: 100 / 3, frameY: 200 / 3 });
+  for (const site of [{ az: 359, alt: 15 }, { az: 20, alt: 60 }]) {
+    const ray = photoDirection(site, -6, 4, 200, lens);
+    assert.ok(Math.abs(ray.az - site.az) < 1e-10);
+    assert.ok(Math.abs(ray.alt - site.alt) < 1e-10);
+    const [x, y] = project(site, site, 200, lens);
+    assert.ok(Math.abs(x + 6) < 1e-10 && Math.abs(y - 4) < 1e-10);
+  }
+});
+
+test("정상을 아래 삼분할선에 놓아도 달과의 각거리와 정렬 오차는 그대로다", () => {
+  const site = { ...viewpoint(plan, 0, 0, () => 0), alt: 0 };
+  const sky = { azimuth: site.az, altitude: 4, dist: 0.00257 };
+  const settings = { ...plan, offsetYDeg: 4 };
+  const center = alignment(settings, site, sample, sky);
+  const shifted = alignment({ ...settings, frameY: 200 / 3 }, site, sample, sky);
+  assert.equal(center.frame, "중심 화면 밖");
+  assert.equal(center.centerMatch, true);
+  assert.equal(shifted.state, "일치");
+  assert.equal(shifted.separationDeg, 4);
+  assert.equal(shifted.y, center.y);
+  assert.ok(Math.abs(shifted.frameYDeg - 2.85424) < 0.00001);
+  const partial = { ...settings, frameY: 60 };
+  assert.equal(alignment(partial, site, sample, sky).frame, "원반 일부 잘림");
+  assert.equal(alignment(partial, site, sample, sky).state, "일치");
+  assert.equal(alignment({ ...partial, mode: "outline" }, site, sample, sky).error, undefined);
+  assert.equal(alignment({ ...partial, offsetYDeg: 2 }, site, sample, sky).centerMatch, false);
+});
 
 test("분지 ③은 가려져도 두 봉우리 사이의 사진 비율과 윤곽 간격은 촬영지마다 다시 구한다", () => {
   const floor = Object.freeze({ ...plan, latitude: 750 * metre, elevationM: 0 });
@@ -309,7 +339,8 @@ test("기울기는 M31과 수평선을 함께 돌리며 방위·고도와 지형
   const major = [skyEdge(site, body, 0), skyEdge(site, body, Math.PI)];
   for (const pair of [horizon, major]) {
     const angle = roll => {
-      const [[x, y], [u, v]] = pair.map(p => project(site, p, 250, roll));
+      const lens = framing({ ...m31, focalLengthMm: 250, rollDeg: roll });
+      const [[x, y], [u, v]] = pair.map(p => project(site, p, 250, lens));
       return Math.atan2(v - y, u - x);
     };
     assert.ok(Math.abs(Math.cos(angle(30) - angle(0) + Math.PI / 6) - 1) < 1e-12);

@@ -10,6 +10,7 @@ const labels = {
   timeZone: "시간대", cameraM: "카메라 해발(m)", radiusKm: "반경(km)",
   sensorWidthMm: "센서 가로(mm)", sensorHeightMm: "센서 세로(mm)", focalLengthMm: "초점거리(mm)",
   rollDeg: "카메라 기울기(°)",
+  frameX: "전경 가로(%)", frameY: "전경 세로(%)",
   offsetXDeg: "좌우(°)", offsetYDeg: "상하(°)", toleranceDeg: "허용 오차(°)", mode: "포함 조건",
   moonCriterion: "달 판정", contactToleranceDeg: "접촉 오차(°)",
 };
@@ -81,6 +82,8 @@ function copyPoint(input) {
 function transferPlan(input, form, validate) {
   const plan = pick(input, Object.keys(labels));
   if (plan.rollDeg === undefined) plan.rollDeg = 0;
+  if (plan.frameX === undefined) plan.frameX = 50;
+  if (plan.frameY === undefined) plan.frameY = 50;
   for (const [key, label] of Object.entries(labels)) {
     const field = form.elements[key]?.cloneNode(true);
     if (!field) continue;
