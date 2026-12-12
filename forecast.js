@@ -1,5 +1,6 @@
 import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
+import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { dateSearch } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
@@ -182,6 +183,13 @@ export function showForecast(settings) {
     const follow = on => el("track").setAttribute("aria-pressed",on);
     const tracking = () => el("track").getAttribute("aria-pressed")==="true";
     const index = () => Number(clock.value);
+    let evidence = [];
+    evidenceInput(records => {
+      evidence = records;
+      el("surveyAccess").textContent = records.length ? "접근은 표본별 별도 판정" : "접근 미확인";
+      draw(index());
+    });
+    el("surveyAccess").textContent = "접근 미확인";
     const here = () => rows[index()].c;
     const fit = points => map.fitBounds(points,{padding:[42,48],maxZoom:20,animate:false});
     function near() {
@@ -411,7 +419,7 @@ export function showForecast(settings) {
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
           ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
-        const description = ` · ${coords(ll)} · ${state} · ${heights} · 접근 미확인 · ` +
+        const description = ` · ${coords(ll)} · ${state} · ${heights} · ${accessAt(evidence,ll,time).text} · ` +
           (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result) +
           coverage(site.trace) + coverage(result.trace);
         if (selected) {
@@ -631,11 +639,28 @@ export function showForecast(settings) {
             .getElement().style.setProperty("--ink",color);
         }
       }
+      const paths = el("accessPaths");
+      paths.replaceChildren();
+      if (estimated && detail.visible) for (const section of walkwaySections(evidence,ring,time)) {
+        const {excluded,open,points,mid,metres,info,label} = section;
+        const button = document.createElement("button");
+        button.textContent = `${label} · ${Math.round(metres)} m · ${info}`;
+        button.onclick = () => pick(mid);
+        paths.append(button);
+        L.polyline(points.map(display), {
+          className:excluded ? "access-excluded" : open ? "access-open" : "access-unknown",
+          color:excluded ? "#ab3114" : "#003d42", weight:6, lineCap:"butt",
+          dashArray:!excluded && !open ? "5 4" : null, bubblingMouseEvents:false,
+        }).addTo(view).on("click", () => {
+          el("accessPanel").open = true;
+          button.focus();
+        });
+      }
       if (c) {
         const point = display(c.ll);
         if (tracking() && detail.visible) map.panTo(point,{animate:false});
         el("candidate").textContent = `기하 추정 · 예상 촬영지 ${coords(c.ll)} · ${name}까지 ${Math.round(c.metres).toLocaleString("ko")} m · 방위각 ${c.bearing.toFixed(2)}°`+
-          (ring.length ? "" : " · 오차 0°로 지점만 표시") + " · 접근 미확인";
+          (ring.length ? "" : " · 오차 0°로 지점만 표시") + " · " + accessAt(evidence,c.ll,time).text;
       } else {
         const reason = sky.altitude < minCandidateAltitude
           ? `전경 기준 ${body} 고도 ${sky.altitude.toFixed(1)}°로 계산 범위 밖입니다(하한 ${minCandidateAltitude}°).`
@@ -650,11 +675,11 @@ export function showForecast(settings) {
         const estimate = model.matches(sky,pin) ? "구도 일치" : "구도 밖";
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) ${estimate} · 고정 위치 ${coords(pin)} · ` +
           `검사 ${result.state} · ${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
-          `${buildingText(result.buildings,fixed,result)} · 접근 미확인 · 검사 일치 시간대`;
+          `${buildingText(result.buildings,fixed,result)} · ${accessAt(evidence,pin,time).text} · 검사 일치 시간대`;
       } else if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
         const hit = model.matches(sky,pin);
-        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
+        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · ${accessAt(evidence,pin,time).text} · 일치 시간대`;
       } else {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
