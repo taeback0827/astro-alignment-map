@@ -61,7 +61,7 @@ function elevation(angle, height, eye) {
 }
 
 // 전경 자체는 제외하되 마지막 30 m 미만 구간도 검사한다.
-export function sight(site, az, alt, limit, checkTargetCell, errorM = site.errorM, previous) {
+export function sight(site, az, alt, limit, checkTargetCell, errorM = site.errorM, previous, samples) {
   if (site.buildingTrace) {
     const ray = site.buildingTrace(az, alt, limit, checkTargetCell);
     if (!previous) return ray;
@@ -83,6 +83,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
       Math.cos(a) - Math.sin(phi) * Math.sin(lat)) / rad;
     const h = site.height(lat / rad, lon);
     if (!Number.isFinite(h)) {
+      samples?.push({ m, unknown: true });
       trace.missing = true;
       if (trace.state === "통과") Object.assign(trace, { state: "자료 부족", lastM: m, reason: "표고 누락" });
       // 뒤쪽의 확실한 가림은 앞의 결측과 별도로 판정한다.
@@ -93,6 +94,8 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (scale <= 0) break;
     const gap = (earth + site.eye) / scale - earth - h;
     const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
+    samples?.push({ m, height: h, line: h + gap, unknown: same && gap <= 0,
+      estimated: same && site.sampled });
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
     if (same && site.sampled) {
@@ -124,6 +127,39 @@ export function sampleAt(plan, lat, lon, height, east, south, tripodM, errorM) {
 export function surveyGrid(sample, spacing) {
   return Array.from({ length: 77 }, (_, i) =>
     sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
+}
+
+const skyLimit = site => Math.max(15000, site.distance + 2000);
+
+// 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
+export function sightSections(site, target, contact = false, limitM = skyLimit(site)) {
+  function section(az, alt, limit, checkTargetCell) {
+    const samples = [{ m: 0, height: site.ground, line: site.eye }];
+    sight({ ...site }, az, alt, limit, checkTargetCell, undefined, undefined, samples);
+    const blocks = [];
+    const gaps = [];
+    let active;
+    for (const point of samples.slice(1)) {
+      if (point.unknown) {
+        gaps.push(point);
+        active = undefined;
+      } else if (point.height >= point.line) {
+        if (!active) {
+          active = { entry: point };
+          blocks.push(active);
+        }
+      } else if (active) {
+        active.exitM = point.m;
+        active = undefined;
+      }
+    }
+    const entry = blocks[0]?.entry;
+    const first = gaps.length && gaps[0].m < entry?.m ? undefined : entry;
+    return { az, limit, samples, blocks, gaps, first };
+  }
+  const front = section(site.az, site.alt, site.distance, true);
+  if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
+  return [front, section(target.azimuth, target.altitude, limitM, target.overlap || contact)];
 }
 
 export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
@@ -284,7 +320,7 @@ export function alignment(plan, site, date, position) {
   if (Math.abs(x) + edge > half(plan.sensorWidthMm) ||
       Math.abs(y) + edge > half(plan.sensorHeightMm)) return result;
   const overlap = moon && result.overlap;
-  const limit = Math.max(15000, site.distance + 2000);
+  const limit = skyLimit(site);
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
