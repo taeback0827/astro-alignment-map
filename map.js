@@ -45,8 +45,16 @@ function offset(ring, xy) {
   return (Math.min(...xs) + Math.max(...xs)) / 2 - xy[0];
 }
 
+function displacement([x, y], [u, v]) {
+  const distance = Math.hypot(u - x, v - y);
+  if (!distance) return "제자리 · 0 m";
+  const octant = Math.round(Math.atan2(v - y, u - x) * 4 / Math.PI);
+  const direction = ["동쪽", "북동쪽", "북쪽", "북서쪽", "서쪽", "남서쪽", "남쪽", "남동쪽"];
+  return `${direction[(octant + 8) % 8]} ${+distance.toFixed(1)} m`;
+}
+
 function errorAt(frames, xy, minute) {
-  const frame = frames.get(`20:${minute}`);
+  const frame = frames.get(minute);
   if (frame && contains(frame.ring, xy)) return Math.abs(offset(frame.ring, xy));
 }
 
@@ -63,11 +71,35 @@ function validRing(r) {
 async function loadMap() {
   const response = await fetch("examples/lakeside.json");
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const { bounds, shoreline, walkway, places, frames: samples, alternatives } = await response.json();
+  const data = await response.json();
+  const { bounds, shoreline, walkway, places } = data;
+  const scene = new URLSearchParams(location.search).get("scene") === "wait" ? data.waitingScene : null;
+  const alternatives = scene ? scene.alternatives : data.alternatives;
+  if (scene) {
+    const link = document.querySelector("#modes a");
+    link.href = "./";
+    link.textContent = "기본 예제로 돌아가기";
+    slider.min = 8;
+    slider.max = 22;
+    document.querySelector("#period").replaceChildren(new Option("비교 18:08–18:22", "1095"));
+  }
   const frames = new Map();
-  for (const frame of samples) {
-    const valid = validRing(frame?.ring);
-    if (frame?.time) frames.set(frame.time, valid ? frame : { ring: [], invalid: true });
+  if (scene) {
+    const valid = Number.isFinite(scene.front?.eastPerMinute) && validRing(scene.front.ring);
+    for (let m = +slider.min; m <= +slider.max; m++) {
+      if (!valid) {
+        frames.set(m, { ring: [], invalid: true });
+        continue;
+      }
+      const dx = scene.front.eastPerMinute * (m - 15);
+      frames.set(m, { ring: scene.front.ring.map(([x, y]) => [x + dx, y]) });
+    }
+  } else {
+    for (const frame of data.frames) {
+      if (!/^20:(1\d|20)$/.test(frame?.time)) continue;
+      const minute = Number(frame.time.slice(3));
+      frames.set(minute, validRing(frame.ring) ? frame : { ring: [], invalid: true });
+    }
   }
   const [left, bottom, right, top] = bounds;
   const width = right - left;
@@ -101,7 +133,7 @@ async function loadMap() {
     const label = document.createElement("label");
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = i === 0;
+    input.checked = i === 0 || !!scene;
     const sample = document.createElementNS(map.namespaceURI, "svg");
     sample.setAttribute("aria-hidden", "true");
     sample.setAttribute("viewBox", "0 0 64 6");
@@ -113,14 +145,156 @@ async function loadMap() {
     sample.append(line);
     label.append(input, `${number} ${option?.name ?? "전경"}`, sample);
     controls.append(label);
-    return { ...option, input, number, dash, invalid };
+    const choice = document.createElement("button");
+    choice.hidden = true;
+    document.querySelector("#choices").append(choice);
+    return { ...option, input, number, dash, invalid, choice };
   });
+  const spotMode = document.querySelector("#spot-mode");
+  const timeMode = document.querySelector("#time-mode");
+  const move = document.querySelector("#move");
+  const preview = document.querySelector("#preview");
+  const focusLayer = document.querySelector("#focus-layer");
+  let focused = layers[0];
+  let fixedTime = false;
+  for (const layer of layers) {
+    layer.choice.onclick = () => {
+      pause();
+      focused = layer;
+      showMinute();
+    };
+  }
+  for (const mode of [spotMode, timeMode]) {
+    mode.onclick = () => {
+      pause();
+      fixedTime = mode === timeMode;
+      spotMode.setAttribute("aria-pressed", String(!fixedTime));
+      timeMode.setAttribute("aria-pressed", String(fixedTime));
+      showMinute();
+    };
+  }
   controls.onchange = event => {
+    pause();
     if (event.target === all) for (const { input } of layers) input.checked = all.checked;
+    if (event.target.checked && event.target !== all) focused = layers.find(l => l.input === event.target);
+    if (!focused?.input.checked) focused = layers.find(l => l.input.checked);
     showMinute();
   };
 
   let pinned;
+  function shapesAt(layer, minute) {
+    if (layer.invalid) return [];
+    if (!layer.regions) {
+      const frame = frames.get(minute);
+      return frame && !frame.invalid ? [{ ring: frame.ring, state: "일치" }] : [];
+    }
+    const dx = layer.eastPerMinute * (minute - 15);
+    return layer.regions.map(({ state, ring }) => ({
+      state, ring: ring.map(([x, y]) => [x + dx, y]),
+    }));
+  }
+
+  function regionAt(shapes, xy) {
+    return shapes.findLast(shape => contains(shape.ring, xy));
+  }
+
+  function frameState(frame) {
+    return !frame ? "미계산" : frame.invalid ? "자료 오류" : frame.ring.length ? "후보 범위" : "후보 없음";
+  }
+
+  // 가상 자료의 일치 영역 중심을 대표 표본으로 쓰되 실제 판정도 다시 확인한다.
+  function destination(shapes) {
+    let nearest;
+    for (const { state, ring } of shapes) {
+      if (state !== "일치" || !ring.length) continue;
+      const ys = ring.map(([, y]) => y);
+      const xy = [offset(ring, [0, 0]), (Math.min(...ys) + Math.max(...ys)) / 2];
+      if (xy[0] < left || xy[0] > right || xy[1] < bottom || xy[1] > top ||
+          regionAt(shapes, xy)?.state !== "일치" || reasonFor(xy, places.find(p =>
+            p.xy[0] === xy[0] && p.xy[1] === xy[1]))) continue;
+      const distance = Math.hypot(xy[0] - pinned[0], xy[1] - pinned[1]);
+      if (!nearest || distance < nearest.distance) nearest = { xy, distance };
+    }
+    return nearest?.xy;
+  }
+
+  function showPlans(minute) {
+    move.setAttribute("visibility", "hidden");
+    preview.hidden = true;
+    focusLayer.textContent = focused ? `${focused.number} ${focused.name}` : "";
+    const basis = document.querySelector("#basis");
+    basis.textContent = !focused ? "비교할 전경을 선택하세요." : !pinned ? "지도에서 출발점을 고르세요."
+      : restriction ? `추천 제외 · ${restriction} · 다른 출발점을 선택하세요.`
+      : fixedTime ? "보라색 원은 일치 영역의 중심 표본입니다. 주황색 출발점부터 직선거리이며 통행 여부는 미확인입니다."
+      : "주황색 위치에서 최적 시각까지 남은 시간입니다. 전경을 눌러도 시각은 그대로입니다.";
+    for (const layer of layers) {
+      const { choice, number, name } = layer;
+      choice.hidden = !pinned || !layer.input.checked;
+      if (choice.hidden) {
+        choice.replaceChildren();
+        choice.removeAttribute("aria-pressed");
+        continue;
+      }
+      choice.setAttribute("aria-pressed", String(layer === focused));
+      choice.textContent = `${number} ${name}`;
+      const detail = text => {
+        const line = document.createElement("small");
+        line.textContent = text;
+        choice.append(line);
+      };
+      if (restriction) {
+        detail(`추천 제외 · ${restriction}`);
+        continue;
+      }
+      const shapes = shapesAt(layer, minute);
+      const xy = fixedTime ? destination(shapes) : pinned;
+      const shape = xy && regionAt(shapes, xy);
+      const state = layer.invalid ? "자료 오류" : !layer.regions && !shapes[0]?.ring.length
+        ? frameState(frames.get(minute)) : shape?.state ??
+        (fixedTime ? shapes.find(s => s.state !== "일치")?.state ?? "일치 없음" : "범위 밖");
+      if (fixedTime || layer.invalid) {
+        detail(xy && !layer.invalid ? `직선 · ${displacement(pinned, xy)}` : state);
+      } else {
+        const reasons = new Set();
+        const unknown = new Set();
+        const intervals = rangesBetween(+slider.min, +slider.max, m => {
+          const regions = shapesAt(layer, m);
+          const match = regionAt(regions, pinned);
+          if (match?.state === "일치") return Math.abs(offset(match.ring, pinned));
+          if (!regions.length || match?.state === "미확인") unknown.add(m);
+          if (!regions.length || match) reasons.add(match?.state ?? frameState(frames.get(m)));
+        });
+        for (const { start, best, end } of intervals) {
+          const wait = best < minute ? `${minute - best}분 전` : best === minute ? "지금" : `${best - minute}분 대기`;
+          const from = start === +slider.min || unknown.has(start - 1) ? "첫 확인" : "시작";
+          const until = end === +slider.max || unknown.has(end + 1) ? "마지막 확인" : "종료";
+          detail(`${from} ${label(start)} · 최적 ${label(best)} · ${until} ${label(end)} (${wait})`);
+        }
+        if (reasons.size) detail([...reasons].join(" · ") + " 구간 있음");
+        else if (!intervals.length) detail("일치 없음");
+      }
+      if (layer !== focused) continue;
+      preview.hidden = false;
+      preview.querySelector("figcaption").textContent = `예상 사진 · ${number} ${label(minute)} · ${state}`;
+      const ring = shape?.ring ?? shapes.find(s => s.state === "일치")?.ring;
+      const dx = xy && ring?.length && !["가림", "미확인"].includes(state) ? offset(ring, xy) : undefined;
+      const dot = preview.querySelector("i");
+      dot.hidden = dx === undefined || Math.abs(dx) > 250;
+      if (!dot.hidden) dot.style.left = `${50 + dx / 5}%`;
+      preview.querySelector("small").textContent = xy
+        ? `${xy.join(", ")} m · 북향 모식도 · ${dx === undefined ? state : `범위 중심까지 좌우 ${dx} m${dot.hidden ? " (화면 밖)" : ""}`}`
+        : "확인된 후보 없음";
+      if (!fixedTime || !xy) continue;
+      const line = move.querySelector("line");
+      const circle = move.querySelector("circle");
+      line.setAttribute("x1", pinned[0] - left);
+      line.setAttribute("y1", top - pinned[1]);
+      line.setAttribute("x2", xy[0] - left);
+      line.setAttribute("y2", top - xy[1]);
+      circle.setAttribute("transform", `translate(${point(xy)})`);
+      move.setAttribute("visibility", "visible");
+    }
+  }
   function showLayers(minute, ring, state) {
     const active = layers.filter(layer => layer.input.checked);
     all.checked = active.length === layers.length;
@@ -129,20 +303,20 @@ async function loadMap() {
     verdicts.textContent = !active.length ? "표시할 전경을 선택하세요." : pinned ? "고정 위치" : "지도를 눌러 전경별 판정을 확인하세요.";
     area.setAttribute("points", layers[0].input.checked ? points(ring) : "");
     let hasRange = false;
+    let hasUnknown = false;
     const errors = [];
-    for (const { number, dash, regions, eastPerMinute, invalid } of active) {
-      let result = regions || ring.length ? "범위 밖" : state;
-      const dx = regions ? eastPerMinute * (minute - 15) : 0;
-      const shapes = invalid ? [] : regions ?? [{ ring, state: "일치" }];
+    for (const layer of active) {
+      const { number, dash, regions, invalid } = layer;
+      const shapes = shapesAt(layer, minute);
+      let result = (pinned && regionAt(shapes, pinned)?.state) || (regions || ring.length ? "범위 밖" : state);
       if (invalid) result = "자료 오류";
       if (invalid || (!regions && ["자료 오류", "미계산"].includes(state))) errors.push(number + " " + result);
       for (const shape of shapes) {
         if (shape.state === "일치" && shape.ring.length) hasRange = true;
-        if (pinned && contains(shape.ring, [pinned[0] - dx, pinned[1]])) result = shape.state;
+        if (shape.state === "미확인") hasUnknown = true;
         if (!regions) continue;
         const polygon = document.createElementNS(map.namespaceURI, "polygon");
         polygon.setAttribute("points", points(shape.ring));
-        polygon.setAttribute("transform", `translate(${dx} 0)`);
         polygon.setAttribute("stroke", "#00655f");
         polygon.setAttribute("stroke-width", "4");
         polygon.setAttribute("stroke-dasharray", dash);
@@ -150,10 +324,11 @@ async function loadMap() {
         polygon.setAttribute("fill-opacity", shape.state === "일치" ? ".32" : ".8");
         overlay.append(polygon);
       }
-      if (shapes[0]?.ring.length) {
+      if (shapes[0]?.ring.length && (!scene || layer === focused)) {
         const [x, y] = shapes[0].ring[0];
-        const anchor = y < walkway[0][1] ? [x + dx + 38, y - 36] : [x + dx + 38, y + 16];
+        const anchor = y < walkway[0][1] ? [x + 38, y - 36] : [x + 38, y + 16];
         const tag = document.createElementNS(map.namespaceURI, "text");
+        tag.classList.toggle("focused", layer === focused);
         tag.setAttribute("transform", `translate(${point(anchor)})`);
         tag.textContent = number;
         overlay.append(tag);
@@ -165,7 +340,7 @@ async function loadMap() {
       }
     }
     status.classList.toggle("active", hasRange);
-    const summary = hasRange ? "후보 범위" : active.length ? "후보 없음" : "전경 숨김";
+    const summary = hasRange ? "후보 범위" : hasUnknown ? "미확인" : active.length ? "후보 없음" : "전경 숨김";
     status.textContent = active.length === 1 && active[0] === layers[0] ? state
       : [hasRange || !errors.length ? summary : "", ...errors].filter(Boolean).join(" · ");
   }
@@ -189,7 +364,7 @@ async function loadMap() {
     return [access, place?.evidence, `출처: ${place?.source || "미확인"}`, night].filter(Boolean).join(" · ");
   }
   const measured = minute => {
-    const frame = frames.get(`20:${minute}`);
+    const frame = frames.get(minute);
     return frame && !frame.invalid;
   };
   function timing(place, minute, range) {
@@ -317,6 +492,7 @@ async function loadMap() {
   let ranges = [];
 
   function select(xy, place) {
+    pause();
     pinned = xy;
     selectedSite = place;
     restriction = xy ? reasonFor(xy, place) : "";
@@ -335,7 +511,7 @@ async function loadMap() {
       timing: (m, range) => timing(place, m, range).text,
       errorAt: m => errorAt(frames, xy, m),
       view(m) {
-        const frame = frames.get(`20:${m}`);
+        const frame = frames.get(m);
         const direction = `${xy.join(", ")} m · 북향 · 눈높이 1.6 m · 지형·건물 미확인`;
         if (!frame?.ring.length) {
           const state = !frame ? "미계산" : frame.invalid ? "자료 오류" : "후보 없음";
@@ -354,7 +530,8 @@ async function loadMap() {
   }
 
   function showWindows() {
-    document.querySelectorAll(".ticks span").forEach((tick, i) => tick.textContent = label(10 + i * 5));
+    const ticks = [+slider.min, 15, +slider.max];
+    document.querySelectorAll(".ticks span").forEach((tick, i) => tick.textContent = label(ticks[i]));
     windows.replaceChildren();
     for (const { start, best, end } of ranges) {
       const row = document.createElement("button");
@@ -381,13 +558,15 @@ async function loadMap() {
 
   function showMinute() {
     const selected = label(slider.valueAsNumber);
-    const frame = frames.get(`20:${slider.value}`);
+    const frame = frames.get(slider.valueAsNumber);
     const ring = frame?.ring ?? [];
     time.value = selected;
     slider.setAttribute("aria-valuetext", selected);
-    const state = !frame ? "미계산" : frame.invalid ? "자료 오류" : ring.length ? "후보 범위" : "후보 없음";
+    const state = frameState(frame);
     const minute = slider.valueAsNumber;
+    map.setAttribute("aria-label", `가상 호숫가 · ${focused?.number ?? "전경 숨김"} ${selected} · 보행로와 촬영 지점, 후보 범위`);
     showLayers(minute, ring, state);
+    showPlans(minute);
     showSites(minute, ring, state);
     const current = ranges.some(({ start, end }) => start <= minute && minute <= end);
     availability.replaceChildren();
@@ -401,7 +580,7 @@ async function loadMap() {
       let next = ranges.find(({ start }) => start > minute)?.start;
       if (clear.disabled) {
         for (let i = minute + 1; i <= Number(slider.max); i++) {
-          if (frames.get(`20:${i}`)?.ring.length) {
+          if (frames.get(i)?.ring.length) {
             next = i;
             break;
           }

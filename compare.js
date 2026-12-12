@@ -90,7 +90,10 @@ export function comparison(slider, pause, label, equipment) {
       photo.style.aspectRatio = site.aspect;
       photo.style.maxWidth = `${site.aspect * 32}vh`;
       const marker = photo.querySelector("i");
+      const canvas = document.createElement("canvas");
+      if (site.paint) photo.prepend(canvas);
       return minute => {
+        if (site.paint) site.paint(canvas, minute);
         const { state, direction, error, x, y } = site.view(minute);
         const range = ranges.find(r => r.start <= minute && minute <= r.end);
         access.textContent = site.access + (range && site.timing ? ` · ${site.timing(minute, range)}` : "");
