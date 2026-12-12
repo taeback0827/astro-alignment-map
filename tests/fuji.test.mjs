@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment, sight, viewpoint } from "../alignment.js";
+import { alignment, sight, sightSections, viewpoint } from "../alignment.js";
 import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
@@ -13,6 +13,35 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+test("분지의 앞턱과 먼 능선이 서로 다른 시선을 가린다", () => {
+  const height = lat => ({ 300: 20, 900: 80 }[Math.round(lat / metre)] ?? 0);
+  const site = viewpoint({ ...plan, latitude: 1200 * metre, elevationM: 61.6 }, 0, 0, height);
+  const [front, sky] = sightSections(site, { azimuth: 0, altitude: 4 });
+  assert.deepEqual(front.blocks.map(b => [b.entry.m, b.entry.height, b.exitM]),
+    [[300, 20, 330], [900, 80, 930]]);
+  assert.equal(front.first.m, 300);
+  assert.equal(sky.first.m, 900);
+  assert.equal(sky.first.height, 80);
+  assert.equal(sky.limit, 15000);
+  assert.ok(Math.abs(front.samples.at(-1).m - 1199.99) < 1e-6);
+  const near = viewpoint({ ...plan, latitude: 300 * metre, elevationM: 20 }, 0, 0,
+    lat => Math.abs(lat / metre - 300) < 0.001 ? 20 : 0);
+  assert.equal(sightSections(near, { azimuth: 0, altitude: 4 })[0].blocks.length, 0);
+});
+
+test("공백 전후의 가림을 잇지 않고 방향별로 최초 여부를 판정한다", () => {
+  const site = viewpoint(plan, 0, 0, (lat, lon) => {
+    const m = Math.round((lat + lon) / metre);
+    if (m === 330 || (lon > 0 && m === 150)) return NaN;
+    return m >= 300 && m <= 390 ? 50 : 0;
+  });
+  const [front, sky] = sightSections(site, { azimuth: 90, altitude: 4 });
+  assert.equal(front.first.m, 300);
+  assert.equal(sky.first, undefined);
+  assert.deepEqual(sky.blocks.map(b => [b.entry.m, b.exitM]), [[300, undefined], [360, 420]]);
+  assert.deepEqual(sky.gaps.map(g => g.m), [150, 330]);
+});
 
 test("300 m 앞 1.6 m 능선: 지상 높이와 장애물 표고 오차를 분리한다", () => {
   const profile = lat => Math.abs(lat / metre - 300) < 1 ? 1.6 : 0;

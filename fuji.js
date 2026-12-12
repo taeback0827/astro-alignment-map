@@ -1,6 +1,6 @@
 import { readPlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
-import { terrain, viewpoint, alignment } from "./alignment.js";
+import { terrain, viewpoint, alignment, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 
@@ -12,6 +12,79 @@ const period = $("#period");
 const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
+
+function drawSections(panel, sections, elevationM, name) {
+  const view = panel.querySelector("div");
+  view.replaceChildren();
+  const values = sections.flatMap(s => s.samples.flatMap(p => [p.height, p.line])).filter(Number.isFinite);
+  const low = Math.floor(Math.min(elevationM, ...values));
+  const high = Math.max(low + 1, Math.ceil(Math.max(elevationM, ...values)));
+  const x = m => 8 + 464 * m / sections[1].limit;
+  const y = h => 142 - 132 * (h - low) / (high - low);
+  const distance = m => `${Number(m.toFixed(2))} m`;
+  const row = (text, tag = "div") => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    view.append(element);
+  };
+  row(`가로 0~${distance(sections[1].limit)} · 해발 ${low}~${high} m · 30 m 간격과 끝점 직전 검사`);
+  for (const [i, { az, limit, samples, blocks, gaps, first }] of sections.entries()) {
+    const title = i ? `${name} 중심` : "전경";
+    const entry = blocks[0]?.entry;
+    const result = entry ? `${first ? "첫 가림" : "최초 미확인 · 확인된 가림"} ${distance(entry.m)} / 해발 ${distance(entry.height)}`
+      : gaps.length ? "미확인" : "가림 없음";
+    row(`${title} · ${result}`, "strong");
+    row(`방위 ${az.toFixed(2)}° · 검사 한계 ${distance(limit)}` +
+      (i ? "" : ` · 선택점 해발 ${distance(elevationM)}`));
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 480 152");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `${title} 단면 · ${result}`);
+    const path = (d, color, width) => {
+      const line = document.createElementNS(svg.namespaceURI, "path");
+      line.setAttribute("d", d);
+      line.setAttribute("stroke", color);
+      line.setAttribute("stroke-width", width);
+      line.setAttribute("fill", "none");
+      svg.append(line);
+    };
+    let ground = "";
+    let move = true;
+    for (const point of samples) {
+      if (point.unknown) {
+        path(`M${x(point.m)} 4v142`, "#a4afb5", 3);
+      } else {
+        ground += `${move ? "M" : "L"}${x(point.m)} ${y(point.height)}`;
+      }
+      move = point.unknown;
+    }
+    path(ground, "#51665f", 3);
+    const ray = samples.filter(p => Number.isFinite(p.line)).map(p => `${x(p.m)} ${y(p.line)}`);
+    if (!i) ray.push(`${x(limit)} ${y(elevationM)}`);
+    path("M" + ray.join("L"), "#00766f", 2);
+    if (!i) path(`M${x(limit)} ${y(elevationM) - 6}l6 6 -6 6 -6 -6Z`, "#5436a3", 3);
+    if (entry) path(`M${x(entry.m)} ${y(entry.height) - 7}v14m-7 -7h14`, "#bf410b", 4);
+    view.append(svg);
+    if (gaps.length) row(`미확인 ${gaps.length}개 표본 · 시작 ${distance(gaps[0].m)} (표고 누락 또는 전경과 같은 셀)`);
+    for (const { entry, exitM } of blocks) {
+      row(`가림 표본 ${distance(entry.m)} → 이탈 ${exitM == null ? "미확인" : distance(exitM)}`);
+    }
+  }
+  row("회녹색 지형 · 청록색 시선 · 보라 마름모 선택점 · 주황 십자 가장 가까운 확인 가림 · 회색 띠 미확인");
+}
+
+function basin() {
+  const metre = 180 / (Math.PI * 6371000);
+  const heights = new Map([[300, 20], [600, 0], [750, 0], [900, 80], [1200, 61.6]]);
+  const m = [300, 600, 750, 1200][$("#ridge").selectedIndex];
+  const elevationM = heights.get(m);
+  if ($("#missing").checked) heights.set(150, NaN);
+  const site = viewpoint({ latitude: m * metre, longitude: 0, radiusKm: 2, elevationM }, 0, 0,
+    lat => heights.get(Math.round(lat / metre * 100) / 100) ?? 0);
+  const sections = sightSections(site, { azimuth: 0, altitude: 4 }, false, 1500);
+  drawSections($("#basin"), sections, elevationM, "천체");
+}
+$("#basin").ontoggle = $("#basin").onchange = basin;
 
 function lighting(observer, time) {
   const sun = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
@@ -105,6 +178,14 @@ async function load() {
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames;
+  const inspection = $("#inspection");
+  function inspect() {
+    if (!inspection.open || inspection.hidden) return;
+    const result = frames.get(slider.valueAsNumber)[selected];
+    const sections = sightSections(sites[selected], result, moon && plan.moonCriterion === "lower");
+    drawSections(inspection, sections, plan.elevationM, target);
+  }
+  inspection.ontoggle = inspect;
   let seconds = [];
   const scan = $("#scan");
   const precision = $("#precision");
@@ -295,6 +376,9 @@ async function load() {
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");
     const site = sites[selected];
+    inspection.hidden = !site?.observer;
+    if (inspection.hidden) inspection.querySelector("div").replaceChildren();
+    else inspect();
     if (plan.target === "M31") {
       const observer = site?.observer ?? zone;
       $("#light").hidden = false;
