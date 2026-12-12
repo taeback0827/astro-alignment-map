@@ -13,6 +13,13 @@ const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
 
+function lighting(observer, time) {
+  const sun = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
+  const { altitude } = Astronomy.Horizon(time, observer, sun.ra, sun.dec);
+  const light = altitude >= 0 ? "낮" : altitude >= -18 ? "박명" : "밤";
+  return `${light} · 태양 고도 ${altitude.toFixed(1)}°`;
+}
+
 async function load() {
   if (!plan) {
     summary.textContent = "촬영 구도 설정에서 유효한 계획을 먼저 저장하세요.";
@@ -30,7 +37,7 @@ async function load() {
   summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${mode} · ${plan.focalLengthMm} mm · ` +
     `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
     `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m · 반경 ${plan.radiusKm} km`;
-  if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · M31 전체 윤곽 미확인";
+  if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
   for (let i = 0; i < day.length; i += 120) {
     period.add(new Option(`${day[i].label} – ${day[Math.min(i + 119, day.length - 1)].label}`, i));
   }
@@ -46,6 +53,7 @@ async function load() {
   const lat = form.elements.lat.valueAsNumber;
   const lon = form.elements.lon.valueAsNumber;
   const height = await terrain(lat, lon);
+  const zone = new Astronomy.Observer(lat, lon, 0);
   const sites = Array.from({ length: 77 }, (_, i) => viewpoint(plan,
     lat + (3 - Math.floor(i / 11)) * 250 / 111195,
     lon + (i % 11 - 5) * 250 / (111195 * Math.cos(lat * Math.PI / 180)), height));
@@ -57,7 +65,7 @@ async function load() {
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
   const compare = comparison(slider, pause, label,
     `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
-    `전경 ${plan.foreground === "building" ? "지붕 끝" : "정상"}(+)과 ${target} 중심(노란 점) · 표식은 실제 크기가 아닙니다. ` +
+    `전경 ${plan.foreground === "building" ? "지붕 끝" : "정상"}(+)과 ${target} 중심(노란 점) · ${mode} 판정 · 표식은 실제 크기가 아닙니다. ` +
     `각 축 ±${plan.toleranceDeg}° · 선택한 탐색 시간대 안에서만 비교합니다.`);
   const project = (angle, size) => 50 + 100 * focal * Math.tan(angle * Math.PI / 180) / size;
   for (const [i, site] of sites.entries()) {
@@ -81,11 +89,13 @@ async function load() {
           const x = project(r.x, width);
           const y = project(-r.y, heightMm);
           const inside = Math.abs(r.x) < 90 && Math.abs(r.y) < 90 && x >= 0 && x <= 100 && y >= 0 && y <= 100;
-          const terrain = site.foreground === "자료 부족" || r.state === "자료 부족" ? "미확인" : site.foreground;
+          const terrain = site.foreground === "자료 부족" ? "미확인" : site.foreground;
+          const sky = r.trace?.state === "자료 부족" ? " · 천체 방향 지형 미확인" : "";
+          const light = plan.target === "M31" ? " · " + lighting(site.observer, day[m].time) : "";
           return {
             state: r.state, x: inside ? x : undefined, y,
             direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · 전경 지형 ${terrain} · ` +
-              `${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}°` + (inside ? "" : " · 화면 밖"),
+              `${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}°` + (inside ? "" : " · 화면 밖") + sky + light,
             error: `정렬 오차 좌우 ${(r.x - plan.offsetXDeg).toFixed(3)}° / 상하 ${(r.y - plan.offsetYDeg).toFixed(3)}°`,
           };
         },
@@ -99,7 +109,10 @@ async function load() {
     compare(null);
     show();
   };
-  function calculate() {
+  let generation = 0;
+  async function calculate() {
+    const job = ++generation;
+    pause();
     const start = Number(period.value);
     const end = Math.min(start + 119, day.length - 1);
     slider.min = start;
@@ -109,10 +122,29 @@ async function load() {
       tick.textContent = label(m);
       return tick;
     }));
-    frames = new Map();
+    const next = new Map();
+    let lastPaint = performance.now();
     for (let m = start; m <= end; m++) {
-      frames.set(m, sites.map(site => alignment(plan, site, day[m].time)));
+      const row = [];
+      for (const site of sites) {
+        row.push(alignment(plan, site, day[m].time));
+        if (plan.target === "M31" && plan.mode === "outline" && performance.now() - lastPaint > 45) {
+          slider.disabled = $("#play").disabled = true;
+          $("#fixed").hidden = $("#light").hidden = true;
+          grid.style.visibility = "hidden";
+          $("output").value = "…";
+          status.classList.remove("active");
+          status.textContent = `윤곽 검사 중 · ${m - start + 1} / ${end - start + 1}분`;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (job !== generation) return;
+          lastPaint = performance.now();
+        }
+      }
+      next.set(m, row);
     }
+    frames = next;
+    grid.style.visibility = "";
+    slider.disabled = $("#play").disabled = $("#fixed").hidden = false;
     jump(start);
   }
   function show() {
@@ -126,7 +158,7 @@ async function load() {
       const dot = grid.children[i];
       const { state, error } = result;
       dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-        : state === "반경 밖" ? "outside" : state === "불일치" ? "" : "unknown";
+        : state === "반경 밖" ? "outside" : state === "불일치" || state === "윤곽 잘림" ? "" : "unknown";
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       dot.title = `${coordinates(sites[i])} · ${state}`;
@@ -137,6 +169,12 @@ async function load() {
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");
     const site = sites[selected];
+    if (plan.target === "M31") {
+      const observer = site?.observer ?? zone;
+      $("#light").hidden = false;
+      $("#light").textContent = `${site?.observer ? "고정 위치" : "구역 중심"} 기준 ${lighting(observer, day[m].time)} · ` +
+        "후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 M31이 보이지 않을 수 있습니다.";
+    }
     $("#clear").disabled = !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     $("#detail").textContent = "";
@@ -170,11 +208,13 @@ async function load() {
       $("#windows").append(row);
     }
   }
-  period.onchange = calculate;
-  calculate();
+  period.onchange = () => calculate().catch(reportError);
+  await calculate();
 }
 
-load().catch(error => {
+function reportError(error) {
   status.textContent = summary.textContent = "계산할 수 없습니다. 촬영 구도와 연결을 확인하세요.";
   console.error(error);
-});
+}
+
+load().catch(reportError);

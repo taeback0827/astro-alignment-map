@@ -94,6 +94,59 @@ export function viewpoint(plan, lat, lon, height) {
   return site;
 }
 
+// M31 광학 타원 190′ × 60′, 천구 북쪽에서 동쪽으로 38° (README 출처).
+function m31Outline(plan, site, azimuth, h, da, f, limit) {
+  const lat = site.lat * rad;
+  const az = azimuth * rad;
+  // 천구 북극을 중심의 접평면에 투영한다. 화면 오른쪽은 방위각 증가 방향이다.
+  const north = Math.atan2(-Math.cos(lat) * Math.sin(az),
+    Math.sin(lat) * Math.cos(h) - Math.cos(lat) * Math.sin(h) * Math.cos(az));
+  const angle = north - 38 * rad;
+  const a = Math.tan(95 / 60 * rad);
+  const b = Math.tan(30 / 60 * rad);
+  const ax = a * Math.sin(angle), ay = a * Math.cos(angle);
+  const bx = b * Math.cos(angle), by = -b * Math.sin(angle);
+
+  // 중심 + 장축 cos(t) + 단축 sin(t). 네 프레임 경계까지의 여유 최솟값은
+  // 중심 여유에서 두 축의 경계 법선 성분의 빗변 길이를 뺀 값이다.
+  function camera(right, up, depth) {
+    const horizontal = depth * Math.cos(h) - up * Math.sin(h);
+    const vertical = depth * Math.sin(h) + up * Math.cos(h);
+    const ahead = horizontal * Math.cos(da) - right * Math.sin(da);
+    return [horizontal * Math.sin(da) + right * Math.cos(da),
+      vertical * Math.cos(f) - ahead * Math.sin(f),
+      vertical * Math.sin(f) + ahead * Math.cos(f)];
+  }
+  const center = camera(0, 0, 1);
+  const major = camera(ax, ay, 0);
+  const minor = camera(bx, by, 0);
+  for (const [axis, size] of [plan.sensorWidthMm, plan.sensorHeightMm].entries()) {
+    const slope = size / (2 * plan.focalLengthMm);
+    for (const sign of [-1, 1]) {
+      const margin = v => slope * v[2] + sign * v[axis];
+      if (margin(center) < Math.hypot(margin(major), margin(minor))) return { state: "윤곽 잘림" };
+    }
+  }
+  // 중심선과 타원 경계 모두 검사한다. 각간격을 거리로 환산한 표본 간격이다.
+  const centerLine = sight(site, azimuth, h / rad, limit, false);
+  if (centerLine.state === "가림") return { state: "천체 가림", trace: centerLine };
+  let missing = centerLine.state === "자료 부족" ? centerLine : null;
+  const steps = Math.ceil(2 * Math.PI * a * limit / 30);
+  for (let i = 0; i < steps; i++) {
+    const t = 2 * Math.PI * i / steps;
+    const right = ax * Math.cos(t) + bx * Math.sin(t);
+    const up = ay * Math.cos(t) + by * Math.sin(t);
+    const horizontal = Math.cos(h) - up * Math.sin(h);
+    const vertical = Math.sin(h) + up * Math.cos(h);
+    const bearing = azimuth + Math.atan2(right, horizontal) / rad;
+    const alt = Math.atan2(vertical, Math.hypot(horizontal, right)) / rad;
+    const trace = sight(site, bearing, alt, limit, false);
+    if (trace.state === "가림") return { state: "천체 가림", trace };
+    if (trace.state === "자료 부족") missing ??= trace;
+  }
+  if (missing) return { state: "자료 부족", trace: missing };
+}
+
 export function alignment(plan, site, date) {
   if (!site.observer) return { state: site.foreground };
   const moon = plan.target === "moon";
@@ -121,18 +174,22 @@ export function alignment(plan, site, date) {
   const half = size => Math.atan(size / (2 * plan.focalLengthMm)) / rad;
   if (Math.abs(x) + edge > half(plan.sensorWidthMm) ||
       Math.abs(y) + edge > half(plan.sensorHeightMm)) return result;
-  if (outline && !moon) return { ...result, state: "윤곽 미확인" };
   const overlap = moon && !outline && Math.acos(Math.min(1, forward)) / rad <= radius;
   if (moon && !outline && plan.offsetXDeg === 0 && plan.offsetYDeg === 0 && !overlap) return result;
   const limit = Math.max(15000, site.distance + 2000);
-  const rays = outline ? [-1, -0.5, 0, 0.5, 1] : [0];
+  // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
+  const rays = !outline ? [0] : moon ? [-1, -0.5, 0, 0.5, 1] : [];
   for (const t of rays) {
-    const az = azimuth + t * radius / Math.cos(h);
+    const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
     const alt = altitude - edge * Math.sqrt(1 - t * t);
     const line = sight(site, az, alt, limit, overlap);
     if (line.state !== "통과") {
       return { ...result, state: line.state === "가림" ? "천체 가림" : line.state, trace: line };
     }
+  }
+  if (!moon && outline) {
+    const failure = m31Outline(plan, site, azimuth, h, da, f, limit);
+    if (failure) return { ...result, ...failure };
   }
   return { ...result, state: overlap ? "전경 겹침" : "일치", error: Math.hypot(dx, dy) };
 }
