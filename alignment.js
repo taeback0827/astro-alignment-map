@@ -260,9 +260,12 @@ export function coverage(trace) {
   return ` · ${Math.round(checkedM)} m까지 연속 검사 · ${Math.round(start)}~${Math.round(limit)} m 구간에 표고 누락`;
 }
 
+export function samplePosition(lat, lon, east, south) {
+  return [lat - south / 111195, lon + east / (111195 * Math.cos(lat * Math.PI / 180))];
+}
+
 export function sampleAt(plan, lat, lon, height, east, south, tripodM, errorM) {
-  return viewpoint(plan, lat - south / 111195,
-    lon + east / (111195 * Math.cos(lat * Math.PI / 180)), height, tripodM, errorM);
+  return viewpoint(plan, ...samplePosition(lat, lon, east, south), height, tripodM, errorM);
 }
 
 export function surveyGrid(sample, spacing) {
