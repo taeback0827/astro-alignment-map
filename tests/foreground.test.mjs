@@ -94,6 +94,41 @@ test("전경과 같은 셀의 차폐는 고정점에서 미확인, DEM 윤곽에
   assert.equal(peak.point.z, 110);
 });
 
+test("구간 안 어디든은 저장한 비율과 무관하게 표본 사이의 실제 지점을 찾는다", t => {
+  const vertices = [[1000 * m, -240 * m, 100], [1000 * m, 240 * m, 100]];
+  const sky = { azimuth: Math.atan2(5, 1000) * 180 / Math.PI, altitude: 5.6154 };
+  t.mock.method(Astronomy, "Horizon", () => sky);
+  function find(rule, percent, height = () => 0, source = "manual") {
+    const shape = { type: "line", source, rule, vertices, percent };
+    const input = { ...plan, shape, toleranceDeg: 0.02, moonCriterion: "center" };
+    return match(input, profile(input, south, height), time);
+  }
+  const middle = find("position", 50);
+  assert.equal(middle.state, "불일치");
+  assert.ok(Math.abs(middle.x - 0.2851) < 0.0001);
+  const saved = find("any", 245 / 480 * 100);
+  const found = find("any", 50);
+  assert.ok(found.error < 0.001, `저장 비율에 따른 오차: ${found.error}, ${saved.error}`);
+  assert.ok(Math.abs(found.anchor.point.longitude / m - 5) < 0.01);
+  assert.equal(found.error, Math.hypot(found.x, found.y));
+  assert.deepEqual(found.anchor.point, saved.anchor.point);
+  assert.equal(found.error, saved.error);
+
+  // 북쪽 480 m에서 동쪽 2.4 m를 지나는 시선만 끊는다.
+  const barrier = z => (lat, lon) =>
+    Math.abs(lat / m - 480) < 1 && Math.abs(lon / m - 2.4) < 0.3 ? z : 0;
+  assert.equal(find("any", 50, barrier(200)).error, undefined);
+  assert.equal(find("any", 50, barrier(null)).state, "자료 부족");
+
+  sky.azimuth = Math.atan2(3.3, 1000) * 180 / Math.PI;
+  assert.ok(Math.abs(find("any", 50).anchor.point.longitude / m - 3.3) < 0.1);
+  // 고도각이 급변하는 DEM 경계에서 양 끝을 보간해 가짜 일치를 만들지 않는다.
+  const step = (lat, lon) => lat / m < 999.999 ? 0 : lon / m < 3.3 ? 50 : 150;
+  const unresolved = find("any", 50, step, "dem");
+  assert.equal(unresolved.state, "자료 부족");
+  assert.equal(unresolved.error, undefined);
+});
+
 test("구간 안 어디든 모드에서 누락된 열은 일치가 없을 때 미확인으로 남긴다", t => {
   const vertices = [[1000 * m, -50 * m, 90], [1000 * m, 0, null], [1000 * m, 50 * m, 90]];
   const shape = { type: "line", source: "manual", rule: "any", vertices, percent: 50 };
