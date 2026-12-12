@@ -60,6 +60,10 @@ export function saveCard({ plan, id, name, target, site, time, calculated, marke
     return text.innerHTML;
   };
   const content = selector => escape(document.querySelector(selector).innerText);
+  const sky = document.querySelector("#m31Sky");
+  const limits = sky.querySelector('[aria-pressed="true"]')
+    ? [...sky.querySelectorAll("input")].map(input => `${input.labels[0].textContent.trim()} ${input.value}`).join(" · ")
+    : "하늘 조건 미적용";
   const bearing = Number.isFinite(site.az) ? `${site.az.toFixed(3)}°` : "미확인";
   const label = `${name} · ${plan.date} ${time} · ${plan.focalLengthMm} mm`;
   const html = `<!doctype html>
@@ -86,6 +90,8 @@ small { display: block; color: #395861 }
 <h2>촬영 시간대 · 1분 간격 ${escape(interval)}</h2>
 <p>${content("#windows") || "확인된 일치 구간 없음"}</p>
 <p>${content("#precision")}</p>
+${sky.hidden ? "" : `<p>${content("#skyNow")}</p>
+<p>${escape(limits)} · ${content("#skyPass")} ${content("#skyExcluded")}</p>`}
 <strong>현장 접근 미확인 · 날씨와 밝기 미확인</strong>
 <h2>${escape(time)} 예상 구도 · ${escape(plan.focalLengthMm)} mm</h2>
 ${site.observer ? `<img alt="전경과 천체의 눈높이 예상 구도" src="${picture(document.querySelector("#preview"), marker, site.foreground === "가림")}">` : ""}
