@@ -1,0 +1,22 @@
+form, .scale { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
+form input, select { width: 7em; font: inherit; padding: 4px; border: 1px solid #849b98; border-radius: 5px; }
+select { width: auto; margin-left: auto; min-height: 44px; }
+.scale { justify-content: space-between; margin: 14px 0 6px; color: #465f62; }
+#summary { text-align: left; line-height: 1.6; }
+#grid { display: grid; grid-template-columns: repeat(11, 1fr); overflow: hidden; border-radius: 14px 14px 0 0; }
+#grid button { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 0; display: grid; place-items: center; }
+#grid button:focus-visible { outline: 3px solid #153a40; outline-offset: -3px; }
+#grid button::before, .legend .blocked::before, .legend .unknown::before, .legend .outside::before {
+  content: ""; width: 12px; height: 12px; border: 1px solid #465f62; border-radius: 50%; background: #fff;
+}
+#grid button:hover::before, #grid [aria-pressed="true"]::before { outline: 3px solid #c34c0f; outline-offset: 2px; }
+#grid .match::before { width: 55%; height: 55%; background: #00ceb9; border: 2px solid #00534e; }
+#grid .blocked::before, .legend .blocked::before { border-radius: 2px; background: #73504a; }
+#grid .unknown::before, .legend .unknown::before { background: repeating-linear-gradient(135deg, white 0 3px, #475f66 3px 5px); }
+#grid .outside::before, .legend .outside::before { height: 1px; border: 0; background: #465f62; }
+#detail { font-size: 14px; line-height: 1.7; }
+@media (max-width: 600px) {
+  .scale { font-size: 12px; }
+  form input { width: 5.5em; }
+  header { flex-wrap: wrap; gap: 0; }
+}

@@ -1,3 +1,5 @@
+import { playback, rangesBetween } from "./timeline.js";
+
 const slider = document.querySelector("#minute");
 const button = document.querySelector("#play");
 const time = document.querySelector("output");
@@ -38,27 +40,12 @@ function intersectsWalkway(ring, path) {
 }
 
 function shootingWindows(frames, xy) {
-  const ranges = [];
-  let range;
-  for (let minute = Number(slider.min); minute <= Number(slider.max); minute++) {
+  return rangesBetween(Number(slider.min), Number(slider.max), minute => {
     const frame = frames.get(`20:${minute}`);
-    if (!frame || !contains(frame.ring, xy)) {
-      range = undefined;
-      continue;
-    }
+    if (!frame || !contains(frame.ring, xy)) return;
     const xs = frame.ring.map(([x]) => x);
-    const distance = Math.abs(xy[0] - (Math.min(...xs) + Math.max(...xs)) / 2);
-    if (!range) {
-      range = { start: minute, best: minute, distance };
-      ranges.push(range);
-    }
-    range.end = minute;
-    if (distance < range.distance) {
-      range.best = minute;
-      range.distance = distance;
-    }
-  }
-  return ranges;
+    return Math.abs(xy[0] - (Math.min(...xs) + Math.max(...xs)) / 2);
+  });
 }
 
 async function loadMap() {
@@ -192,19 +179,8 @@ async function loadMap() {
     if (!ranked.length) candidates.textContent = ring.length ? "추천 지점 없음" : status.textContent;
   }
 
-  let timer;
-  function pause() {
-    clearInterval(timer);
-    timer = undefined;
-    button.textContent = "재생";
-  }
-
+  const { pause, jump } = playback(slider, button, showMinute);
   let ranges = [];
-  function jump(minute) {
-    pause();
-    slider.value = minute;
-    showMinute();
-  }
 
   function select(xy, place) {
     selectedSite = place;
@@ -268,26 +244,10 @@ async function loadMap() {
         availability.append(link);
       }
     }
-    if (slider.value === slider.max) pause();
   }
 
-  slider.addEventListener("input", showMinute);
-  button.addEventListener("click", () => {
-    if (timer !== undefined) return pause();
-    if (slider.value === slider.max) {
-      slider.value = slider.min;
-      showMinute();
-    }
-    button.textContent = "일시정지";
-    timer = setInterval(() => {
-      slider.stepUp();
-      showMinute();
-    }, 1000);
-  });
   const deck = places.find((place) => place.id === "deck");
   select(deck?.xy, deck);
-  slider.disabled = false;
-  button.disabled = false;
 }
 
 loadMap().catch((error) => {

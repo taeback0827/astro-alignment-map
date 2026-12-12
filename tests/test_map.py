@@ -196,6 +196,36 @@ class MapTests(unittest.TestCase):
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth-innerWidth"), 1)
             expect(self.q("#clock")).to_be_visible()
 
+    def test_fuji_grid_and_missing_terrain(self):
+        tile = "\n".join([",".join(["858.99"] * 256)] * 256)
+        missing = False
+
+        def dem(route):
+            if missing:
+                route.abort()
+            else:
+                route.fulfill(body=tile, content_type="text/plain",
+                              headers={"Access-Control-Allow-Origin": "*"})
+
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
+        self.settings()
+        self.q('a[href="fuji.html"]').click()
+        expect(self.q("#minute")).to_be_enabled()
+        expect(self.q("#grid button")).to_have_count(77)
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        expect(self.q("#location")).to_contain_text("일치")
+        expect(self.q("#detail")).to_contain_text("전경 방향 마지막 검사")
+        expect(self.q("#windows button").first).to_be_visible()
+        self.q("#minute").fill("43")
+        expect(self.q("#grid button").nth(17)).to_have_attribute("aria-pressed", "true")
+        missing = True
+        self.page.reload()
+        expect(self.q("#grid .unknown")).to_have_count(77)
+        expect(self.q("#status")).to_contain_text("미확인 77곳")
+        expect(self.q("#grid .match")).to_have_count(0)
+        expect(self.q("#windows button")).to_have_count(0)
+
     def test_playback_stops_and_restarts(self):
         self.page.clock.install()
         self.lake()

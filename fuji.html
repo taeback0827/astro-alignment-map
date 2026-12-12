@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>후지산 정렬 지도 · 사진구도</title>
+  <link rel="stylesheet" href="map.css">
+  <link rel="stylesheet" href="fuji.css">
+  <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
+  <script type="module" src="fuji.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>후지산 정렬 지도</h1>
+      <span><a href="./">가상 호숫가</a> · <a href="plan.html">촬영 구도 설정</a></span>
+    </header>
+    <p id="summary" role="status">저장한 촬영 구도를 읽는 중입니다.</p>
+    <section id="survey" hidden>
+      <form>
+        <label>중심 위도 <input required type="number" name="lat" min="35" max="35.7" step="any" value="35.345"></label>
+        <label>경도 <input required type="number" name="lon" min="138.4" max="139.1" step="any" value="138.85"></label>
+        <button>구역 이동</button>
+        <select aria-label="탐색 시간대"></select>
+      </form>
+      <div class="scale"><span>↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
+      <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>
+      <div class="legend">
+        <span id="status" role="status">지형 불러오는 중</span>
+        <span class="blocked">가림</span><span class="unknown">미확인</span>
+        <span class="outside">반경 밖</span><span class="deck">고정 위치</span>
+      </div>
+      <div class="controls">
+        <output for="minute"></output>
+        <button id="play" disabled>재생</button>
+        <div class="timeline">
+          <input id="minute" aria-label="시각" type="range" min="0" step="1" value="0" disabled>
+          <div class="ticks" aria-hidden="true"></div>
+        </div>
+      </div>
+      <section id="fixed" aria-label="고정 위치의 촬영 시간">
+        <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
+        <div id="detail"></div>
+        <div id="availability" role="status"></div>
+        <div id="windows"></div>
+      </section>
+      <p>사이에 있는 땅은 미검사입니다. 눈높이 1.6 m · 1분 간격 · 대기 굴절 제외 · 건물과 현장 접근, 밝기 및 날씨 미확인</p>
+      <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
+        <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
+    </section>
+  </main>
+</body>
+</html>
