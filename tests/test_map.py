@@ -1063,7 +1063,7 @@ class MapTests(unittest.TestCase):
         self.q("#scan").click()
         expect(self.q("#precision")).to_contain_text("검사한 범위에서 일치 없음")
         expect(self.q("#location")).to_contain_text("불일치")
-        expect(self.q("#detail")).to_contain_text("16.278°")
+        expect(self.q("#detail")).to_contain_text("좌우 16.211°")
         expect(self.q("#windows button")).to_have_count(0)
         expect(self.q("#minute")).to_have_value("880")
         self.q("[name=tripodM]").fill("2")
@@ -1422,8 +1422,8 @@ class MapTests(unittest.TestCase):
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
-        self.q("[name=offsetXDeg]").fill("0.06")
-        self.q("[name=offsetYDeg]").fill("1.93")
+        self.q("[name=offsetXDeg]").fill("0.0865")
+        self.q("[name=offsetYDeg]").fill("1.961")
         self.q("[name=toleranceDeg]").fill("0.02")
         self.page.goto(self.root + "fuji.html")
         self.q("#minute").fill("41")
@@ -1444,7 +1444,7 @@ class MapTests(unittest.TestCase):
         self.q("#open-compare").click()
         direction = self.q("#views .direction").first
         expect(direction).to_contain_text("카메라 해발 863.99 m")
-        expect(direction).to_contain_text("전경 방위 276.025° / 고도 14.527°")
+        expect(direction).to_contain_text("전경 방위 275.998° / 고도 14.496°")
         self.q("#comparison header button").click()
         self.q("#scan").click()
         expect(result).to_contain_text("시작 00:41:30 · 최소 오차 00:41:34 · 종료 00:41:39")
@@ -1471,8 +1471,8 @@ class MapTests(unittest.TestCase):
                                                    headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
         self.q("[name=focalLengthMm]").fill("20")
-        self.q("[name=offsetXDeg]").fill("11.09069")
-        self.q("[name=offsetYDeg]").fill("-13.05173")
+        self.q("[name=offsetXDeg]").fill("11.11651")
+        self.q("[name=offsetYDeg]").fill("-13.02100")
         self.q("[name=toleranceDeg]").fill("0.025")
         self.page.goto(self.root + "fuji.html")
         self.q("#grid button").nth(17).click()
@@ -1508,7 +1508,7 @@ class MapTests(unittest.TestCase):
             expect(self.q("#windows button")).to_have_count(1 if criterion == "center" else 0)
             self.q("#open-compare").click()
             expect(self.q("#views strong")).to_have_text("00:41 · " + state)
-            expect(self.q("#views .error")).to_contain_text("중심 각거리 2.0386°")
+            expect(self.q("#views .error")).to_contain_text("중심 각거리 2.0693°")
             self.q("#comparison header button").click()
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
@@ -1680,6 +1680,9 @@ class MapTests(unittest.TestCase):
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                      headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
+        # WGS84에서 00:36 동쪽 150 m 표본(상하 1.872°)과 00:37 상한(1.833°)을 구분한다.
+        self.q("[name=offsetXDeg]").fill("0.027")
+        self.q("[name=offsetYDeg]").fill("2.04")
         self.page.goto(self.root + "fuji.html")
         expect(self.q("#minute")).to_be_enabled()
         self.q("#minute").fill("36")
@@ -1823,6 +1826,44 @@ class MapTests(unittest.TestCase):
             self.assertEqual(active[key], saved[key])
         self.assertAlmostEqual((saved["latitude"] - 35.345) * 111195, 782.5, delta=0.1)
         self.assertAlmostEqual(saved["elevationM"], 1.65, delta=0.01)
+
+    def test_ridge_pixels(self):
+        self.settings()
+        for tilt in (0, 30):
+            with self.subTest(tilt=tilt):
+                error, gap = self.page.evaluate("""async tilt => {
+                    const { silhouette } = await import("./silhouette.js");
+                    const rad = Math.PI / 180, earth = 6371000, focal = 960 * 200 / 36;
+                    const sin = Math.sin(tilt * rad), cos = Math.cos(tilt * rad);
+                    // 적도에서 3 km 떨어진 능선이 센서의 y = -x - 0.5에 놓이도록
+                    // 방위별 높이를 정한다. 가운데 24열은 표고가 없다.
+                    function height(lat, lon) {
+                        const t = Math.sin(lon * rad) / Math.tan(lat * rad);
+                        const x = t * (focal * cos - 0.5 * sin) / (1 + t * sin);
+                        if (Math.abs(x) < 12) return NaN;
+                        const a = 3000 / earth;
+                        if (Math.abs(Math.cos(lat * rad) * Math.cos(lon * rad) - Math.cos(a)) > 1e-10)
+                            return -1000;
+                        const y = -x - 0.5;
+                        const slope = (focal * sin - y * cos) / Math.hypot(x, focal * cos + y * sin);
+                        return earth / (Math.cos(a) - slope * Math.sin(a)) - earth;
+                    }
+                    const site = { lat: 0, lon: 0, az: 0, alt: tilt, eye: 0, distance: 3000, height };
+                    const { layer } = silhouette(site, 960, 640, focal);
+                    const pixels = layer.getContext("2d").getImageData(0, 0, 960, 640).data;
+                    const alpha = (col, row) => pixels[4 * (row * 960 + col) + 3];
+                    let error = 0;
+                    for (let col = 180; col < 780; col++) {
+                        if (Math.abs(col - 479.5) < 14) continue;
+                        let row = 0;
+                        while (row < 640 && !alpha(col, row)) row++;
+                        error = Math.max(error, Math.abs(row - (799 - col)));
+                    }
+                    return [error, Math.max(...Array.from({length: 640}, (_, y) => alpha(480, y)))];
+                }""", tilt)
+                self.assertLessEqual(error, 1)
+                self.assertGreater(gap, 0)
+                self.assertLess(gap, 255)
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
+import { createSearch } from "../alignment.mjs";
 import { alignment, pixel, refineRow, sight, sightSections, terrain, terrainDepths, viewpoint } from "../alignment.js";
 import { photoDirection, project, skyBetween } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
@@ -337,6 +338,29 @@ test("전경과 같은 셀의 차폐는 미확인, 독립된 앞 셀은 가림",
   assert.equal(viewpoint(plan, 0, 0, height).foreground, "가림");
 });
 
+test("같은 눈높이의 후지산 달 중심 후보는 지도와 지형 검사에서 모두 일치한다", () => {
+  const fuji = { ...plan, latitude: 35.36, longitude: 138.73, elevationM: 3776,
+    cameraM: 901.6, offsetYDeg: 0, toleranceDeg: 0.02, moonCriterion: "center" };
+  const time = new Date("2026-12-19T16:12:00Z");
+  const map = createSearch(fuji);
+  const sky = map.sky(time);
+  const { ll } = map.candidate(sky);
+  assert.ok(map.matches(sky, ll).error < 1e-8);
+  const expected = map.inspect(sky, ll);
+  assert.ok(Math.abs(expected.bearing - 280.261144) < 1e-6);
+  const site = viewpoint(fuji, ...ll, () => 900, 1.6);
+  const result = alignment(fuji, site, time);
+  assert.equal(result.state, "전경 겹침", JSON.stringify({ az: site.az, alt: site.alt, x: result.x, y: result.y }));
+  assert.equal(site.az, expected.bearing);
+  assert.equal(site.alt, expected.altitude);
+  assert.ok(Math.abs(result.x) <= fuji.toleranceDeg && Math.abs(result.y) <= fuji.toleranceDeg);
+
+  const raised = viewpoint(fuji, ...ll, () => 920);
+  assert.equal(alignment(fuji, raised, time).state, "불일치");
+  const ridge = viewpoint(fuji, ...ll, (lat, lon) => lon < 138.85 ? 4000 : 900);
+  assert.equal(alignment(fuji, ridge, time).state, "전경 가림");
+});
+
 test("후지산 지형 표본에서 달의 방향과 중심 겹침을 구별", () => {
   const fuji = { ...plan, latitude: 35.36, longitude: 138.73, elevationM: 3776 };
   const site = viewpoint(fuji, 35.349496605, 138.852756342, () => 858.99);
@@ -355,8 +379,8 @@ const point = viewpoint(moon, 35.349496605, 138.852756342, () => 860.59);
 test("달 중심은 ±4° 안이지만 전경점과 원반 사이에 빈 하늘이 남는다", () => {
   const center = alignment({ ...moon, moonCriterion: "center" }, point, sample);
   assert.equal(center.state, "일치");
-  assert.ok(Math.abs(center.y - 2.03858) < 0.00001);
-  assert.ok(center.separationDeg > center.y && center.separationDeg < 2.039);
+  assert.ok(Math.abs(center.y - 2.06917) < 0.00001);
+  assert.ok(center.separationDeg > center.y && center.separationDeg < 2.0693);
   assert.ok(center.radiusDeg > 0.24 && center.radiusDeg < 0.29);
   assert.equal(center.overlap, false);
   for (const moonCriterion of ["disk", "lower"]) {
@@ -387,8 +411,9 @@ test("달 아래쪽 접촉은 위쪽 경계와 접촉 오차 밖을 제외하고
 });
 
 test("달 중심이 보여도 하단을 가리는 먼 능선이 있으면 접촉에서 제외", () => {
-  const contact = { ...moon, latitude: 35.35794257180249, longitude: 138.75405903438167,
-    elevationM: 3503.0027386164293, moonCriterion: "lower", contactToleranceDeg: 0.02 };
+  // WGS84에서 달 하단 방향(방위 276.018263°, 고도 16.307162°)에 놓인 전경.
+  const contact = { ...moon, latitude: 35.35798041290124, longitude: 138.75405903438167,
+    elevationM: 3508.927695, moonCriterion: "lower", contactToleranceDeg: 0.02 };
   const site = viewpoint(contact, point.lat, point.lon, (lat, lon) => {
     const distance = Math.hypot(lat - point.lat, (lon - point.lon) * Math.cos(point.lat * Math.PI / 180)) / metre;
     return Math.abs(distance - 12000) < 20 ? 4416.9661 : 860.59;

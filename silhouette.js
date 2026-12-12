@@ -72,7 +72,8 @@ export function silhouette(site, width, height, focal) {
   const near = focal * cos - height / 2 * Math.abs(sin);
   const half = near <= 0 ? Math.PI : Math.atan2(width / 2, near);
   const origin = site.scene?.origin ?? (site.buildingTrace && localPoint(site.lat, site.lon));
-  const count = origin ? width : 320;
+  // 지형은 사진 한 열당 두 구간으로 방위를 나눈다. 이웃한 능선의 높이는 섞지 않는다.
+  const count = origin ? width : 2 * width;
   const rays = Array.from({ length: count + 1 }, (_, i) => {
     const az = site.az + (2 * i / count - 1) * half / rad;
     const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);

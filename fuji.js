@@ -610,6 +610,7 @@ async function load() {
         ctx.stroke();
       }
     }
+    const sampling = roof ? "" : ` · 원본 격자 약 ${resolution} m · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.foreground;
     const center = centerSight(a, r, moon && plan.moonCriterion === "lower");
@@ -622,7 +623,7 @@ async function load() {
       }).catch(reportError);
       return "시선 방향 표고를 읽는 중";
     }
-    return `${scene.caption}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
+    return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
   function errors(r) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
