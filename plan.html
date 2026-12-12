@@ -201,6 +201,15 @@
       </div>
       <p id="pinText"></p>
       <div class="tools" id="ranges"></div>
+      <section id="pinCompare" hidden aria-label="전경별 기하 추정 비교">
+        <div class="tools">
+          <strong>전경별 기하 추정</strong>
+          <button id="holdSite" aria-pressed="true">촬영지 고정</button>
+          <button id="holdTime" aria-pressed="false">시각 고정</button>
+        </div>
+        <div id="compareRows"></div>
+        <p class="hint">지형 검사는 선택한 전경의 결과만 따로 표시합니다. 대표 후보까지의 직선거리는 도보 거리가 아닙니다.</p>
+      </section>
       <p class="hint">색칠은 같은 카메라 해발을 가정한 1분 간격의 기하학적 추정입니다. 낮과 박명도 포함합니다. 지형·건물 가림, 수면, 출입, 날씨와 대기 굴절은 반영하지 않습니다.</p>
     </section>
   </main>
