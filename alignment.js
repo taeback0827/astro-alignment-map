@@ -172,7 +172,7 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
     Math.sin(from) * Math.sin(to) + Math.cos(from) * Math.cos(to) * Math.cos(delta));
   const distance = arc * earth;
   const ground = height(lat, lon);
-  const eye = ground + tripodM;
+  const eye = height.cameraM ?? ground + tripodM;
   const az = (Math.atan2(east, north) / rad + 360) % 360;
   const alt = elevation(arc, plan.elevationM, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
