@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="map.css">
   <link rel="stylesheet" href="fuji.css">
+  <link rel="stylesheet" href="dates.css">
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="fuji.js"></script>
@@ -49,15 +50,30 @@
           <input name="errorM" type="number" min="0" step="any" placeholder="미확인">
         </label>
       </form>
+      <details id="dates"></details>
+      <div class="tools" id="dayMap"></div>
+      <button id="checkDates" hidden>고정 위치의 날짜별 시간대 찾기</button>
+      <div id="dateWindows" role="status"></div>
       <section id="selection">
         <div class="tools">
-          <label>전경 <select id="geometry"><option value="point">단일 지점</option><option value="line">능선 · 처마선</option><option value="area">정상부 · 지붕 면</option></select></label>
-          <button id="sample">예제 불러오기</button>
+          <label>전경 <select id="geometry" disabled><option value="point">단일 지점</option><option value="line">능선 · 처마선</option><option value="area">정상부 · 지붕 면</option></select></label>
+          <button id="sample" disabled>예제 불러오기</button>
           <button id="undo" disabled>되돌리기</button>
         </div>
         <div id="drawing" hidden>
           <div class="tools">
             <label>지도 클릭 <select id="vertex"></select></label>
+            <button id="deleteVertex" disabled>선택한 점 삭제</button>
+          </div>
+          <dialog id="pinDelete" aria-labelledby="deleteTitle">
+            <p id="deleteTitle"></p>
+            <div class="tools">
+              <label>새 기준 <select id="replacement"></select></label>
+              <button id="confirmDelete" disabled>변경 후 삭제</button>
+              <button id="cancelDelete" autofocus>취소</button>
+            </div>
+          </dialog>
+          <div class="tools">
             <label>기본 출처 <select id="source"><option value="dem">국토지리원 DEM</option><option value="manual">직접 입력</option><option value="3dbag" disabled>3DBAG</option></select></label>
             <label>해발 m (수정 시 추정) <input type="number" id="z" step="any" placeholder="미확인"></label>
             <label>높이 오차 ±m <input type="number" id="dz" min="0" step="any"></label>
@@ -85,6 +101,7 @@
           <div id="shapeMap" aria-label="주황색 전경과 청록색 촬영 표본"></div>
           <div class="tools">
             <label>실제 선분 <select id="edge"></select></label>
+            <button id="insertVertex" disabled>중간점 삽입</button>
             <button id="reverseEdge" hidden>방향 바꾸기</button>
           </div>
           <div id="segmentEditor" hidden>

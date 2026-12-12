@@ -1,5 +1,6 @@
 import { showForecast } from "./forecast.js";
 import { editPoints, pointLabel } from "./points.js";
+import { verifiedRoof } from "./roof-pick.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -17,12 +18,12 @@ export function readPlan(id = null) {
   const plan = readStored();
   if (!plan?.options) return id === null ? plan : null;
   const active = plan.options.points.filter(p => p.active && (id === null || p.id === id));
-  if (active.length !== 1) return null;
+  if (active.length !== 1 || !verifiedRoof(active[0])) return null;
   const { latitude, longitude, elevationM, foreground, shape } = active[0];
   return { ...plan, latitude, longitude, elevationM, foreground, shape };
 }
 
-function saveOptions(plan) {
+export function saveOptions(plan) {
   // 이전 버전에서 읽는 단일 형상은 선택이 하나일 때만 함께 기록한다.
   const active = plan.options.points.filter(p => p.active);
   return storePlan({ ...plan, shape: active.length === 1 ? active[0].shape : undefined });
@@ -36,6 +37,7 @@ export function saveReference(plan, id, source, placement) {
   if (plan.shape) point.shape = plan.shape;
   else delete point.shape;
   if (source) {
+    delete point.roof;
     const { latitude, longitude, elevationM } = plan;
     Object.assign(point, { latitude, longitude, elevationM, manual: true, source });
     if (saved.options.editing === id) Object.assign(saved, { latitude, longitude, elevationM });
@@ -166,6 +168,7 @@ if (form) {
       const single = structuredClone(currentPlan);
       const pointOption = single.options.points.find(p => p.id === option.id);
       delete pointOption.shape;
+      delete pointOption.roof;
       Object.assign(single, { latitude, longitude, elevationM });
       Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
       if (saveOptions(single)) location.reload();
@@ -177,6 +180,7 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update(event) {
+    const roofPin = currentPlan ? currentPlan.roofPin : saved?.roofPin;
     points.sync(event);
     showReference(points.current);
     const shape = points.current?.shape;
@@ -218,8 +222,11 @@ if (form) {
     if (frame.hidden) {
       if (points.state.points.length > 1) {
         errors.push("입력 중인 값은 저장하지 않았습니다. 마지막으로 저장한 전경 목록은 유지됩니다.");
-      } else if (!shape) {
+      } else if (!shape && event?.detail?.roof === null) {
+        stored = false;
         try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
+      } else if (stored) {
+        errors.push("입력 중인 값은 저장하지 않았습니다. 새로고침하면 마지막으로 저장한 계획을 불러옵니다.");
       }
       angles.textContent = "";
       result.textContent = errors.join(" ");
@@ -242,6 +249,15 @@ if (form) {
       }
     }
     plan.options = points.state;
+    if (roofPin && Array.isArray(roofPin.ll) && roofPin.ll.length === 2 &&
+        roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
+    const stale = points.state.points.find(p => (p.active || p === points.current) && !verifiedRoof(p));
+    if (stale) {
+      result.textContent = `전경 ${stale.number}번 · 원자료 또는 부위가 달라졌습니다. 지붕점을 다시 확인하고 확정하세요.`;
+      result.classList.add("error");
+      form.dispatchEvent(new Event("planchange"));
+      return;
+    }
     currentPlan = plan;
     stored = saveOptions(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
@@ -318,7 +334,7 @@ if (form) {
     event.preventDefault();
     update();
     if (!currentPlan) {
-      form.querySelector(":invalid")?.focus();
+      fields.find(field => !field.validity.valid)?.focus();
       return;
     }
     const selected = points.state.points.filter(p => p.active);

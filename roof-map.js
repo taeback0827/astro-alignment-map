@@ -1,4 +1,5 @@
-import { currentPlan } from "./plan.js";
+import { currentPlan, saveOptions } from "./plan.js";
+import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
 import { buildingCheck, buildingText } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
@@ -17,22 +18,147 @@ const cameras = [[-118.39, -56.52], [-104, -73], [-117, -40],
 let map, layer, day, selected = 0;
 let offset = [0, 0];
 
-function change(values) {
+function change(values, roof) {
   for (const [name, value] of Object.entries(values)) fields[name].value = value;
-  form.dispatchEvent(new Event("input"));
+  form.dispatchEvent(new CustomEvent("input", { detail: { roof } }));
 }
 
-function choose(point) {
+function choose(point, part) {
   if (!point) {
-    change({ latitude: "", longitude: "", elevationM: "" });
+    change({ latitude: "", longitude: "", elevationM: "" }, null);
     $("#precision").textContent = "외곽만 있음 · 높이와 지붕 형상 미확인. 기준점으로 저장하지 않았습니다.";
     return;
   }
   const [latitude, longitude] = latLon(point);
-  change({ latitude, longitude, elevationM: point[2] });
+  change({ latitude, longitude, elevationM: point[2] }, roofReference(part ?? { id: "33689", kind: "꼭짓점", point }));
 }
 
+const picker = $("#roofPicker"), view = $("#roofView"), model = $("#roofModel");
+const yaw = $("#roofYaw"), pitch = $("#roofPitch"), zoom = $("#roofZoom");
+let rule, hits = [], focusPoint, trial, project, lastRoof;
+
+function editedRoof() {
+  const options = currentPlan?.options;
+  return options?.points.find(p => p.id === options.editing)?.roof;
+}
+
+function inspectRoof() {
+  if (!picker.open) return;
+  const demo = model.value === sample.id;
+  const blocks = demo ? [sample] : buildings;
+  const block = blocks.find(b => b.id === model.value);
+  const fixed = demo ? trial : editedRoof();
+  const site = demo ? [0, -20] : cameras[selected].map((v, i) => v + offset[i]);
+  const height = mode.value === "direct" ? fields.cameraM.valueAsNumber : tripod.valueAsNumber;
+  const eye = demo ? 1.65 : mode.value === "ground" && !tripod.validity.valid ? null :
+    roofSight(site, block.ring[0], grid, mode.value, height).eye;
+  const status = p => obstruction(site, eye, p.point, blocks);
+  const describe = ({ id, kind, point: [x, y, z] }) =>
+    `${id} ${kind} · ${demo ? "시험" : "NAP"} ${z.toFixed(3)} m · ` +
+    `${demo ? "XY" : "RD"} ${(x + (demo ? 0 : 85000)).toFixed(3)}, ${(y + (demo ? 0 : 446000)).toFixed(3)} m`;
+  $("#roofFixed").textContent = (demo ? "가상 시험동 · 남쪽 20 m에서 촬영 · 계획에 저장하지 않음" :
+    `촬영 ${selected + 1}번 · 건물만 검사`) +
+    (fixed ? ` · 확정: ${describe(fixed)} · ${status(fixed)}` : " · 확정점 없음");
+  const center = demo ? [0, 4, 9] : [0, 0, 10];
+  project = projectRoof(zoom.valueAsNumber > 1 ? focusPoint ?? fixed?.point ?? center : center,
+    yaw.valueAsNumber, pitch.valueAsNumber, zoom.valueAsNumber * (demo ? 16 : 2.6));
+  const hint = $("#roofHint"), choices = $("#roofChoices");
+  for (const button of $("#topRules").children) button.setAttribute("aria-pressed", button.dataset.rule === rule);
+  const available = parts(block);
+  if (!available.length) hits = [];
+  else if (rule) hits = rule === "all" ? available : highest(block, rule, site, eye, blocks);
+  hint.textContent = !available.length ? "외곽만 있어 실제 지붕점을 확정할 수 없습니다." :
+    rule === "building" && !block.spire ? "첨탑 자료 없음 · 건물 최고점 미확인" :
+    rule === "visible" && !hits.length ? "보이는 윤곽 미확인 · 촬영지와 높이를 확인하세요." :
+    (demo ? "가상 시험 자료" : source) + " · " + (hits.length
+      ? `${hits.length}곳${rule ? "" : " · 앞에서 뒤 순서"} · 눌러 확정`
+      : "지붕을 누른 뒤 그 주변을 확대하세요.");
+  choices.replaceChildren();
+  view.replaceChildren();
+  function drawShape(tag, attrs) {
+    const node = document.createElementNS(view.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    view.append(node);
+  }
+  const xy = p => project(p).slice(0, 2).join(",");
+  const dot = (p, r, fill, stroke) => {
+    const [cx, cy] = project(p);
+    drawShape("circle", { cx, cy, r, fill, stroke, "stroke-width": 2 });
+  };
+  for (const b of blocks) {
+    if (!parts(b).length) {
+      drawShape("polygon", { points: b.ring.map(p => xy([...p, b.ground])).join(" "),
+        fill: "none", stroke: "#9ab8b9", "stroke-dasharray": "5 5" });
+      continue;
+    }
+    for (const p of b.ring) {
+      drawShape("polyline", { points: `${xy(p)} ${xy([p[0], p[1], b.ground])}`, stroke: "#71999b" });
+    }
+    drawShape("polygon", { points: b.ring.map(xy).join(" "), fill: b === block ? "#48b8ac" : "#71999b",
+      "fill-opacity": 0.5, stroke: "#b7e8df", "stroke-width": 2 });
+    if (b.spire) drawShape("polygon", { points: [[-1, 4, 10], b.spire, [1, 4, 10]].map(xy).join(" "),
+      fill: "#8fccc4", stroke: "white" });
+    for (const p of parts(b)) dot(p.point, 5, "white", "#153a40");
+  }
+  for (const part of hits) {
+    dot(part.point, 8, "none", "#fff594");
+    const button = document.createElement("button");
+    const side = demo && part.kind !== "첨탑" ? (part.point[1] === 8 ? "뒤쪽 " : part.point[1] === 0 ? "앞쪽 " : "") : "";
+    button.textContent = `${side}${describe(part)} · ${status(part)} · 확정`;
+    button.onclick = () => {
+      focusPoint = part.point;
+      if (demo) {
+        trial = part;
+        inspectRoof();
+      } else choose(part.point, part);
+    };
+    choices.append(button);
+  }
+  if (fixed) dot(fixed.point, 12, "none", "#ffaf43");
+}
+
+function resetView() {
+  focusPoint = model.value === sample.id ? trial?.point : editedRoof()?.point;
+  yaw.value = 0;
+  pitch.value = model.value === sample.id ? 0 : 38;
+  zoom.value = 1;
+  hits = [];
+  rule = null;
+  inspectRoof();
+}
+
+picker.ontoggle = inspectRoof;
+model.onchange = resetView;
+for (const input of [yaw, pitch, zoom]) input.oninput = inspectRoof;
+for (const button of $("#topRules").children) button.onclick = () => {
+  rule = button.dataset.rule;
+  inspectRoof();
+};
+view.onclick = event => {
+  const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(view.getScreenCTM().inverse());
+  rule = null;
+  hits = nearby(model.value === sample.id ? [sample] : buildings, project, x, y, 18 * 600 / view.clientWidth);
+  if (hits.length) {
+    model.value = hits[0].id;
+    focusPoint = hits[0].point;
+  }
+  inspectRoof();
+};
+
 function setup() {
+  const pin = currentPlan?.roofPin;
+  if (pin && cameras[pin.index] && Array.isArray(pin.offset) && pin.offset.length === 2 &&
+      pin.offset.every(v => Number.isInteger(v) && Math.abs(v) <= 5) &&
+      ["latitude","longitude","elevationM"].every(key => pin[key] === currentPlan[key])) {
+    selected = pin.index;
+    offset = pin.offset;
+  }
+  $("#clearRoof").onclick = () => {
+    delete currentPlan.roofPin;
+    const saved = saveOptions(currentPlan);
+    update();
+    if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 해제 상태를 저장하지 못했습니다.";
+  };
   const saved = roofSettings();
   mode.value = saved.mode;
   tripod.value = saved.tripod;
@@ -119,6 +245,7 @@ function preview(plan, result) {
 }
 
 function draw(plan, target) {
+  inspectRoof();
   layer.clearLayers();
   $("#cameras").replaceChildren();
   const minute = day[slider.valueAsNumber];
@@ -126,6 +253,7 @@ function draw(plan, target) {
   const height = mode.value === "direct" ? plan.cameraM : tripod.valueAsNumber;
   let sky;
   const anchor = latLon(target);
+  L.circleMarker(anchor, { radius: 11, fill: false, color: "#873f09", interactive: false }).addTo(layer);
   const [x, y] = cameras[selected];
   const [east, north] = offset;
   const focus = latLon([x + east, y + north]);
@@ -153,6 +281,19 @@ function draw(plan, target) {
     return { ll, result, status, unknown, matched, color, eye, ground, point };
   }
   function describe({ ll, status, result, eye, ground, point }) {
+    const pin = plan.roofPin;
+    $("#clearRoof").hidden = !pin;
+    $("#roofPin").textContent = pin ? `저장한 촬영지 ${pin.index + 1}번 · NAP ${pin.cameraM} m` :
+      "번호 선택은 미리보기입니다.";
+    $("#pinRoof").disabled = !Number.isFinite(eye);
+    $("#pinRoof").onclick = () => {
+      const { latitude, longitude, elevationM } = plan;
+      plan.roofPin = { ll, cameraM:eye, index:selected, offset, latitude, longitude, elevationM,
+        id:plan.options?.editing };
+      const saved = saveOptions(plan);
+      update();
+      if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 이번 화면에서만 고정합니다.";
+    };
     const visible = preview(plan, result ?? {});
     const site = mode.value === "flat" ? "평지 가정" :
       Number.isFinite(ground) ? `지면 NAP ${ground} m` : "지면 미확인";
@@ -233,6 +374,16 @@ function update() {
   $("#eye").hidden = true;
   slider.disabled = true;
   const plan = currentPlan;
+  const fixed = editedRoof();
+  if (fixed !== lastRoof) {
+    lastRoof = fixed;
+    if (fixed) {
+      model.value = fixed.id;
+      focusPoint = fixed.point;
+    }
+    hits = [];
+    rule = null;
+  }
   const index = corners.findIndex(point => {
     const [lat, lon] = latLon(point);
     return plan?.latitude === lat && plan.longitude === lon && plan.elevationM === point[2];
@@ -240,8 +391,12 @@ function update() {
   for (const [i, button] of [...$("#corners").children].entries()) button.setAttribute("aria-pressed", i === index);
   $("#precision").textContent = index < 0 ? "직접 입력 · 지붕 정밀도 미확인" :
     `33689 · 해발 ${plan.elevationM} m · 라이다 기반 LoD2.2 지붕 복원 · 건물 적합 오차(RMSE) 0.20 m, 꼭짓점 정확도 미확인`;
-  $("#inspection").hidden = index < 0 || !window.Astronomy;
+  if (fixed && index < 0) $("#precision").textContent =
+    `${fixed.id} · ${fixed.kind} · NAP ${plan.elevationM.toFixed(3)} m · ${source} · 개별 정확도 미확인`;
+  const target = fixed?.point ?? corners[index];
+  $("#inspection").hidden = !target || !window.Astronomy;
   if ($("#inspection").hidden) {
+    inspectRoof();
     if (!opening) $("#zoomAll").click();
     return;
   }
@@ -255,10 +410,11 @@ function update() {
     slider.value = minuteIndex(day, plan);
     slider.disabled = false;
     if (mode.value === "ground" && !tripod.validity.valid) {
+      inspectRoof();
       $("#sightline").textContent = "카메라 지상 높이를 0 m 이상으로 입력하세요.";
       return;
     }
-    draw(plan, corners[index]);
+    draw(plan, target);
     $("#eye").hidden = false;
   } catch (error) {
     $("#sightline").textContent = error.message;
