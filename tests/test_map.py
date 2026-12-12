@@ -539,9 +539,13 @@ class MapTests(unittest.TestCase):
         self.q("#clock").fill("400")
         expect(area).to_have_count(0)
         expect(self.q("#fixCandidate")).to_be_disabled()
+        expect(self.q("#candidate")).to_contain_text("전경 기준 달 고도 -37.4°")
+        expect(self.q("#candidate")).to_contain_text("계산 범위 밖")
+        expect(self.q("#pinText")).to_contain_text("현재 구도 밖")
         self.q("#clock").fill("10")
         self.q("#nextMatch").click()
         expect(self.q("#when")).to_have_text("01:11")
+        expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
         expect(self.q("#pinText")).to_contain_text("구도 일치")
 
     def test_different_targets_and_narrow_layout(self):
@@ -1241,6 +1245,46 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
 
+    def test_photo_moon_draft(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.settings()
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#minute").fill("41")
+        for i in (17, 18):
+            self.q("#grid button").nth(i).click()
+            self.q("#add-site").click()
+        pins = self.q("#saved-sites").inner_text()
+        before = self.page.evaluate("localStorage.shootingPlan")
+        self.q("#open-compare").click()
+        marker = self.q("#views .photo i").first
+        actual = marker.get_attribute("style")
+        self.q(".placement [name=preset]").select_option("touch")
+        self.assertAlmostEqual(float(self.q(".placement [name=y]").input_value()), 0.27, delta=0.02)
+        self.assertEqual(marker.get_attribute("style"), actual)
+        self.q("#compare-minute").fill("42")
+        self.q(".placement [name=cancel]").click()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), before)
+        expect(self.q("#minute")).to_have_value("41")
+        self.q("#open-compare").click()
+        self.q("#views .photo").last.click(position={"x": 210, "y": 80})
+        self.assertGreater(float(self.q(".placement [name=x]").input_value()), 0)
+        self.q(".placement [name=unit]").select_option("diameter")
+        self.q(".placement [name=gap]").fill("0.25")
+        self.q(".placement [type=submit]").click()
+        saved = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+        self.assertEqual(saved["options"], json.loads(before)["options"])
+        self.assertEqual(saved["placement"]["gap"], 0.25)
+        self.q("#comparison header button").click()
+        self.assertEqual(self.q("#saved-sites").inner_text(), pins)
+        self.q("#open-compare").click()
+        expect(self.q(".placement [name=unit]")).to_have_value("diameter")
+        expect(self.q(".placement [name=gap]")).to_have_value("0.25")
+
     def test_fuji_samples_on_forecast(self):
         flat = ["858.99"] * 65536
         cells = flat.copy()
@@ -1301,6 +1345,31 @@ class MapTests(unittest.TestCase):
         expect(info).to_contain_text("미검사")
         self.q("#survey button").click()
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
+
+    def test_failed_survey_then_blocked_and_missing_samples(self):
+        tiles = "https://cyberjapandata.gsi.go.jp/xyz/dem/11/**"
+        self.page.route(tiles, lambda route: route.abort())
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#terrain").click()
+        info = self.q("#sampleInfo")
+        expect(info).to_contain_text("다시 시도")
+        expect(info).to_contain_text("미검사")
+        expect(self.q("#geo .sample")).to_have_count(0)
+
+        # 서쪽 능선이 전경을 가리고, 한 열(7곳)은 촬영지 표고 자체가 없다.
+        row = ["858.99"] * 256
+        row[180] = "5000"
+        row[243] = "e"
+        tile = ",".join(row * 256)
+        self.page.route(tiles, lambda route: route.fulfill(
+            body=tile, headers={"Access-Control-Allow-Origin": "*"}))
+        self.q("#survey button").click()
+        expect(self.q('#geo [data-state="blocked"]')).to_have_count(70)
+        expect(self.q('#geo [data-state="missing"]')).to_have_count(7)
+        for text in ["선택 구역", "지형 통과 0/77", "구도 밖 0곳", "가림 70곳",
+                     "자료 부족 7곳", "미검사 0곳", "구역 밖은 미검사"]:
+            expect(info).to_contain_text(text)
 
     def test_terrain_rule_and_failed_request(self):
         flat = ",".join(["858.99"] * 65536)

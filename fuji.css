@@ -40,6 +40,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #fixedPhoto { max-width: min(100%, 620px); margin: 12px auto; border-radius: 8px; }
 #preview { display: block; position: static; width: 100%; height: auto; }
 #fixedCaption { text-align: left; word-break: keep-all; overflow-wrap: anywhere; }
+#fixed #editPhoto { width: auto; padding-inline: 14px; }
 #preview[hidden] { display: none; }
 #fixedPhoto:has(~ #depth:not([hidden])), #depthPlot canvas { cursor: crosshair; }
 #depthLabel {
@@ -59,6 +60,31 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .photo i { width: 6px; height: 6px; box-shadow: 0 0 0 1px #152f38; }
 .photo.obscured::after { border: 2px dashed #ff9271; border-radius: 50%; }
+.editable { touch-action: none; cursor: crosshair; }
+.editable.active { outline: 3px solid #008677; outline-offset: 2px; }
+.editable::after { display: none; }
+.plane { position: absolute; inset: 0; transform: scale(var(--zoom)); transform-origin: var(--origin); }
+.plane::after, .plane span, .plane b {
+  position: absolute; transform: translate(-50%, -50%); border-radius: 50%;
+}
+.plane::after {
+  content: ""; left: 50%; top: 50%; width: 22px; height: 22px;
+  background: linear-gradient(white, white) center / 2px 100% no-repeat,
+    linear-gradient(white, white) center / 100% 2px no-repeat;
+}
+.obscured .plane::after { border: 2px dashed #ff9271; }
+.target { aspect-ratio: 1; box-sizing: border-box; border: 2px dashed white; background: #72efdc66; box-shadow: 0 0 0 1px #153a40; }
+.plane b { width: 7px; height: 7px; background: #fc6; border: 1px solid #102c40; }
+.plane .point { background: #6ff; width: 11px; height: 11px; }
+#comparison .placement { background: #eef7f6; padding: 10px; border-radius: 10px; margin-top: 8px; }
+#comparison .placement p { margin: 0; }
+#comparison .placement .tools { margin: 0; width: 100%; }
+#comparison .placement label { gap: 4px; }
+#comparison .placement select { max-width: 100%; margin: 0; }
+#comparison .placement .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; width: 100%; }
+#comparison .axes input { width: 100%; box-sizing: border-box; min-height: 42px; font-size: 16px; }
+#comparison .placement button { min-width: 44px; min-height: 44px; }
+#comparison [name=cancel], #comparison [data-axis] { background: white; color: #00534e; border: 1px solid #769f9b; }
 #grid .uncertain { background-image: repeating-linear-gradient(135deg, transparent 0 5px, #465f6244 5px 7px) !important; }
 #sampling, #clearance { font-size: 14px; line-height: 1.6; text-align: left; }
 #clearance { white-space: pre-line; font-weight: bold; word-break: keep-all; }

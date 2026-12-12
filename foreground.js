@@ -146,7 +146,7 @@ export function match(plan, profile, time) {
   const sky = anchors[0].observer && skyPosition(plan, anchors[0], time);
   let best;
   for (const anchor of anchors) {
-    const result = alignment(plan, anchor, time, sky);
+    const result = alignment(plan, anchor, time, sky, profile.columns);
     if (!best || (result.error ?? Infinity) < (best.error ?? Infinity) ||
         (best.error === undefined && result.state === "자료 부족")) best = { ...result, anchor };
   }
