@@ -121,9 +121,12 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   return trace;
 }
 
+export function samplePosition(lat, lon, east, south) {
+  return [lat - south / 111195, lon + east / (111195 * Math.cos(lat * Math.PI / 180))];
+}
+
 export function sampleAt(plan, lat, lon, height, east, south, tripodM, errorM) {
-  return viewpoint(plan, lat - south / 111195,
-    lon + east / (111195 * Math.cos(lat * Math.PI / 180)), height, tripodM, errorM);
+  return viewpoint(plan, ...samplePosition(lat, lon, east, south), height, tripodM, errorM);
 }
 
 export function surveyGrid(sample, spacing) {

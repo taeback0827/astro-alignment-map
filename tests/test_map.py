@@ -436,6 +436,12 @@ class MapTests(unittest.TestCase):
         expect(choices).to_have_text(["② 사면 2"])
         expect(self.q("#candidate")).to_have_text(second)
 
+    def inspect_default_area(self):
+        self.q("#terrain").click()
+        self.q("#survey [name=lat]").fill("35.345")
+        self.q("#survey [name=lon]").fill("138.85")
+        self.q("#runSurvey").click()
+
     def test_switch_foreground_clears_terrain_and_checks_region(self):
         flat = ",".join(["858.99"] * 65536)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
@@ -446,7 +452,7 @@ class MapTests(unittest.TestCase):
         self.q('[name="latitude"]').fill("36")
         self.q("#pointList input").last.check()
         self.q("#calculate").click()
-        self.q("#terrain").click()
+        self.inspect_default_area()
         expect(self.q("#geo .sample")).to_have_count(77)
         self.q("#geo .sample").nth(17).click()
         self.q("#estimate").click()
@@ -1180,6 +1186,60 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.02")
         expect(self.q("#minute")).to_have_value("41")
 
+    def test_fuji_survey_center_and_late_response(self):
+        self.settings()
+        self.page.evaluate("""() => {
+            L.Map.addInitHook(function() { window.mapView = this; });
+            window.requests = 0;
+            const tile = Array(256).fill(Array(256).fill("858.99").join(",")).join("\\n");
+            window.fetch = async () => {
+                requests++;
+                if (window.pending) await pending;
+                return new Response(tile);
+            };
+        }""")
+        self.q("#calculate").click()
+        self.q("#clock").fill("41")
+        summary = self.q("#summary").inner_text()
+        self.page.evaluate("""() => {
+            mapView.fire("click", {latlng:L.latLng(35.338,138.600)});
+            mapView.setView([35.34,138.63],14);
+        }""")
+        self.q("#terrain").click()
+        self.q("#usePin").click()
+        expect(self.q("#geo .survey-area")).to_be_visible()
+        expect(self.q("#geo")).to_contain_text("35.338000, 138.600000")
+        self.assertEqual(self.page.evaluate("requests"), 0)
+        self.q("#runSurvey").click()
+        sites = self.q("#geo .sample")
+        expect(sites).to_have_count(77)
+        expect(sites.nth(38)).to_have_attribute("aria-pressed", "true")
+        for i, east, north in [(0, -1250, 750), (38, 0, 0), (76, 1250, -750)]:
+            lat, lon = map(float, sites.nth(i).get_attribute("title").split(" · ")[1].split(", "))
+            self.assertAlmostEqual((lat - 35.338) * 111195, north, delta=0.1)
+            self.assertAlmostEqual((lon - 138.6) * 111195 * math.cos(math.radians(35.338)), east, delta=0.1)
+
+        self.page.evaluate("() => { window.pending = new Promise(r => window.release = r); }")
+        self.q("#runSurvey").click()
+        self.page.evaluate("""() => {
+            window.pending = null;
+            mapView.panTo([35.34,138.63], {animate:false});
+        }""")
+        expect(self.q("#survey [name=lat]")).to_have_value("35.338")
+        self.q("#useView").click()
+        self.q("#runSurvey").click()
+        expect(sites.nth(38)).to_have_attribute("title", re.compile("00:41 · 35.340000, 138.630000"))
+        self.page.evaluate("() => { release(); return new Promise(requestAnimationFrame); }")
+        expect(sites.nth(38)).to_have_attribute("title", re.compile("00:41 · 35.340000, 138.630000"))
+        expect(self.q("#pinText")).to_contain_text("35.338000, 138.600000")
+        expect(self.q("#summary")).to_have_text(summary)
+        self.q("#survey [name=lat]").fill("36")
+        expect(self.q("#runSurvey")).to_be_disabled()
+        expect(self.q("#areaHint")).to_contain_text("35~35.7°")
+        expect(self.q("#areaHint")).to_contain_text("138.4~139.1°")
+        expect(sites).to_have_count(0)
+        expect(self.q("#geo .survey-area")).to_have_count(0)
+
     def test_fuji_samples_on_forecast(self):
         flat = ["858.99"] * 65536
         cells = flat.copy()
@@ -1196,7 +1256,7 @@ class MapTests(unittest.TestCase):
         self.settings()
         self.q("#calculate").click()
         self.q("#clock").fill("41")
-        self.q("#terrain").click()
+        self.inspect_default_area()
         samples = self.q("#geo .sample")
         expect(self.q("#survey")).to_contain_text("건물 가림 미확인 · 접근 미확인")
         expect(samples).to_have_count(77)
@@ -1210,7 +1270,7 @@ class MapTests(unittest.TestCase):
         expect(info).to_contain_text("지면 해발 858.99 m + 지상 1.6 m = 눈높이 해발 860.59 m · 접근 미확인")
         expect(self.q("#pinText")).to_contain_text("기하 추정(해발 901.6 m)")
         expect(passed).to_have_attribute("aria-pressed", "true")
-        self.q("#survey button").click()
+        self.q("#runSurvey").click()
         expect(passed).to_have_attribute("aria-pressed", "true")
         expect(info).to_contain_text("통과 · 지면")
         samples.nth(18).press("Enter")
@@ -1238,7 +1298,7 @@ class MapTests(unittest.TestCase):
         self.q("#survey [name=lat]").fill("35.35")
         expect(samples).to_have_count(0)
         expect(info).to_contain_text("미검사")
-        self.q("#survey button").click()
+        self.q("#runSurvey").click()
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
 
     def test_failed_survey_then_blocked_and_missing_samples(self):
@@ -1246,7 +1306,7 @@ class MapTests(unittest.TestCase):
         self.page.route(tiles, lambda route: route.abort())
         self.settings()
         self.q("#calculate").click()
-        self.q("#terrain").click()
+        self.inspect_default_area()
         info = self.q("#sampleInfo")
         expect(info).to_contain_text("다시 시도")
         expect(info).to_contain_text("미검사")
@@ -1259,7 +1319,7 @@ class MapTests(unittest.TestCase):
         tile = ",".join(row * 256)
         self.page.route(tiles, lambda route: route.fulfill(
             body=tile, headers={"Access-Control-Allow-Origin": "*"}))
-        self.q("#survey button").click()
+        self.q("#runSurvey").click()
         expect(self.q('#geo [data-state="blocked"]')).to_have_count(70)
         expect(self.q('#geo [data-state="missing"]')).to_have_count(7)
         for text in ["선택 구역", "지형 통과 0/77", "구도 밖 0곳", "가림 70곳",
@@ -1282,10 +1342,10 @@ class MapTests(unittest.TestCase):
                 return Promise.reject(new DOMException("cancelled", "AbortError"));
             };
         }""")
-        self.q("#terrain").click()
+        self.inspect_default_area()
         expect(self.q("#sampleInfo")).to_contain_text("다시 시도")
         expect(self.q("#geo .sample")).to_have_count(0)
-        self.q("#survey button").click()
+        self.q("#runSurvey").click()
         expect(self.q("#surveyRule")).to_contain_text("달 중심 허용 범위")
         expect(self.q('#geo [data-state="passed"]')).to_have_count(51)
         site = self.q("#geo .sample").nth(17)
@@ -1297,7 +1357,7 @@ class MapTests(unittest.TestCase):
         })""")
         self.page.reload()
         self.q("#calculate").click()
-        self.q("#terrain").click()
+        self.inspect_default_area()
         expect(self.q("#surveyRule")).to_contain_text("원반 안에 전경점 포함")
         expect(site).to_have_attribute("title", re.compile("00:41 .*구도 밖"))
 
