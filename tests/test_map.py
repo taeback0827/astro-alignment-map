@@ -745,6 +745,11 @@ class MapTests(unittest.TestCase):
         self.q("#pinRoof").click()
         self.q("#cameras button").first.click()
         expect(self.q("#sightline")).to_contain_text("1번")
+        self.q("#openArea").click()
+        self.q("#areaReturn").click()
+        expect(self.q("#areaSight")).to_contain_text("(-20.00, 100.00 m) · 눈높이 1.650 m")
+        self.q("#areaCancel").click()
+        expect(self.q("#sightline")).to_contain_text("1번")
         self.page.reload()
         expect(self.q("#roofTime")).to_contain_text("15:00")
         expect(self.q("#sightline")).to_contain_text("6번")
@@ -853,6 +858,114 @@ class MapTests(unittest.TestCase):
             expect(self.q("#low-results")).to_be_empty()
             expect(height).to_have_value(value)
             self.q("#low summary").click()
+
+    def test_area_direction_preserves_selection_and_waits_for_confirmation(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.q("#openArea").click()
+        self.q("#areaPoints button").nth(1).click()
+        self.q("#areaYaw").fill("180")
+        self.q("#areaDirection").click()
+        expect(self.q("#directionDraft")).to_contain_text("북쪽에서 남쪽으로 촬영")
+        expect(self.q("#directionState")).to_have_text("방향 제한 없음")
+        point = self.page.evaluate("JSON.parse(localStorage.shootingPlan).options.points[0]")
+        self.assertEqual(point["roof"]["origin"]["vertex"], 1)
+        self.assertNotIn("direction", point)
+
+    def test_area_roof_restore_and_calculation(self):
+        self.page.route("**/alignment.mjs", lambda r: r.fulfill(
+            content_type="text/javascript", body="""
+            export * from "./alignment.mjs?original";
+            import { createSearch as original } from "./alignment.mjs?original";
+            export function createSearch(plan) {
+              const search = original(plan);
+              return { ...search, inspect(...args) {
+                window.inspected = [plan.latitude, plan.longitude, plan.elevationM];
+                return search.inspect(...args);
+              }};
+            }
+            """))
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").nth(1).click()
+        self.q("#delftTime").click()
+        saved = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+        self.q("#pickArea").check()
+        self.q("#corners button").first.click()
+        expect(self.q("#roofAreaHint")).to_contain_text("160 × 160 m")
+        self.q("#openArea").click()
+        expect(self.q("#areaPoints button").first).to_have_attribute("aria-pressed", "true")
+        self.q("#areaApply").click()
+        for stage in ["확정", "복원"]:
+            expect(self.q("#sightline")).to_contain_text("구도 일치")
+            expect(self.q("#corners [aria-pressed=true]")).to_have_text("남서 끝")
+            plan = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+            point = plan["options"]["points"][0]
+            self.assertEqual(point["id"], saved["options"]["editing"], stage)
+            self.assertEqual(point["roof"]["point"], [-51.762, -35.998, 11.29], stage)
+            origin = point["roof"]["origin"]
+            self.assertEqual([origin[k] for k in ("rdX", "rdY", "napM")], [84948.238, 445964.002, 11.29], stage)
+            self.assertEqual(self.page.evaluate("window.inspected"), [51.99763417, 4.36714416, 11.29], stage)
+            if stage == "확정":
+                self.page.reload()
+        self.q("[name=elevationM]").fill("12")
+        self.assertNotIn("roof", self.page.evaluate("JSON.parse(localStorage.shootingPlan).options.points[0]"))
+
+    def test_area_basin_cancel_and_late_grid(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        expect(self.q("#sightline")).to_contain_text("지면 NAP")
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        self.page.evaluate("""() => {
+          const fetchGrid = window.fetch;
+          window.fetch = () => new Promise(resolve => {
+            window.releaseGrid = async () => {
+              const response = await fetchGrid('./examples/delft-dtm.bin');
+              resolve(response);
+              await response.clone().arrayBuffer();
+            };
+          });
+        }""")
+        self.q("#openArea").click()
+        expect(self.q("#areaApply")).to_be_disabled()
+        self.q("#areaSource").select_option("basin")
+        self.page.evaluate("releaseGrid()")
+        self.q("#areaPoints button").nth(2).click()
+        expect(self.q("#areaSight")).to_contain_text("① 앞턱에 가림")
+        self.q("#areaYaw").fill("180")
+        expect(self.q("#areaSight")).to_contain_text("가림 없음")
+        self.q("#areaCut").check()
+        self.q("#areaReturn").click()
+        expect(self.q("#areaCut")).not_to_be_checked()
+        expect(self.q("#areaSight")).to_contain_text("촬영 시점 · 지형 가림")
+        expect(self.q("#areaPoints [aria-pressed=true]")).to_contain_text("③")
+        expect(self.q("#areaApply")).to_be_disabled()
+        self.q("#areaCancel").click()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+
+    def test_area_invalid_terrain(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        expect(self.q("#sightline")).to_contain_text("지면 NAP")
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        for response, reason in [
+            ("new Response(null, {status: 404})", "타일 누락"),
+            ("new Response('NAP0')", "오래된"),
+            ("new Response('unknown')", "높이 기준 미확인"),
+            ("Promise.reject(new TypeError())", "오프라인"),
+        ]:
+            self.page.evaluate("""value => Object.defineProperty(navigator, 'onLine',
+                {configurable: true, value}) && null""", reason != "오프라인")
+            self.page.evaluate(f"() => {{ window.fetch = async () => {response}; }}")
+            self.q("#openArea").click()
+            expect(self.q("#areaData")).to_contain_text(reason)
+            expect(self.q("#areaApply")).to_be_disabled()
+            self.q("#areaCancel").click()
+            self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
 
     def test_roof_no_dtm_fallback(self):
         self.page.route("**/delft-dtm.bin", lambda r: r.fulfill(body="bad"))

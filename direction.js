@@ -153,7 +153,11 @@ export function directionEditor(plan, change, roofRef, draft) {
     $("shootingDirection").open = true;
   }
 
-  return site => {
+  // 첫 시간대 계산이 끝나기 전에도 회전과 직접 입력을 사용할 수 있다.
+  render();
+  return render;
+
+  function render(site) {
     const { shape } = plan;
     const fixed = shape?.rule === "segment" ? shape.segment.point :
       shape?.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices[shape.index]);
@@ -193,5 +197,5 @@ export function directionEditor(plan, change, roofRef, draft) {
     $("directionCenter").textContent = `기준점 ${lat.toFixed(6)}°, ${lon.toFixed(6)}°`;
     view.oninput();
     preview();
-  };
+  }
 }
