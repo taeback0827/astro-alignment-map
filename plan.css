@@ -109,6 +109,21 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #problem { color: #96330f; font-weight: 600; }
 .hint { font-size: 14px; line-height: 1.55; margin: 10px 0 16px; }
 #title { margin: 0; outline: 0; }
+#layers[hidden], #verdicts:empty { display: none; }
+#layers { margin-bottom: 10px; }
+#layers button[aria-pressed=true], #geo .forecast-number {
+  background: var(--ink, #153a40);
+  color: white;
+}
+#geo .forecast-number {
+  border: 1px solid white;
+  border-radius: 50%;
+  text-align: center;
+  font: bold 17px/22px sans-serif;
+  pointer-events: none;
+}
+#verdicts { list-style: none; padding: 8px; margin: 12px 0; background: white; color: #153a40; }
+#verdicts li { border-left: 4px solid var(--ink); padding: 4px 10px; margin: 4px 0; }
 #survey { font-size: 14px; color: #274951; word-break: keep-all; }
 #survey label { display: flex; align-items: center; gap: 6px; }
 #survey input { width: 8em; padding: 6px; }
