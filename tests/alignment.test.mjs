@@ -69,6 +69,23 @@ test("달과 M31의 방향을 독립 계산과 대조", () => {
   }
 });
 
+for (const [offsetXDeg,offsetYDeg,toleranceDeg,fixed,minutes] of [
+  [0.25,9,0.5,[35.354425,138.718569],[1049,1050,1051]],
+  [0.01,-8,0.02,[35.357697,138.736014],[1210]],
+]) {
+  for (const minute of minutes) {
+    test(`M31 고정 위치가 일치하는 ${times[minute].label}에 지도 후보도 일치`, () => {
+      const model = createSearch({...plan,target:"M31",focalLengthMm:70,
+        offsetXDeg,offsetYDeg,toleranceDeg});
+      const s = model.sky(times[minute].time);
+      assert.ok(model.matches(s,fixed), "고정 위치 불일치");
+      const point = model.candidate(s);
+      assert.ok(point, "지도 후보 없음");
+      assert.ok(model.matches(s,point.ll), "지도 후보 재투영 불일치");
+    });
+  }
+}
+
 test("후보를 고정한 뒤 같은 위치의 일치 시각을 역산", () => {
   const m = createSearch(plan);
   const c = m.candidate(m.sky(sample));
