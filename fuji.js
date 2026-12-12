@@ -1,7 +1,7 @@
 import { readPlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
 import { terrain, viewpoint, alignment } from "./alignment.js";
-import { playback, rangesBetween } from "./timeline.js";
+import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 
 const $ = selector => document.querySelector(selector);
@@ -79,6 +79,40 @@ async function load() {
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
   let selected;
   let frames;
+  let seconds = [];
+  const scan = $("#scan");
+  const precision = $("#precision");
+  function resetScan() {
+    seconds = [];
+    precision.replaceChildren();
+  }
+  function stamp(s) {
+    return label(Math.floor(s / 60)).replace(/^\d\d:\d\d/, time =>
+      `${time}:${String(s % 60).padStart(2, "0")}`);
+  }
+  scan.onclick = () => {
+    pause();
+    const first = Number(slider.min) * 60;
+    const until = (Number(slider.max) + 1) * 60;
+    const midnight = day[0].time.getTime();
+    for (let s = first; s < until; s++) {
+      const result = alignment(plan, sites[selected], new Date(midnight + s * 1000));
+      seconds[s] = result.state === "자료 부족" ? undefined : result.error ?? null;
+    }
+    const { checked, windows } = moonWindows(seconds);
+    precision.replaceChildren();
+    function line(text) {
+      const row = document.createElement("div");
+      row.textContent = text;
+      precision.append(row);
+    }
+    line("1초 간격 · 검사 완료 " + (checked.map(r => `${stamp(r.start)}–${stamp(r.end)}`).join(", ") || "없음"));
+    if (seconds.slice(first, until).includes(undefined)) line(`${stamp(first)}–${stamp(until - 1)} 중 자료 부족 구간은 미확인입니다.`);
+    if (checked.length && !windows.length) line("검사한 범위에서 일치 없음");
+    for (const { start, best, end } of windows) {
+      line(`시작 ${stamp(start)} · 최소 오차 ${stamp(best)} · 종료 ${stamp(end)}`);
+    }
+  };
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
@@ -101,6 +135,7 @@ async function load() {
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
+      if (selected !== i) resetScan();
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
@@ -132,6 +167,7 @@ async function load() {
     grid.append(dot);
   }
   $("#clear").onclick = () => {
+    resetScan();
     selected = undefined;
     compare(null);
     show();
@@ -203,6 +239,7 @@ async function load() {
         "후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 M31이 보이지 않을 수 있습니다.";
     }
     $("#clear").disabled = !site;
+    scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     $("#detail").textContent = "";
     if (site?.observer) {
@@ -238,6 +275,7 @@ async function load() {
   }
   period.onchange = () => calculate().catch(reportError);
   criterion.onchange = tolerance.onchange = () => {
+    resetScan();
     readCriterion();
     calculate(slider.valueAsNumber).catch(reportError);
   };

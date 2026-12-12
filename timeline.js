@@ -20,6 +20,16 @@ export function rangesBetween(first, last, errorAt) {
   return ranges;
 }
 
+// 한 촬영지·전경·판정 조건의 현지 날짜 시작부터 경과한 초.
+// 숫자는 일치 오차, null은 불일치, 빈 칸은 미계산 또는 자료 부족이다.
+export function moonWindows(samples) {
+  const last = samples.length - 1;
+  return {
+    checked: rangesBetween(0, last, s => samples[s] === undefined ? undefined : 0),
+    windows: rangesBetween(0, last, s => samples[s] ?? undefined),
+  };
+}
+
 export function playback(slider, button, showMinute) {
   let timer;
   function pause() {

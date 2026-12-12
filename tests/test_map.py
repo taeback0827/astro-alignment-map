@@ -339,6 +339,32 @@ class MapTests(unittest.TestCase):
             self.page.goto(self.root + "plan.html")
             expect(self.q("[name=target]")).to_have_value("M31")
 
+    def test_fuji_moon_between_minutes(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("[name=offsetXDeg]").fill("0.06")
+        self.q("[name=offsetYDeg]").fill("1.93")
+        self.q("[name=toleranceDeg]").fill("0.02")
+        self.page.goto(self.root + "fuji.html")
+        self.q("#grid button").nth(17).click()
+        expect(self.q("#windows button")).to_have_count(0)
+        self.q("#scan").click()
+        result = self.q("#precision")
+        expect(result).to_contain_text("시작 00:41:25 · 최소 오차 00:41:31 · 종료 00:41:37")
+        self.q("#period").select_option("120")
+        self.q("#scan").click()
+        expect(result).to_contain_text("00:00:00–03:59:59")
+        self.assertEqual(result.inner_text().count("시작"), 1)
+        self.q("[name=moonCriterion]").select_option("disk")
+        expect(result).to_be_empty()
+        self.q("#scan").click()
+        expect(result).to_contain_text("02:00:00–03:59:59")
+        self.q("#grid button").nth(18).click()
+        expect(result).to_be_empty()
+
     def test_fuji_moon_criteria(self):
         tile = ",".join(["860.59"] * 65536)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
