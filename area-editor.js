@@ -20,14 +20,14 @@ export function setupArea(map, corners, snapshot, apply) {
       latLon([point[0] + x, point[1] + y])), {
       color: "#006760", dashArray: "6 5", weight: 2, interactive: false, fillOpacity: 0.06,
     }).addTo(map);
-    el("areaHint").textContent = "선택 구역 · 160 × 160 m";
+    el("roofAreaHint").textContent = "선택 구역 · 160 × 160 m";
   }
   pick.onchange = () => {
-    if (pick.checked) el("areaHint").textContent = "지도나 지붕 끝을 누르세요.";
+    if (pick.checked) el("roofAreaHint").textContent = "지도나 지붕 끝을 누르세요.";
     else {
       center = null;
       rectangle?.remove();
-      el("areaHint").textContent = "";
+      el("roofAreaHint").textContent = "";
     }
   };
   map.on("click", ({ latlng }) => {
@@ -42,7 +42,7 @@ export function setupArea(map, corners, snapshot, apply) {
     const origin = center ?? active ?? corners[0];
     const points = corners.filter(p => Math.abs(p[0] - origin[0]) <= 80 && Math.abs(p[1] - origin[1]) <= 80);
     if (!points.length) {
-      el("areaHint").textContent = "구역에 높이가 확인된 지붕 끝이 없습니다. 다른 구역을 선택하세요.";
+      el("roofAreaHint").textContent = "구역에 높이가 확인된 지붕 끝이 없습니다. 다른 구역을 선택하세요.";
       return;
     }
     shot.points = points;
