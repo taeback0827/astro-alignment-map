@@ -6,9 +6,10 @@ a, #angles, #result { color: #00645e; }
 #zoomSample, #zoomAll { margin-top: 10px; }
 #roofs button { padding: 8px 10px; font-size: 14px; }
 #roofs button[aria-pressed="true"] { background: #153a40; outline: 2px solid #ffaf43; }
-#eye { width: 100%; display: block; }
+#eye:not([hidden]) { width: 100%; display: block; }
 #roofTime { display: block; margin-top: 12px; }
 #roofMinute { height: 26px; }
+#roofs p, #roofs button { word-break: keep-all; overflow-wrap: anywhere; }
 #roofs p { margin: 10px 0; }
 @media (max-width: 760px) {
   .roofLayout { grid-template-columns: minmax(0, 1fr); }

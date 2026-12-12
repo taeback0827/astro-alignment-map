@@ -24,28 +24,55 @@ export const buildings = [
 ];
 
 // 델프트 예제 구역 안에서만 쓰는 RD → 위경도 1차 근사.
+const lonX = 0.00001455944, lonY = -0.00000020431;
 export function latLon([x, y]) {
   // 입력란의 valueAsNumber로 왕복할 때도 같은 점이 되도록 원자료의 mm 단위에 맞춘다.
   return [51.997964208 + 0.00000012611 * x + 0.000008987 * y,
-    4.367890431 + 0.00001455944 * x - 0.00000020431 * y].map(value => Number(value.toFixed(8)));
+    4.367890431 + lonX * x + lonY * y].map(value => Number(value.toFixed(8)));
 }
 
-// 카메라와 지붕점을 잇는 선분이 벽을 지날 때의 높이를 지붕 변과 비교한다.
-// 목표점 자체는 제외하지만 같은 건물의 더 가까운 벽은 검사한다.
+// 목표점은 제외하고 같은 건물의 더 가까운 벽까지 검사.
 export function obstruction([x, y], eye, [tx, ty, top], blocks) {
   const dx = tx - x, dy = ty - y;
+  if (!Number.isFinite(top)) return "자료 부족 · 기준점 높이 없음";
+  const distance = Math.hypot(dx, dy);
+  if (!distance) return "자료 부족 · 기준점 높이 없음";
+  return trace(x, y, eye, dx / distance, dy / distance, (top - eye) / distance, distance, blocks);
+}
+
+// 경도가 일정한 진북 방향을 RD 격자 북쪽 기준으로 환산.
+const north = Math.atan2(-lonY, lonX);
+const rad = Math.PI / 180;
+export function skyObstruction([x, y], eye, azimuth, altitude, blocks) {
+  if (![azimuth, altitude].every(Number.isFinite) || Math.abs(altitude) > 90)
+    return "자료 부족 · 천체 높이 없음";
+  const bearing = azimuth * rad + north;
+  return trace(x, y, eye, Math.sin(bearing), Math.cos(bearing), Math.tan(altitude * rad), Infinity, blocks);
+}
+
+// 선 양쪽의 부호 있는 수직 거리(m). 꼭짓점 접촉과 변 전체가 겹치는 경우도 포함.
+const eps = 1e-8;
+function crossings(a, b) {
+  if (Math.abs(a) <= eps) return Math.abs(b) <= eps ? [0, 1] : [0];
+  if (Math.abs(b) <= eps) return [1];
+  return a * b < 0 ? [a / (a - b)] : [];
+}
+
+function trace(x, y, eye, dx, dy, slope, limit, blocks) {
+  if (!Number.isFinite(eye)) return "자료 부족 · 카메라 높이 없음";
   let missing;
   for (const { id, ring } of blocks) {
     for (const [i, [a, b, h]] of ring.entries()) {
       const [c, d, k] = ring[(i + 1) % ring.length];
-      const det = dx * (d - b) - dy * (c - a);
-      if (det === 0) continue;
-      const t = ((a - x) * (d - b) - (b - y) * (c - a)) / det;
-      const u = ((a - x) * dy - (b - y) * dx) / det;
-      if (t <= 0 || t >= 1 - 1e-9 || u < 0 || u > 1) continue;
-      if (!Number.isFinite(h) || !Number.isFinite(k)) missing = id;
-      else if (eye + t * (top - eye) <= h + u * (k - h)) return `건물 가림 · ${id}`;
+      const sideA = dx * (b - y) - dy * (a - x);
+      const sideB = dx * (d - y) - dy * (c - x);
+      for (const u of crossings(sideA, sideB)) {
+        const distance = dx * (a - x + u * (c - a)) + dy * (b - y + u * (d - b));
+        if (distance <= eps || distance >= limit - eps) continue;
+        if (!Number.isFinite(h) || !Number.isFinite(k)) missing ??= id;
+        else if (eye + distance * slope <= h + u * (k - h) + eps) return `건물 가림 · ${id}`;
+      }
     }
   }
-  return missing ? `자료 부족 · ${missing} 높이 없음` : "표본 건물 통과";
+  return missing != null ? `자료 부족 · ${missing} 높이 없음` : "표본 건물 통과";
 }

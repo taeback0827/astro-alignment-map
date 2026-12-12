@@ -44,8 +44,8 @@
           </div>
         </div>
       </div>
-      <p>초록은 구도 후보, 빨강은 가림, 사선은 자료 부족, 흰색은 그 외 표본입니다. 눈높이 십자는 지붕점, 노란 점은 천체 중심입니다.
-        대지 표고는 건물을 누르면 보입니다. 예제는 평지 0.05 m를 가정합니다. 네 건물 외 장애물·수면·접근은 미확인입니다.</p>
+      <p>확대 후 초록 점을 누르면 해당 촬영점의 구도를 볼 수 있습니다. 빨강은 가림, 회색은 자료 부족, 흰색은 그 외 표본입니다. 눈높이 십자는 지붕점, 노란 점은 천체 중심입니다.
+        대지 표고는 건물을 누르면 보입니다. 예제는 평지 0.05 m를 가정합니다. 지붕점과 천체 중심 방향을 네 건물로만 검사합니다. 다른 장애물·수면·현장 접근은 미확인입니다.</p>
       <p><a href="https://docs.3dbag.nl/en/copyright/">© 3DBAG by tudelft3d and 3DGI</a> ·
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 지붕과 외곽 발췌·좌표 변환</p>
     </section>
@@ -66,6 +66,7 @@
           <label>기준점 해발 (m)<input name="elevationM" type="number" required step="any" min="-500" max="10000" value="3776"></label>
           <label>카메라 해발 (m)<input name="cameraM" type="number" required step="any" min="-500" max="10000" value="901.6"></label>
           <label>탐색 반경 (km)<input name="radiusKm" type="number" required min="0.001" max="100" step="any" value="30"></label>
+          <input name="startOccurrence" type="hidden" value="">
           <label>첫 시각<input name="startTime" type="time" required value="01:12"></label>
           <label>현지 날짜<input name="date" type="date" required value="2026-12-20"></label>
           <label>시간대 (IANA)<input name="timeZone" required value="Asia/Tokyo"></label>

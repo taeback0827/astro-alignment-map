@@ -1,4 +1,4 @@
-import { createSearch, localMinutes } from "./alignment.mjs";
+import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -51,8 +51,7 @@ export function showForecast(plan) {
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
   const model = createSearch(plan);
   const rows = localMinutes(plan.date,plan.timeZone);
-  const start = rows.findIndex(r => r.label === plan.startTime);
-  if (start<0) throw new Error("지정한 현지 시각이 없습니다. 날짜와 시간대를 확인하세요.");
+  const start = minuteIndex(rows,plan);
   for (const row of rows) {
     row.sky = model.sky(row.time);
     row.c = model.candidate(row.sky);

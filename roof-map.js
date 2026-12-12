@@ -1,7 +1,6 @@
-import { readPlan } from "./plan.js";
-import { localMinutes } from "./alignment.mjs";
-import { viewpoint, alignment } from "./alignment.js";
-import { buildings, latLon, obstruction } from "./roof.js";
+import { currentPlan } from "./plan.js";
+import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
+import { buildings, latLon, obstruction, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
@@ -12,6 +11,7 @@ const corners = buildings[0].ring.slice(0, 3);
 const cameras = [[-118.39, -56.52], [-104, -73], [-117, -40],
   [-97, -90], [85, -25], [-20, 100]];
 let map, layer, day, selected = 0;
+let offset = [0, 0];
 
 function change(values) {
   for (const [name, value] of Object.entries(values)) fields[name].value = value;
@@ -57,12 +57,12 @@ function setup() {
   }
   layer = L.layerGroup().addTo(map);
   $("#delftTime").onclick = () => change({
-    date: "2026-12-20", timeZone: "Europe/Amsterdam", startTime: "14:40", cameraM: 1.65,
+    date: "2026-12-20", timeZone: "Europe/Amsterdam", startTime: "14:40", startOccurrence: "", cameraM: 1.65,
   });
-  slider.oninput = () => change({ startTime: day[slider.valueAsNumber].label.slice(0, 5) });
-  if (window.Astronomy) {
-    Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
-  }
+  slider.oninput = () => {
+    const { label } = day[slider.valueAsNumber];
+    change({ startTime: label.slice(0, 5), startOccurrence: label.length > 5 ? "2" : "" });
+  };
 }
 
 function preview(plan, result) {
@@ -89,60 +89,73 @@ function preview(plan, result) {
   return true;
 }
 
-function draw(plan) {
+function draw(plan, target, search) {
   layer.clearLayers();
   $("#cameras").replaceChildren();
   const minute = day[slider.valueAsNumber];
   $("#roofTime").textContent = `${plan.date} ${minute.label} · ${plan.timeZone}`;
-  const target = corners.find(point => point[2] === plan.elevationM);
+  const sky = search.sky(minute.time);
   const anchor = latLon(target);
-  L.polyline([anchor, latLon(cameras[selected])], { color: "#153a40", dashArray: "5 4", interactive: false }).addTo(layer);
-  const height = () => plan.cameraM - 1.6;
+  const [x, y] = cameras[selected];
+  const [east, north] = offset;
+  const focus = latLon([x + east, y + north]);
+  L.polyline([anchor, focus], { color: "#153a40", dashArray: "5 4", interactive: false }).addTo(layer);
   function check(point) {
     const ll = latLon(point);
-    const site = viewpoint(plan, ...ll, height);
-    const result = alignment(plan, site, minute.time);
-    const wall = obstruction(point, site.eye, target, buildings);
-    const blocked = wall.startsWith("건물 가림") || result.state.endsWith("가림");
-    const unknown = wall.startsWith("자료 부족") || result.state === "자료 부족" || result.state.endsWith("미확인");
-    const color = blocked ? "#ce4421" : unknown ? "#798692" : result.error !== undefined ? "#008074" : "white";
-    return { ll, site, result, wall, blocked, unknown, color };
+    const result = search.inspect(sky, ll);
+    const wall = obstruction(point, plan.cameraM, target, buildings);
+    const ray = result && skyObstruction(point, plan.cameraM, result.skyAzimuth, result.skyAltitude, buildings);
+    const causes = [wall, ray && "천체 방향 " + ray].filter(Boolean);
+    const blocked = causes.find(reason => reason.includes("건물 가림"));
+    const unknown = !blocked && causes.find(reason => reason.includes("자료 부족"));
+    const matched = !blocked && !unknown && result?.matched;
+    const status = blocked || unknown || (!result ? "계산 범위 밖" :
+      "표본 건물 통과 · 구도 " + (matched ? "일치" : "불일치"));
+    const color = blocked ? "#ce4421" : unknown ? "#798692" : matched ? "#008074" : "white";
+    return { ll, result, status, unknown, matched, color };
   }
-  const [x, y] = cameras[selected];
+  function describe({ ll, status, result }) {
+    const visible = preview(plan, result ?? {});
+    $("#sightline").textContent = `${selected + 1}번 · ${status}` + (result
+      ? ` · 지붕 방위 ${result.bearing.toFixed(1)}° / 고도 ${result.altitude.toFixed(1)}°` : "") +
+      (!visible && result ? " · 천체 중심은 화면 밖" : "") +
+      ` · 촬영점 ${ll[0].toFixed(7)}°, ${ll[1].toFixed(7)}°`;
+  }
   let count = 0, missing = 0;
   for (let dx = -5; dx <= 5; dx++) for (let dy = -5; dy <= 5; dy++) {
-    const { ll, result, blocked, unknown } = check([x + dx, y + dy]);
-    if (blocked) continue;
-    if (unknown) missing++;
-    else if (result.error !== undefined) {
-      count++;
-      L.circleMarker(ll, { radius: 3, color: "#008074", interactive: false }).addTo(layer);
-    }
+    const sample = check([x + dx, y + dy]);
+    const focused = dx === east && dy === north;
+    if (sample.unknown) missing++;
+    if (sample.matched) count++;
+    if (focused) describe(sample);
+    if ((!dx && !dy) || !(sample.matched || focused)) continue;
+    L.circleMarker(sample.ll, { radius: 5, fillColor: sample.color, fillOpacity: 1,
+      color: "#153a40", weight: focused ? 3 : 1, className: "roof-sample" })
+      .addTo(layer).bindTooltip(sample.status).on("click", () => {
+        offset = [dx, dy];
+        draw(plan, target, search);
+      });
   }
   $("#coverage").textContent = `선택점 주변 1 m 간격 · 121곳 중 구도 후보 ${count}곳 · 자료 부족 ${missing}곳`;
   for (const [i, point] of cameras.entries()) {
-    const { ll, site, result, wall, blocked, unknown, color } = check(point);
+    const { ll, status, unknown, color } = check(point);
     const dot = L.circleMarker(ll, { radius: 5, fillColor: color, fillOpacity: 1,
-      color: "#153a40", weight: selected === i ? 3 : 1 }).addTo(layer);
+      color: "#153a40", weight: selected === i && !east && !north ? 3 : 1 }).addTo(layer);
     const button = document.createElement("button");
     button.textContent = `${i + 1}번`;
-    button.title = `${wall} · 구도 ${result.state}`;
+    button.title = status;
     button.setAttribute("aria-pressed", selected === i);
     button.onclick = () => {
       selected = i;
+      offset = [0, 0];
       if (!map.getBounds().contains(ll)) map.panTo(ll);
-      draw(plan);
+      draw(plan, target, search);
       $("#cameras").children[i].focus({ preventScroll: true });
     };
     $("#cameras").append(button);
     dot.bindTooltip(`${i + 1}번 · ${button.title}`).on("click", button.onclick);
-    if (unknown && !blocked) L.polyline([[ll[0] - 0.000035, ll[1] - 0.000055],
+    if (unknown) L.polyline([[ll[0] - 0.000035, ll[1] - 0.000055],
       [ll[0] + 0.000035, ll[1] + 0.000055]], { color: "#153a40", weight: 2, interactive: false }).addTo(layer);
-    if (selected === i) {
-      const visible = preview(plan, result);
-      $("#sightline").textContent = `${i + 1}번 · ${wall} · 구도 ${result.state} · 방위 ${site.az.toFixed(1)}° / 고도 ${site.alt.toFixed(1)}°` +
-        (visible ? "" : result.azimuth === undefined ? " · 계산 범위 밖" : " · 천체 중심은 화면 밖");
-    }
   }
 }
 
@@ -150,13 +163,23 @@ function update() {
   const opening = panel.hidden;
   panel.hidden = fields.foreground.value !== "building";
   if (panel.hidden) return;
+  if (!window.L) {
+    $("#precision").textContent = "지도 파일을 읽을 수 없습니다.";
+    return;
+  }
   if (!map) setup();
   if (opening) {
     map.invalidateSize();
     $("#zoomAll").click();
   }
   layer.clearLayers();
-  const plan = readPlan();
+  $("#cameras").replaceChildren();
+  $("#coverage").textContent = "";
+  $("#sightline").textContent = "";
+  $("#roofTime").textContent = "";
+  $("#eye").hidden = true;
+  slider.disabled = true;
+  const plan = currentPlan;
   const index = corners.findIndex(point => {
     const [lat, lon] = latLon(point);
     return plan?.latitude === lat && plan.longitude === lon && plan.elevationM === point[2];
@@ -169,16 +192,20 @@ function update() {
     if (!opening) $("#zoomAll").click();
     return;
   }
-  if (slider.dataset.date !== plan.date || slider.dataset.zone !== plan.timeZone) {
-    day = localMinutes(plan.date, plan.timeZone);
-    slider.dataset.date = plan.date;
-    slider.dataset.zone = plan.timeZone;
+  try {
+    if (slider.dataset.date !== plan.date || slider.dataset.zone !== plan.timeZone) {
+      day = localMinutes(plan.date, plan.timeZone);
+      slider.dataset.date = plan.date;
+      slider.dataset.zone = plan.timeZone;
+    }
+    slider.max = day.length - 1;
+    slider.value = minuteIndex(day, plan);
+    slider.disabled = false;
+    draw(plan, corners[index], createSearch(plan));
+    $("#eye").hidden = false;
+  } catch (error) {
+    $("#sightline").textContent = error.message;
   }
-  slider.max = day.length - 1;
-  if (day[slider.valueAsNumber]?.label.slice(0, 5) !== plan.startTime) {
-    slider.value = Math.max(0, day.findIndex(row => row.label === plan.startTime));
-  }
-  draw(plan);
 }
 
 form.addEventListener("planchange", update);
