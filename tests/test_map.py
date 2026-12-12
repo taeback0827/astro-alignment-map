@@ -1043,6 +1043,24 @@ class MapTests(unittest.TestCase):
         expect(self.q("#views .direction").first).to_contain_text("달 방위 276.018°")
         expect(self.q("#views button").first).to_contain_text(f"최적 {window[1]}")
         expect(self.q(".photo i").first).to_be_visible()
+        # 평탄한 시험 지면은 화각 아래에 있다. 두 사진에서 달 원반의
+        # 중심은 노란 점과 같고, 지름은 약 0.53°를 센서에 투영한 값이다.
+        for photo in self.q("#views .photo").all():
+            expect(photo.locator("canvas")).to_be_visible()
+            diameter, center_error = photo.evaluate("""photo => {
+                const canvas = photo.querySelector("canvas");
+                const marker = photo.querySelector("i");
+                const x = parseFloat(marker.style.left) * canvas.width / 100;
+                const y = parseFloat(marker.style.top) * canvas.height / 100;
+                const row = canvas.getContext("2d").getImageData(0, y, canvas.width, 1).data;
+                const disc = [];
+                for (let i = 0; i < canvas.width; i++) {
+                    if (row[4*i+3] > 127) disc.push(i);
+                }
+                return [disc.length, Math.abs((disc[0] + disc.at(-1) + 1) / 2 - x)];
+            }""")
+            self.assertAlmostEqual(diameter, 50, delta=2)
+            self.assertLess(center_error, 1)
         self.q("#comparison header button").click()
         self.q("[name=tripodM]").fill("2")
         self.q("[name=tripodM]").blur()

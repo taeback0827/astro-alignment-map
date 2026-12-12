@@ -6,6 +6,7 @@ import { comparison } from "./compare.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
 import { latLon } from "./roof.js";
+import { centerSight, project, silhouette } from "./silhouette.js";
 
 const $ = selector => document.querySelector(selector);
 const plan = readPlan();
@@ -409,31 +410,43 @@ async function load() {
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
   const compare = comparison(slider, pause, label,
     `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
-    `전경 기준점(+)과 ${target} 중심(노란 점) · ${framing} · 중심 표식은 실제 크기가 아닙니다. ` +
+    `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
+    (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       `중심 허용 범위는 각 축 ±${plan.toleranceDeg}° · 선택한 탐색 시간대 안에서만 비교합니다.`);
-  const project = (angle, size) => 50 + 100 * focal * Math.tan(angle * Math.PI / 180) / size;
+  const layers = new WeakMap();
   function paint(canvas, i, minute) {
     const r = frames.get(minute)[i];
-    const a = r.anchor;
-    canvas.hidden = !plan.shape || !a?.observer;
-    if (canvas.hidden) return;
+    const a = r.anchor ?? sites[i];
+    canvas.hidden = !a.observer;
+    if (canvas.hidden) return "카메라 또는 기준점 자료 부족 · 윤곽 미확인";
     const scale = 960 / Math.max(width, heightMm);
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(heightMm * scale));
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#153a40";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.translate(canvas.width / 2, canvas.height / 2);
-    const rad = Math.PI / 180, f = a.alt * rad;
-    function pixel({ az, alt }) {
-      const d = (az - a.az) * rad, h = alt * rad;
-      const ahead = Math.cos(h) * Math.cos(d);
-      const depth = Math.sin(h) * Math.sin(f) + ahead * Math.cos(f);
-      if (depth <= 0) return;
-      const k = focal * scale / depth;
-      return [k * Math.cos(h) * Math.sin(d), k * (ahead * Math.sin(f) - Math.sin(h) * Math.cos(f))];
+    const x0 = canvas.width / 2, y0 = canvas.height / 2;
+    ctx.translate(x0, y0);
+    const pixel = direction => project(a, direction, focal * scale);
+    ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let connected = false;
+    for (let j = 0; j <= 120; j++) {
+      const p = pixel(skyEdge(a, r, j * Math.PI / 60));
+      if (p) {
+        if (connected) ctx.lineTo(...p);
+        else ctx.moveTo(...p);
+      }
+      connected = !!p;
     }
-    for (const { top } of profiles[i].columns) {
+    if (moon && connected) ctx.fill();
+    else ctx.stroke();
+    let scene = layers.get(canvas);
+    if (scene?.anchor !== a) {
+      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale) };
+      layers.set(canvas, scene);
+    }
+    ctx.drawImage(scene.layer, -x0, -y0);
+    for (const { top } of profiles?.[i].columns ?? []) {
       if (top.foreground !== "통과") continue;
       const p = pixel(top);
       if (!p) continue;
@@ -449,24 +462,9 @@ async function load() {
         ctx.stroke();
       }
     }
-    ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    let connected = false;
-    for (let j = 0; j <= 120; j++) {
-      const p = pixel(skyEdge(a, r, j * Math.PI / 60));
-      if (p) {
-        if (connected) ctx.lineTo(...p);
-        else ctx.moveTo(...p);
-      }
-      connected = !!p;
-    }
-    ctx.stroke();
-    const center = pixel({ az: r.azimuth, alt: r.altitude });
-    if (center) ctx.fillRect(center[0] - 3, center[1] - 3, 6, 6);
-    ctx.fillStyle = a.foreground === "통과" ? "#7df5e0" : "#ff9271";
-    ctx.fillRect(-14, -1, 28, 2);
-    ctx.fillRect(-1, -14, 2, 28);
+    canvas.parentElement.classList.toggle("obscured", a.foreground !== "통과");
+    const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
+    return `${scene.caption}${estimate} · ${target} 중심 시선 ${centerSight(a, r, moon && plan.moonCriterion === "lower")}`;
   }
   function errors(r) {
     const axes = `정렬 오차 좌우 ${(r.x - plan.offsetXDeg).toFixed(3)}° / 상하 ${(r.y - plan.offsetYDeg).toFixed(3)}°`;
@@ -496,9 +494,10 @@ async function load() {
           if (!site.observer) return {
             state: r.state, direction: `${direction} · 지형 미확인`, error: "정렬 오차 미확인",
           };
-          const x = project(r.x, width);
-          const y = project(-r.y, heightMm);
-          const inside = Math.abs(r.x) < 90 && Math.abs(r.y) < 90 && x >= 0 && x <= 100 && y >= 0 && y <= 100;
+          const point = project(site, { az: r.azimuth, alt: r.altitude }, focal);
+          const x = point && 50 + 100 * point[0] / width;
+          const y = point && 50 + 100 * point[1] / heightMm;
+          const inside = x >= 0 && x <= 100 && y >= 0 && y <= 100;
           const terrain = site.foreground === "자료 부족" ? "미확인" : site.foreground;
           const sky = r.trace?.state === "자료 부족" ? " · 천체 방향 지형 미확인" : "";
           const light = plan.target === "M31" ? " · " + lighting(site.observer, day[m].time) : "";

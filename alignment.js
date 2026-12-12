@@ -131,6 +131,18 @@ export function surveyGrid(sample, spacing) {
 
 const skyLimit = site => Math.max(15000, site.distance + 2000);
 
+// 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
+export function ridge(site, az) {
+  const samples = [];
+  const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
+  if (trace.missing) return { missing: true, edges: [] };
+  let alt = -90;
+  for (const sample of samples) {
+    alt = Math.max(alt, elevation(sample.m / earth, sample.height, site.eye));
+  }
+  return { edges: [alt] };
+}
+
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
 export function sightSections(site, target, contact = false, limitM = skyLimit(site)) {
   function section(az, alt, limit, checkTargetCell) {
