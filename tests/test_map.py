@@ -105,6 +105,47 @@ class MapTests(unittest.TestCase):
         expect(self.q("#availability")).to_contain_text("출입 금지")
         expect(self.q("#windows button")).to_have_count(0)
 
+    def test_foreground_layers_at_one_pin(self):
+        self.lake()
+        self.minute(15)
+        self.q("#all-layers").check()
+        box = self.q("#map").bounding_box()
+
+        def pin(x, y):
+            self.page.mouse.click(box["x"] + x * box["width"] / 1000,
+                                  box["y"] + (600 - y) * box["height"] / 600)
+
+        pin(600, 250)
+        expect(self.q("#location")).to_contain_text("고정 위치")
+        results = self.q("#verdicts span")
+        expect(results).to_have_text(["① 일치", "② 일치", "③ 범위 밖", "④ 범위 밖"])
+        fixed = self.q("#pin").get_attribute("transform")
+        first = self.q("#area").get_attribute("points")
+        self.q("#layers input").nth(2).uncheck()
+        expect(results).to_have_text(["① 일치", "③ 범위 밖", "④ 범위 밖"])
+        expect(self.q("#area")).to_have_attribute("points", first)
+        self.q("#all-layers").check()
+        expect(results.nth(1)).to_have_text("② 일치")
+        expect(self.q("#pin")).to_have_attribute("transform", fixed)
+        expect(self.q("#minute")).to_have_value("15")
+        self.q("#layers input").nth(1).uncheck()
+        expect(results).to_have_text(["② 일치", "③ 범위 밖", "④ 범위 밖"])
+        expect(self.q("#area")).to_have_attribute("points", "")
+        self.minute(10)
+        expect(results.first).to_have_text("② 가림")
+        self.minute(15)
+        self.q("#all-layers").check()
+        pin(500, 500)
+        expect(results).to_have_text([f"{n} 범위 밖" for n in "①②③④"])
+        pin(750, 260)
+        expect(results.nth(1)).to_have_text("② 가림")
+        pin(200, 500)
+        expect(results.nth(2)).to_have_text("③ 미확인")
+        self.q("#all-layers").uncheck()
+        expect(results).to_have_count(0)
+        expect(self.q("#area")).to_have_attribute("points", "")
+        expect(self.q("#pin")).to_have_attribute("visibility", "visible")
+
     def test_compare_shared_time_without_moving_map(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.lake()

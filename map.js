@@ -57,7 +57,7 @@ function shootingWindows(frames, xy) {
 async function loadMap() {
   const response = await fetch("examples/lakeside.json");
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const { bounds, shoreline, walkway, places, frames: samples } = await response.json();
+  const { bounds, shoreline, walkway, places, frames: samples, alternatives } = await response.json();
   const frames = new Map();
   for (const frame of samples) {
     const r = frame?.ring;
@@ -83,6 +83,75 @@ async function loadMap() {
   const excluded = document.querySelector("#excluded");
   const pathInfo = document.querySelector("#path-info");
   const segment = document.querySelector("#segment");
+  const controls = document.querySelector("#layers");
+  const all = document.querySelector("#all-layers");
+  const overlay = document.querySelector("#alternatives");
+  const verdicts = document.querySelector("#verdicts");
+  const layers = [{ name: "앞턱" }, ...alternatives].map((option, i) => {
+    const number = "①②③④"[i];
+    const dash = ["none", "18 8", "3 7", "18 6 3 6"][i];
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = i === 0;
+    const sample = document.createElementNS(map.namespaceURI, "svg");
+    sample.setAttribute("aria-hidden", "true");
+    sample.setAttribute("viewBox", "0 0 64 6");
+    const line = document.createElementNS(map.namespaceURI, "path");
+    line.setAttribute("d", "M0 3H64");
+    line.setAttribute("stroke", "#007d75");
+    line.setAttribute("stroke-width", "5");
+    line.setAttribute("stroke-dasharray", dash);
+    sample.append(line);
+    label.append(input, `${number} ${option.name}`, sample);
+    controls.append(label);
+    return { ...option, input, number, dash };
+  });
+  controls.onchange = event => {
+    if (event.target === all) for (const { input } of layers) input.checked = all.checked;
+    showMinute();
+  };
+
+  let pinned;
+  function showLayers(minute, ring, state) {
+    const active = layers.filter(layer => layer.input.checked);
+    all.checked = active.length === layers.length;
+    all.indeterminate = active.length > 0 && !all.checked;
+    overlay.replaceChildren();
+    verdicts.textContent = !active.length ? "표시할 전경을 선택하세요." : pinned ? "고정 위치" : "지도를 눌러 전경별 판정을 확인하세요.";
+    area.setAttribute("points", layers[0].input.checked ? points(ring) : "");
+    for (const { number, dash, regions, eastPerMinute } of active) {
+      let result = regions || ring.length ? "범위 밖" : state;
+      const dx = regions ? eastPerMinute * (minute - 15) : 0;
+      const shapes = regions ?? [{ ring, state: "일치" }];
+      for (const shape of shapes) {
+        if (pinned && contains(shape.ring, [pinned[0] - dx, pinned[1]])) result = shape.state;
+        if (!regions) continue;
+        const polygon = document.createElementNS(map.namespaceURI, "polygon");
+        polygon.setAttribute("points", points(shape.ring));
+        polygon.setAttribute("transform", `translate(${dx} 0)`);
+        polygon.setAttribute("stroke", "#00655f");
+        polygon.setAttribute("stroke-width", "4");
+        polygon.setAttribute("stroke-dasharray", dash);
+        polygon.setAttribute("fill", shape.state === "가림" ? "#73504a" : shape.state === "미확인" ? "url(#uncertain)" : "#00ceb9");
+        polygon.setAttribute("fill-opacity", shape.state === "일치" ? ".32" : ".8");
+        overlay.append(polygon);
+      }
+      if (shapes[0].ring.length) {
+        const [x, y] = shapes[0].ring[0];
+        const anchor = y < walkway[0][1] ? [x + dx + 38, y - 36] : [x + dx + 38, y + 16];
+        const tag = document.createElementNS(map.namespaceURI, "text");
+        tag.setAttribute("transform", `translate(${point(anchor)})`);
+        tag.textContent = number;
+        overlay.append(tag);
+      }
+      if (pinned) {
+        const row = document.createElement("span");
+        row.textContent = `${number} ${result}`;
+        verdicts.append(row);
+      }
+    }
+  }
   const siteMarkers = new Map();
   const placeRanges = new Map();
   const reasonFor = (xy, place) => {
@@ -129,10 +198,7 @@ async function loadMap() {
     pathInfo.setAttribute("aria-pressed", String(pathSelected));
   }
   pathInfo.onclick = highlightPath;
-  segment.onclick = (event) => {
-    event.stopPropagation();
-    highlightPath();
-  };
+  segment.onclick = highlightPath;
   function showSites(minute, ring) {
     candidates.replaceChildren();
     excluded.replaceChildren();
@@ -191,6 +257,7 @@ async function loadMap() {
   let ranges = [];
 
   function select(xy, place) {
+    pinned = xy;
     selectedSite = place;
     restriction = xy ? reasonFor(xy, place) : "";
     clear.disabled = !xy;
@@ -245,11 +312,13 @@ async function loadMap() {
     const ring = frame?.ring ?? [];
     time.value = selected;
     slider.setAttribute("aria-valuetext", selected);
-    area.setAttribute("points", points(ring));
-    status.classList.toggle("active", ring.length > 0);
-    status.textContent = !frame ? "미계산" : frame.invalid ? "자료 오류" : ring.length ? "후보 범위" : "후보 없음";
+    const state = !frame ? "미계산" : frame.invalid ? "자료 오류" : ring.length ? "후보 범위" : "후보 없음";
     const minute = slider.valueAsNumber;
-    showSites(minute, ring);
+    showLayers(minute, ring, state);
+    const first = layers[0].input.checked;
+    status.classList.toggle("active", first ? ring.length > 0 : layers.some(layer => layer.input.checked));
+    status.textContent = first ? state : all.indeterminate ? "후보 범위" : "전경 숨김";
+    showSites(minute, first ? ring : []);
     const current = ranges.some(({ start, end }) => start <= minute && minute <= end);
     availability.replaceChildren();
     if (restriction) {
