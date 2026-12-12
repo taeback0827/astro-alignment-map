@@ -140,3 +140,55 @@ p { text-align: center; word-break: keep-all; }
 #access button { font-variant-numeric: tabular-nums; }
 #candidates strong { display: inline-block; }
 #access button:focus-visible { outline: 3px solid #183a40; }
+
+#compare, #saved-sites { display: flex; flex-wrap: wrap; gap: 8px; }
+#compare { margin-top: 12px; border-top: 1px solid #dee7e6; padding-top: 12px; }
+#compare button, #comparison button { width: auto; padding: 8px 14px; }
+#saved-sites button, #views button { background: #e5f5f2; color: #00534e; }
+#saved-sites button:hover, #views button:hover { background: #c8ebe6; }
+#comparison {
+  width: min(94%, 920px);
+  max-width: none;
+  max-height: 92dvh;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 14px;
+  padding: clamp(14px, 3vw, 28px);
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#comparison::backdrop { background: #102c34ab; }
+#comparison h2, #comparison h3 { margin: 0; font-size: 20px; }
+#comparison h4 { margin: 12px 0 4px; }
+#comparison p { margin: 6px 0; text-align: left; line-height: 1.55; color: #405b60; }
+#comparison label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#comparison input { flex: 1 1 140px; min-width: 0; }
+#comparison output { font-size: 24px; }
+#common { color: #00534e; }
+#views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr)); gap: 20px; }
+#views article { border-top: 1px solid #c7d9d7; padding-top: 12px; margin-top: 12px; min-width: 0; }
+#views strong { display: block; margin: 4px 0 8px; color: #943e20; }
+#views .matched { color: #00655f; }
+#views button { display: block; width: 100%; margin-top: 6px; }
+.photo {
+  position: relative;
+  width: 100%;
+  margin: auto;
+  overflow: hidden;
+  background: linear-gradient(#102c40, #426977);
+}
+.photo::after, .photo i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.photo::after {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(white, white) center / 2px 100% no-repeat,
+              linear-gradient(white, white) center / 100% 2px no-repeat;
+}
+.photo i { width: 13px; height: 13px; border-radius: 50%; background: #ffca6b; box-shadow: 0 0 0 2px #152f38; }

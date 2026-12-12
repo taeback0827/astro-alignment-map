@@ -2,6 +2,7 @@ import { readPlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
 import { terrain, viewpoint, alignment } from "./alignment.js";
 import { playback, rangesBetween } from "./timeline.js";
+import { comparison } from "./compare.js";
 
 const $ = selector => document.querySelector(selector);
 const plan = readPlan();
@@ -54,6 +55,12 @@ async function load() {
   let frames;
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
+  const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
+  const compare = comparison(slider, pause, label,
+    `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
+    `전경 ${plan.foreground === "building" ? "지붕 끝" : "정상"}(+)과 ${target} 중심(노란 점) · 표식은 실제 크기가 아닙니다. ` +
+    `각 축 ±${plan.toleranceDeg}° · 선택한 탐색 시간대 안에서만 비교합니다.`);
+  const project = (angle, size) => 50 + 100 * focal * Math.tan(angle * Math.PI / 180) / size;
   for (const [i, site] of sites.entries()) {
     const dot = document.createElement("button");
     const shade = Math.max(55, 98 - site.eye / 70);
@@ -61,12 +68,36 @@ async function load() {
     dot.onclick = () => {
       pause();
       selected = i;
+      compare({
+        key: i, name: coordinates(site), aspect: width / heightMm,
+        access: "접근·야간 개방 미확인 · 건물 미확인",
+        errorAt: m => frames.get(m)[i].error,
+        view(m) {
+          const r = frames.get(m)[i];
+          const eye = Number.isFinite(site.eye) ? `해발 ${site.eye.toFixed(2)} m` : "해발 미확인";
+          const direction = `눈높이 1.6 m (${eye}) · 전경 방위 ${site.az.toFixed(3)}°`;
+          if (!site.observer) return {
+            state: r.state, direction: `${direction} · 지형 미확인`, error: "정렬 오차 미확인",
+          };
+          const x = project(r.x, width);
+          const y = project(-r.y, heightMm);
+          const inside = Math.abs(r.x) < 90 && Math.abs(r.y) < 90 && x >= 0 && x <= 100 && y >= 0 && y <= 100;
+          const terrain = site.foreground === "자료 부족" || r.state === "자료 부족" ? "미확인" : site.foreground;
+          return {
+            state: r.state, x: inside ? x : undefined, y,
+            direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · 전경 지형 ${terrain} · ` +
+              `${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}°` + (inside ? "" : " · 화면 밖"),
+            error: `정렬 오차 좌우 ${(r.x - plan.offsetXDeg).toFixed(3)}° / 상하 ${(r.y - plan.offsetYDeg).toFixed(3)}°`,
+          };
+        },
+      });
       show();
     };
     grid.append(dot);
   }
   $("#clear").onclick = () => {
     selected = undefined;
+    compare(null);
     show();
   };
   function calculate() {
