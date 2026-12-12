@@ -797,6 +797,8 @@ class MapTests(unittest.TestCase):
         self.q("[name=latitude]").fill("35.38")
         self.q("[name=elevationM]").fill("3501")
         self.q("[name=focalLengthMm]").fill("85")
+        self.q("[name=frameX]").fill("25")
+        self.q("[name=frameY]").fill("75")
         self.q("[name=rollDeg]").fill("-30")
         self.q("[name=startTime]").fill("20:15")
         self.q("[name=timeZone]").fill("Asia/Seoul")
@@ -831,6 +833,8 @@ class MapTests(unittest.TestCase):
         expect(q("#fileChanges")).to_contain_text("③ 동쪽")
         expect(q("#fileChanges")).to_contain_text("358° ±5°")
         expect(q("#fileChanges")).to_contain_text("200 → 85")
+        expect(q("#fileChanges")).to_contain_text("전경 가로(%): 50 → 25")
+        expect(q("#fileChanges")).to_contain_text("전경 세로(%): 50 → 75")
         expect(q("#fileNotice")).to_contain_text("메모")
         self.assertEqual(page.evaluate("localStorage.shootingPlan"), original)
         q("#applyPlan").click()
@@ -844,12 +848,16 @@ class MapTests(unittest.TestCase):
         self.assertEqual(page.evaluate("JSON.parse(localStorage.shootingPlan)"), saved)
         expect(q("#savedPlans option")).to_have_count(2)
         del data["plan"]["rollDeg"]
+        del data["plan"]["frameX"]
+        del data["plan"]["frameY"]
         q("#planFile").set_input_files({"name": "legacy.json", "mimeType": "application/json",
                                         "buffer": json.dumps(data).encode()})
         expect(q("#fileChanges")).to_contain_text("-30 → 0")
         q("#applyPlan").click()
         expect(q("#savedPlans option")).to_have_count(3)
         expect(q("[name=rollDeg]")).to_have_value("0")
+        expect(q("[name=frameX]")).to_have_value("50")
+        expect(q("[name=frameY]")).to_have_value("50")
         q("#library summary").click()
         q("#savedPlans").select_option(index=0)
         page.once("dialog", lambda dialog: dialog.accept())
@@ -893,6 +901,7 @@ class MapTests(unittest.TestCase):
         reject(json.dumps(dict(data, version=999)).encode(), "버전")
         for axis, invalid in (("toleranceXDeg", -1), ("toleranceYDeg", 91)):
             reject(json.dumps(dict(data, plan=dict(data["plan"], **{axis: invalid}))).encode(), "허용 오차")
+        reject(json.dumps(dict(data, plan=dict(data["plan"], frameX=101))).encode(), "전경 가로")
         point["shape"]["index"] = 3
         reject(json.dumps(data).encode(), "꼭짓점")
         point["shape"]["index"] = 1
