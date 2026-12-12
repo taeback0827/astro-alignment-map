@@ -174,6 +174,8 @@
           <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
           <i hidden></i>
           <strong id="depthLabel" hidden></strong>
+          <span id="groundMark" hidden></span>
+          <span id="skyMark" hidden></span>
         </div>
         <p id="fixedCaption" hidden></p>
         <button id="editPhoto" hidden>눈높이 사진에서 달 배치</button>
@@ -190,6 +192,28 @@
           </div>
           <p id="depthInfo" role="status"></p>
           <div id="depthList"></div>
+          <h3>구도 기준 비교</h3>
+          <p>위에서 지점을 고른 뒤 아래에 등록하세요. 촬영지를 옮겨도 실제 지점은 고정하고 빈 하늘은 다시 계산합니다.</p>
+          <div id="references">
+            <section>
+              <h4>실제 지점 · 주황색 네모</h4>
+              <div class="tools"><button id="pinGround" disabled>선택한 지점 고정</button></div>
+              <p id="groundResult" role="status">분지 바닥처럼 위치와 해발이 정해진 지점을 고르세요.</p>
+            </section>
+            <section>
+              <h4>빈 하늘 · 하늘색 원</h4>
+              <div class="tools">
+                <button id="pinLeft" disabled>왼쪽 경계 지정</button>
+                <button id="pinRight" disabled>오른쪽 경계 지정</button>
+              </div>
+              <div class="tools">
+                <label>왼쪽부터 <input id="skyRatio" type="number" min="0" max="100" step="any" value="50" required> %</label>
+                <label>윤곽 위(+)·아래(−) <input id="skyGap" type="number" step="any" value="0.5" required> °</label>
+              </div>
+              <p id="skyResult" role="status">좌우 봉우리를 하나씩 지정하세요.</p>
+            </section>
+          </div>
+          <p>비교는 현재 지도에서만 유지됩니다. 아래 탐색은 위 목록에서 선택한 지점만 저장합니다.</p>
           <div class="tools">
             <button id="useDepth" disabled>단일 전경으로 확정하고 탐색</button>
             <button id="cancelDepth">취소</button>
