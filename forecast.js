@@ -1,4 +1,4 @@
-import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime } from "./alignment.mjs";
+import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
@@ -99,7 +99,7 @@ export function showForecast(settings) {
   let anchor = [plan.latitude,plan.longitude];
   const display = ([lat,lon]) => [lat,plan.longitude+world(lon-plan.longitude)];
   let name;
-  const body = plan.target==="moon" ? "달" : "M31";
+  const body = targetLabel(plan);
   const mode = plan.offsetXDeg===0 && plan.offsetYDeg===0 ? "중심 겹침" :
     `좌우 ${plan.offsetXDeg}° · 상하 ${plan.offsetYDeg}°`;
   const clock = el("clock");
@@ -831,7 +831,7 @@ export function showForecast(settings) {
       el("delftSource").hidden = !delft;
       el("surveyRule").textContent = delft ? `델프트 · ${basis} · 건물 135 m · ${plan.mode === "outline" ? "전체 윤곽" : "중심"}` :
         "지형 검사 · 지면 + 1.6 m · " +
-        (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : "M31 중심") + " · 건물 가림 미확인";
+      (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : `${body} 중심`) + " · 건물 가림 미확인";
       form.hidden = true;
       clearSurvey();
       anchor = [plan.latitude,plan.longitude];
