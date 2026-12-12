@@ -2545,6 +2545,7 @@ class MapTests(unittest.TestCase):
             self.q("#saveCard").click()
         card = download.value.path().read_text(encoding="utf-8")
         self.settings()
+        expect(self.q("#lastCard")).to_contain_text("저장 당시 조건")
         self.q("[name=focalLengthMm]").fill("300")
         expect(self.q("#lastCard")).to_contain_text("변경 전")
         self.page.close()

@@ -2,7 +2,8 @@ const key = "lastFieldCard";
 
 // 편집 중인 다른 전경이나 목록 순서는 이 카드의 계산 조건이 아니다.
 function conditions(plan) {
-  const { options, ...values } = plan;
+  // 지도에서만 쓰는 달 모양 필터는 저장된 계획과 비교하지 않는다.
+  const { options, phaseFilter, brightOnly, ...values } = plan;
   if (plan.target === "moon") values.moonCriterion ??= "center";
   if (!["lower", "contour"].includes(values.moonCriterion)) delete values.contactToleranceDeg;
   return JSON.stringify(Object.fromEntries(Object.keys(values).sort().map(k => [k, values[k]])));
@@ -65,6 +66,10 @@ export function saveCard({ plan, id, name, target, site, time, calculated, marke
     ? [...sky.querySelectorAll("input")].map(input => `${input.labels[0].textContent.trim()} ${input.value}`).join(" · ")
     : "하늘 조건 미적용";
   const bearing = Number.isFinite(site.az) ? `${site.az.toFixed(3)}°` : "미확인";
+  const phase = plan.phaseFilter;
+  const moonFilter = phase
+    ? `달 밝은 면적 ${phase.min}–${phase.max}% · ${document.querySelector("#trend").selectedOptions[0].text}`
+    : "";
   const label = `${name} · ${plan.date} ${time} · ${plan.focalLengthMm} mm`;
   const html = `<!doctype html>
 <html lang="ko"><meta charset="utf-8">
@@ -101,6 +106,7 @@ ${site.observer ? `<img alt="전경과 천체의 눈높이 예상 구도" src="$
 <p>${content("#detail")}</p>
 <h2>계산 당시 조건 · ${calculated}</h2>
 <p>${content("#summary")} · 센서 ${escape(plan.sensorWidthMm)} × ${escape(plan.sensorHeightMm)} mm</p>
+<p>${escape(moonFilter)} ${plan.brightOnly ? "밝은 호에만 접촉" : ""}</p>
 <small>저장 후 바뀐 계획은 반영되지 않습니다. 대기 굴절 제외 · ${roof ? content("#credit") : "일본 국토지리원 표고 타일 가공"} · Astronomy Engine 2.1.19</small>
 </html>`;
   const link = document.createElement("a");
