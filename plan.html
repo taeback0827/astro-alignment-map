@@ -217,6 +217,16 @@
         <p id="problem" role="alert"></p>
       </section>
     </form>
+    <aside id="conflict" hidden aria-labelledby="conflictTitle">
+      <strong id="conflictTitle">다른 탭에서 계획이 바뀌어 자동 저장을 멈췄습니다.</strong>
+      <div role="status">
+        <p>최신 저장본: <span id="latestValues"></span></p>
+        <p>내 변경: <span id="draftValues"></span></p>
+      </div>
+      <p id="choiceInfo"></p>
+      <button type="button" id="loadLatest">내 변경 취소 · 최신본 불러오기</button>
+      <button type="button" id="applyChanges">최신본에 내 변경 반영</button>
+    </aside>
     </div>
     <section id="forecast" hidden aria-label="시간별 촬영지">
       <header>

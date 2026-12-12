@@ -133,6 +133,25 @@ input, select {
 }
 #tolerance { outline: 2px dashed #ffdf9d; background: #ffdf9d24; }
 main { width: min(94%, 1060px); }
+#conflict {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 12px 3% auto auto;
+  z-index: 1100;
+  width: min(94%, 490px);
+  max-height: 48vh;
+  overflow: auto;
+  padding: 16px;
+  background: white;
+  border: 2px solid #00645e;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px #153a4033;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#conflict p { margin: 8px 0; }
+#conflict button { min-height: 44px; margin-top: 4px; }
+#loadLatest { background: #e1f2ef; color: #00524e; }
 button { width: auto; padding: 8px 15px; font-weight: 600; }
 .tools, #key, .scrub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .tools { margin-top: 12px; }
