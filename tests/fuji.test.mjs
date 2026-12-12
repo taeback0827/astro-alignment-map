@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment, refineRow, sight, sightSections, viewpoint } from "../alignment.js";
+import { alignment, pixel, refineRow, sight, sightSections, terrainDepths, viewpoint } from "../alignment.js";
+import { photoDirection, project } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
@@ -15,11 +16,7 @@ const plan = {
 const sample = new Date("2026-12-19T15:41:00Z");
 
 function gridHeight(value) {
-  const cellAt = (lat, lon) => {
-    const x = Math.floor((lon + 180) / 360 * 524288);
-    const y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) * 262144);
-    return `${x}/${y}`;
-  };
+  const cellAt = (lat, lon) => pixel(lat, lon).join("/");
   const height = (lat, lon) => value(cellAt(lat, lon));
   height.cellAt = cellAt;
   return height;
@@ -60,6 +57,39 @@ test("하향 시선이 셀 내부에서 가장 낮아지는 지점도 검사한�
   const trace = sight({ lat: 0, lon: 0, eye: 1.6, height }, 0, -105 * metre, 200, false);
   assert.equal(trace.state, "가림");
   assert.ok(Math.abs(trace.lastM - 105) < 1e-6);
+});
+
+test("표고를 읽은 셀 안쪽이 아니라 단면 검사 거리에 지도 좌표를 표시한다", () => {
+  const site = viewpoint(plan, 0, 0, gridHeight(() => 0));
+  const depth = terrainDepths(site, { az: 0, alt: 0 });
+  const [front] = sightSections(site, { azimuth: 0, altitude: 0 });
+  for (const point of [...depth.samples, ...front.samples.slice(1)]) {
+    assert.ok(Math.abs(point.lat / metre - point.m) < 1e-6);
+  }
+});
+
+test("기울어진 사진의 시선과 두 둔덕의 진입·이탈을 거리순으로 복원한다", () => {
+  const height = lat => [300, 900].includes(Math.round(lat / metre)) ? 20 : 0;
+  const site = viewpoint(plan, 0, 0, height);
+  const direction = photoDirection(site, ...project(site, { az: 0, alt: 0 }, 200), 200);
+  const { hits } = terrainDepths(site, direction);
+  // 930 m에서 곡률로 시선이 약 6.8 cm 높아져 마지막 이탈은 927.49 m 부근이다.
+  assert.deepEqual(hits.map(p => Math.round(p.m)), [272, 328, 872, 927]);
+  assert.deepEqual(hits.map(p => p.state), ["보임", "가림", "가림", "가림"]);
+  assert.ok(Math.abs(hits[2].lat / metre - 872.5) < 0.1);
+  assert.ok(Math.abs(hits[2].height - 1.66) < 0.01);
+  const edge = photoDirection({ az: 10, alt: 0 }, 18, 0, 18);
+  assert.ok(Math.abs(edge.az - 55) < 1e-8);
+});
+
+test("결측을 가로질러 교차점을 만들지 않고 지도에서 찍은 거리를 유지한다", () => {
+  const height = lat => lat / metre < 200 ? 0 : lat / metre < 600 ? NaN : 100;
+  const site = viewpoint(plan, 0, 0, height);
+  const ray = { az: 0, alt: 0 };
+  assert.equal(terrainDepths(site, ray).hits.length, 0);
+  const point = { m: 567, lat: 567 * metre, lon: 0, height: 1.625 };
+  const { hits } = terrainDepths(site, ray, point);
+  assert.deepEqual(hits[0], { ...point, missing: true, state: "가림 미확인" });
 });
 
 test("분지의 앞턱과 먼 능선이 서로 다른 시선을 가린다", () => {
