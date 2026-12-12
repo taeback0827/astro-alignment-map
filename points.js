@@ -1,3 +1,5 @@
+import { placePicker } from "./place.js";
+
 const el = id => document.getElementById(id);
 const numbers = "①②③④";
 const keys = ["foreground", "latitude", "longitude", "elevationM"];
@@ -38,6 +40,7 @@ export function editPoints(form, saved, update) {
       el("earlier").disabled = point === points[0];
       el("later").disabled = point === points.at(-1);
       el("confirmPoint").disabled = point.manual;
+      el("findPlace").hidden = !!point.shape;
     }
     const active = points.filter(p => p.active);
     el("selection").textContent = active.length
@@ -94,6 +97,13 @@ export function editPoints(form, saved, update) {
     update();
   }
   el("options").hidden = false;
+  placePicker(current, values => {
+    remember();
+    const point = current();
+    delete point.roof;
+    Object.assign(point, values, { manual: true, source: "지도에서 지정" });
+    refresh();
+  });
   el("searchMode").onchange = event => {
     if (!validPoint()) {
       event.target.value = state.mode;

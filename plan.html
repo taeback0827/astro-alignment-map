@@ -33,6 +33,7 @@
       <p id="selection" class="hint" role="status"></p>
       <div id="pointTools" class="tools">
         <label><span id="editing"></span> 이름 <input id="pointName" maxlength="32"></label>
+        <button type="button" id="findPlace">지도에서 전경 찾기</button>
         <button type="button" id="earlier">앞으로</button>
         <button type="button" id="later">뒤로</button>
         <button type="button" id="removePoint">삭제</button>
@@ -255,5 +256,30 @@
       <p class="hint">색칠은 같은 카메라 해발을 가정한 1분 간격의 기하학적 추정입니다. 낮과 박명도 포함합니다. 지형·건물 가림, 수면, 출입, 날씨와 대기 굴절은 반영하지 않습니다.</p>
     </section>
   </main>
+  <dialog id="placeDialog" aria-labelledby="placeTitle">
+    <h2 id="placeTitle">지도에서 전경 찾기</h2>
+    <form id="placeSearch">
+      <input id="placeQuery" type="search" required aria-label="지명, 건물명 또는 위도와 경도"
+             placeholder="산·건물 이름 또는 위도, 경도" autofocus>
+      <button>찾기</button>
+    </form>
+    <p class="hint">이름은 Photon에서 검색합니다. 좌표는 이 기기에서 해석합니다.</p>
+    <div id="placeResults"></div>
+    <p id="placeStatus" role="status"></p>
+    <div id="placeMap" aria-label="전경 선택 지도"></div>
+    <p id="placeTiles" class="hint"></p>
+    <p id="placeReference"></p>
+    <p id="placePicked" role="status"></p>
+    <div class="tools">
+      <label>전경<select id="placeKind">
+        <option value="mountain">산 정상</option>
+        <option value="building">건물 지붕 끝</option>
+      </select></label>
+      <label>기준점 해발 (m)<input id="placeHeight" type="number" step="any"
+             min="-500" max="10000" required placeholder="미확인"></label>
+      <button id="cancelPlace">취소</button>
+      <button id="applyPlace" disabled>이 위치로 확정</button>
+    </div>
+  </dialog>
 </body>
 </html>
