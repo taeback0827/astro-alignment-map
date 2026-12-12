@@ -16,6 +16,13 @@ if BROWSER not in {"chromium", "firefox", "webkit"}:
     raise ValueError("BROWSER는 chromium, firefox, webkit 중 하나여야 함")
 
 
+def dem_tile(cells):
+    return "\n".join(",".join(cells[i:i + 256]) for i in range(0, len(cells), 256))
+
+
+FLAT_DEM = dem_tile(["858.99"] * 65536)
+
+
 class StaticFiles(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -436,7 +443,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#candidate")).to_have_text(second)
 
     def test_switch_foreground_clears_terrain_and_checks_region(self):
-        flat = ",".join(["858.99"] * 65536)
+        flat = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda r: r.fulfill(body=flat, headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
@@ -748,7 +755,7 @@ class MapTests(unittest.TestCase):
         expect(view).not_to_contain_text("첫 가림")
 
     def test_sections_use_fixed_ridge_and_clear_on_missing_height(self):
-        tile = ",".join(["858.99"] * 65536)
+        tile = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -906,7 +913,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#summary")).not_to_contain_text("계산할 수 없습니다")
 
     def test_ridge_edit_and_restore(self):
-        tile = ",".join(["858.99"] * 65536)
+        tile = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -937,7 +944,7 @@ class MapTests(unittest.TestCase):
     def test_point_after_saved_dem_outline(self):
         cells = ["858.99"] * 65536
         cells[179 * 256 + 56] = "3776"  # 기본 전경점이 속한 Z11 셀
-        tile = ",".join(cells)
+        tile = dem_tile(cells)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -958,7 +965,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#detail")).to_contain_text("전경과 같은 표고 셀")
 
     def test_fuji_moon_between_minutes(self):
-        tile = ",".join(["858.99"] * 65536)
+        tile = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -1006,7 +1013,7 @@ class MapTests(unittest.TestCase):
         expect(result).to_be_empty()
 
     def test_moon_scan_partial_boundary(self):
-        tile = ",".join(["858.99"] * 65536)
+        tile = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -1027,7 +1034,7 @@ class MapTests(unittest.TestCase):
         expect(result).not_to_contain_text("종료 미확인")
 
     def test_fuji_moon_criteria(self):
-        tile = ",".join(["860.59"] * 65536)
+        tile = dem_tile(["860.59"] * 65536)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -1063,7 +1070,7 @@ class MapTests(unittest.TestCase):
 
         def dem(route):
             tile = cells if route.request.url.endswith("/1813/808.txt") else flat
-            route.fulfill(body=",".join(tile), content_type="text/plain",
+            route.fulfill(body=dem_tile(tile), content_type="text/plain",
                           headers={"Access-Control-Allow-Origin": "*"})
 
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
@@ -1116,7 +1123,7 @@ class MapTests(unittest.TestCase):
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
 
     def test_terrain_rule_and_failed_request(self):
-        flat = ",".join(["858.99"] * 65536)
+        flat = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda r: r.fulfill(body=flat, headers={"Access-Control-Allow-Origin": "*"}))
         self.settings()
@@ -1185,7 +1192,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#plot .match")).to_have_count(0)
 
     def test_fuji_refine_fixed_vertex_and_cancel_on_undo(self):
-        tile = ",".join(["858.99"] * 65536)
+        tile = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))

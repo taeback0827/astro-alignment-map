@@ -18,30 +18,60 @@ export function refineRow(evaluate) {
   return { points, matches, unchecked, boundaries };
 }
 
-// 국토지리원 표고 타일: Z11, 북서쪽부터 256행, 단위 m.
-function pixel(lat, lon) {
-  return [
-    Math.floor((lon + 180) / 360 * 524288),
-    Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * 262144),
-  ];
+// 국토지리원 표고 타일: 북서쪽부터 256행, 단위 m. e만 원자료 결측이다.
+function parseTile(text) {
+  const rows = text.replace(/\r?\n$/, "").split(/\r?\n/);
+  if (rows.length !== 256) return;
+  const cells = new Float64Array(256 * 256);
+  let index = 0;
+  for (const row of rows) {
+    const values = row.split(",");
+    if (values.length !== 256) return;
+    for (const value of values) {
+      if (value === "e") cells[index++] = NaN;
+      else {
+        if (!/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))) return;
+        cells[index++] = Number(value);
+      }
+    }
+  }
+  return cells;
 }
 
-export async function terrain(lat, lon) {
+const tileCache = new Map();
+
+export async function terrain(lat, lon, {
+  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11,
+} = {}) {
+  const width = 256 * 2 ** zoom;
+  const pixel = (lat, lon) => [
+    Math.floor((lon + 180) / 360 * width),
+    Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * width / 2),
+  ];
   const [x, y] = pixel(lat, lon).map(v => Math.floor(v / 256));
   const tiles = new Map();
-  await Promise.all(Array.from({ length: 9 }, async (_, i) => {
+  const issues = await Promise.all(Array.from({ length: 9 }, async (_, i) => {
     const key = `${x + i % 3 - 1}/${y + Math.floor(i / 3) - 1}`;
-    try {
-      const response = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/dem/11/${key}.txt`,
-        { signal: AbortSignal.timeout(15000) });
-      if (!response.ok) return;
-      const cells = (await response.text()).trim().split(/,|\r?\n/);
-      if (cells.length === 256 * 256) {
-        tiles.set(key, Float64Array.from(cells, v => v.trim() ? Number(v) : NaN));
+    const url = `${source}/${zoom}/${key}.txt`;
+    const cacheKey = JSON.stringify([url, edition]);
+    let cells = tileCache.get(cacheKey);
+    if (!cells) {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+        if (response.status === 404 || response.status === 204) return "자료 없음";
+        if (response.status === 408 || response.status === 504) return "요청 시간 초과";
+        if (!response.ok) return "요청 실패";
+        cells = parseTile(await response.text());
+        if (!cells) return "응답 형식 오류";
+      } catch (error) {
+        if (error.name === "TimeoutError") return "요청 시간 초과";
+        if (error instanceof TypeError) return "요청 실패";
+        throw error;
       }
-    } catch (error) {
-      if (!(error instanceof TypeError) && error.name !== "TimeoutError") throw error;
+      tileCache.set(cacheKey, cells);
     }
+    tiles.set(key, cells);
+    if (cells.includes(NaN)) return "일부 셀 자료 없음";
   }));
   const height = (latitude, longitude) => {
     const [u, v] = pixel(latitude, longitude);
@@ -50,8 +80,10 @@ export async function terrain(lat, lon) {
   };
   height.cellAt = (latitude, longitude) => {
     const [u, v] = pixel(latitude, longitude);
-    return v * 524288 + u;
+    return v * width + u;
   };
+  height.notice = [...new Set(issues.filter(Boolean))].join(" · ");
+  height.retry = tiles.size < 9;
   return height;
 }
 

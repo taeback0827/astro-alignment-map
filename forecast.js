@@ -245,6 +245,8 @@ export function showForecast(settings) {
         node.setAttribute("aria-pressed",selected);
       });
       info.textContent = `지형 통과 ${count}/${survey.sites.length}` +
+        (survey.notice ? ` · 표고: ${survey.notice}` : "") +
+        (survey.retry ? " · 구역 검사로 다시 시도하세요." : "") +
         (missing ? ` · 자료 부족 ${missing}곳` : "") + " · " + detail.replaceAll(" m","\u00a0m") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
     }
@@ -275,6 +277,8 @@ export function showForecast(settings) {
         return;
       }
       if (survey!==pending) return;
+      survey.notice = height.notice;
+      survey.retry = height.retry;
       survey.sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south),250);
       drawSamples();
     }
