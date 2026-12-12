@@ -1,4 +1,5 @@
 import { currentPlan, saveOptions } from "./plan.js";
+import { drawTolerance } from "./placement.js";
 import { setupArea } from "./area-editor.js";
 import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
 import { buildingCheck, buildingText, targetEllipse } from "./alignment.js";
@@ -249,6 +250,7 @@ function setup() {
 
 function preview(plan, result) {
   const canvas = $("#eye");
+  drawTolerance(canvas.nextElementSibling, plan, { x: plan.offsetXDeg, y: plan.offsetYDeg });
   const scale = 600 / Math.max(plan.sensorWidthMm, plan.sensorHeightMm);
   canvas.height = Math.max(1, Math.round(scale * plan.sensorHeightMm));
   canvas.width = Math.max(1, Math.round(scale * plan.sensorWidthMm));
