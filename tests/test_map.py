@@ -190,6 +190,7 @@ class MapTests(unittest.TestCase):
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()
+        expect(self.q("#angles")).to_contain_text("10.29°")
         self.q("#overlap").click()
         self.q("#calculate").click()
         expect(self.q("#when")).to_have_text("01:12")
