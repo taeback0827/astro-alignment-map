@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
+import { createSearch } from "../alignment.mjs";
+import { buildings, latLon, obstruction, skyObstruction } from "../roof.js";
+
+globalThis.Astronomy = Astronomy;
+
+const wall = { id: "경사", ring: [[4, -1, 3], [5, -1, 3], [5, 1, 7], [4, 1, 7]] };
+const outline = { id: "외곽", ring: [[1, -1], [2, -1], [2, 1], [1, 1]] };
+
+test("4 m 앞 벽 중앙의 보간 높이 5 m에 닿거나 그 위로 지나는 시선", () => {
+  assert.equal(obstruction([0, 0], 1, [10, 0, 11], [wall]), "건물 가림 · 경사");
+  assert.equal(obstruction([0, 0], 1, [10, 0, 11.1], [wall]), "표본 건물 통과");
+});
+
+test("외곽의 높이 누락은 통과가 아니며 뒤의 확실한 가림이 우선한다", () => {
+  assert.equal(obstruction([0, 0], 1, [10, 0, 11], [outline]), "자료 부족 · 외곽 높이 없음");
+  assert.equal(obstruction([0, 0], 1, [10, 0, 11], [outline, wall]), "건물 가림 · 경사");
+});
+
+test("목표점 자체와 그 뒤는 제외하고 같은 지붕의 앞쪽 벽은 검사한다", () => {
+  assert.equal(obstruction([0, 0], 1, [4, 0, 5], [wall]), "표본 건물 통과");
+  assert.equal(obstruction([0, 0], 1, [5, 0, 5], [wall]), "건물 가림 · 경사");
+  assert.equal(obstruction([0, 2], 1, [10, 2, 2], [wall]), "표본 건물 통과");
+});
+
+test("델프트 1번에서 남서 끝은 보이고 달 중심만 14:20에 가렸다가 14:40에 보인다", () => {
+  const camera = [-118.39, -56.52];
+  // 2026-12-20 암스테르담 현지 시각, Astronomy Engine의 방위각과 고도(°).
+  assert.equal(obstruction(camera, 1.65, buildings[0].ring[0], buildings), "표본 건물 통과");
+  assert.equal(skyObstruction(camera, 1.65, 68.4440038402, 7.0444235934, buildings), "건물 가림 · 33689");
+  assert.equal(skyObstruction(camera, 1.65, 72.0315622762, 9.8951503434, buildings), "표본 건물 통과");
+});
+
+test("1번과 동쪽 1 m는 일반 지도와 델프트 모두 통과하고 동쪽 2 m는 제외된다", () => {
+  const target = buildings[0].ring[0];
+  const [latitude, longitude] = latLon(target);
+  const model = createSearch({
+    latitude, longitude, elevationM: target[2], cameraM: 1.65, radiusKm: 30,
+    sensorWidthMm: 36, sensorHeightMm: 24, focalLengthMm: 200,
+    offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center",
+  });
+  const sky = model.sky(new Date("2026-12-20T13:40:00Z"));
+  for (const dx of [0, 1, 2]) {
+    const point = [-118.39 + dx, -56.52];
+    const ll = latLon(point);
+    const view = model.inspect(sky, ll);
+    assert.equal(Boolean(model.matches(sky, ll)), dx < 2);
+    assert.equal(view.matched, dx < 2);
+    assert.equal(obstruction(point, 1.65, target, buildings), "표본 건물 통과");
+    assert.equal(skyObstruction(point, 1.65, view.skyAzimuth, view.skyAltitude, buildings), "표본 건물 통과");
+  }
+});
+
+test("델프트의 진북은 RD 북쪽 100 m에서 동쪽 약 1.403 m를 지난다", () => {
+  const narrow = { id: "북", ring: [[1.39, 100, 3], [1.42, 100, 3], [1.42, 101, 3], [1.39, 101, 3]] };
+  assert.equal(skyObstruction([0, 0], 1, 0, 1, [narrow]), "건물 가림 · 북");
+  assert.equal(skyObstruction([0, 0], 1, 0, 2, [narrow]), "표본 건물 통과");
+  assert.equal(skyObstruction([0, 0], 1, 180, 0, [narrow]), "표본 건물 통과");
+});
+
+test("천체 시선의 높이 누락과 그 뒤의 확실한 가림을 구분한다", () => {
+  assert.equal(skyObstruction([0, 0], 1, 90, 0, [outline]), "자료 부족 · 외곽 높이 없음");
+  assert.equal(skyObstruction([0, 0], 1, 90, 0, [outline, wall]), "건물 가림 · 경사");
+  assert.equal(skyObstruction([0, 0], NaN, 90, 0, [wall]), "자료 부족 · 카메라 높이 없음");
+  assert.equal(obstruction([0, 0], 1, [10, 0], [wall]), "자료 부족 · 기준점 높이 없음");
+});
+
+test("달 중심이 꼭짓점에 접하면 가림, 모서리를 살짝 벗어나면 통과", () => {
+  const corner = { id: "끝", ring: [[4, 0, 5], [5, 1, 5], [3, 1, 5]] };
+  const gridEast = 90 - Math.atan2(0.00000020431, 0.00001455944) * 180 / Math.PI;
+  assert.equal(skyObstruction([0, 0], 1, gridEast, 45, [corner]), "건물 가림 · 끝");
+  assert.equal(skyObstruction([0, 0], 1, gridEast + 0.001, 45, [corner]), "표본 건물 통과");
+  assert.equal(skyObstruction([0, 0], 1, gridEast, 45.001, [corner]), "표본 건물 통과");
+});

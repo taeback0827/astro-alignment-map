@@ -52,6 +52,13 @@ export function localMinutes(date, timeZone) {
   return result;
 }
 
+export function minuteIndex(rows, plan) {
+  const label = plan.startTime + (plan.startOccurrence === "2" ? " (두 번째)" : "");
+  const index = rows.findIndex(row => row.label === label);
+  if (index < 0) throw new Error("지정한 현지 시각이 없습니다. 날짜와 시간대를 확인하세요.");
+  return index;
+}
+
 export function createSearch(plan) {
   const A = globalThis.Astronomy;
   if (!A) throw new Error("천문 계산 파일을 읽을 수 없습니다.");
@@ -120,7 +127,7 @@ export function createSearch(plan) {
     return {...result,ll};
   }
 
-  function project(s,ll) {
+  function project(s,ll,details=false) {
     const camera = ecef(ll[0],ll[1],cameraM);
     const delta = add(anchor,camera,-1);
     const local = basis(...ll);
@@ -132,7 +139,13 @@ export function createSearch(plan) {
     if (!(z>0 && dot(line,local.up)>0)) return null;
     const X = deg(Math.atan2(dot(line,right),z)), Y = deg(Math.atan2(dot(line,top),z));
     const bearing = (360+deg(Math.atan2(dot(delta,local.east),dot(delta,local.north))))%360;
-    return {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
+    const result = {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
+    if (details) {
+      result.altitude = deg(Math.atan2(dot(delta,local.up),metres));
+      result.skyAzimuth = (360+deg(Math.atan2(dot(line,local.east),dot(line,local.north))))%360;
+      result.skyAltitude = deg(Math.asin(clamp(dot(line,local.up),1)));
+    }
+    return result;
   }
 
   const clamp = (value,limit) => Math.max(-limit,Math.min(value,limit));
@@ -174,11 +187,15 @@ export function createSearch(plan) {
     }
     return ring;
   }
-  function matches(s,ll) {
-    const p=project(s,ll);
+  function accepted(s,p) {
     if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
     return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
   }
+  const matches = (s,ll) => accepted(s,project(s,ll));
+  function inspect(s,ll) {
+    const p=project(s,ll,true);
+    return p && {...p,matched:Boolean(accepted(s,p))};
+  }
   const sunAltitude = time => sky(time,A.Body.Sun).altitude;
-  return {sky, candidate, region, matches, sunAltitude};
+  return {sky, candidate, region, matches, inspect, sunAltitude};
 }

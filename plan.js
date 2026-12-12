@@ -1,6 +1,7 @@
 import { showForecast } from "./forecast.js";
 
 const key = "shootingPlan";
+export let currentPlan;
 
 export function readPlan() {
   try {
@@ -24,7 +25,6 @@ if (form) {
   const problem = document.querySelector("#problem");
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
-  let currentPlan;
   const saved = readPlan();
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
@@ -33,7 +33,10 @@ if (form) {
   const degrees = 180 / Math.PI;
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
-  function update() {
+  function update(event) {
+    if (["date", "timeZone", "startTime"].includes(event?.target?.name)) {
+      form.elements.startOccurrence.value = "";
+    }
     currentPlan = null;
     problem.textContent = "";
     document.querySelector("#heightHint").textContent = (form.elements.foreground.value === "building"
@@ -63,6 +66,7 @@ if (form) {
       try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
       angles.textContent = "";
       result.textContent = errors.join(" ");
+      form.dispatchEvent(new Event("planchange"));
       return;
     }
 
@@ -103,9 +107,12 @@ if (form) {
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 간격이나 초점거리를 줄이세요.`;
     if (plan.mode === "outline" && inside) {
-      result.textContent += " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
+      result.textContent += plan.foreground === "building"
+        ? " 델프트와 일반 촬영지 계산은 중심 정렬만 지원합니다."
+        : " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
     }
     if (!stored) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
+    form.dispatchEvent(new Event("planchange"));
   }
 
   function move(event) {
