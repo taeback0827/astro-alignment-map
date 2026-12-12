@@ -546,9 +546,13 @@ class MapTests(unittest.TestCase):
         self.q("#clock").fill("400")
         expect(area).to_have_count(0)
         expect(self.q("#fixCandidate")).to_be_disabled()
+        expect(self.q("#candidate")).to_contain_text("전경 기준 달 고도 -37.4°")
+        expect(self.q("#candidate")).to_contain_text("계산 범위 밖")
+        expect(self.q("#pinText")).to_contain_text("현재 구도 밖")
         self.q("#clock").fill("10")
         self.q("#nextMatch").click()
         expect(self.q("#when")).to_have_text("01:11")
+        expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
         expect(self.q("#pinText")).to_contain_text("구도 일치")
 
     def test_different_targets_and_narrow_layout(self):
@@ -663,6 +667,60 @@ class MapTests(unittest.TestCase):
         expect(self.q("#roofMode")).to_have_value("ground")
         self.q("#delftTime").click()
         expect(self.q("#coverage")).to_contain_text("구도 후보 2곳")
+
+    def test_northeast_roof_in_calculation_and_storage(self):
+        # 화면이나 저장값에서 추정하지 않고 실제로 inspect까지 간 계산의 입력을 기록한다.
+        self.page.route("**/alignment.mjs", lambda route: route.fulfill(
+            content_type="text/javascript", body="""
+            export * from "./alignment.mjs?original";
+            import { createSearch as original } from "./alignment.mjs?original";
+            window.roofInputs = [];
+            export function createSearch(plan) {
+              const search = original(plan);
+              const { latitude, longitude, elevationM } = plan;
+              return { ...search, inspect(sky, ll) {
+                const result = search.inspect(sky, ll);
+                window.roofInputs.push({ ll, bearing: result?.bearing,
+                  point: [latitude, longitude, elevationM] });
+                return result;
+              }};
+            }
+            """))
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners").get_by_text("북동 끝", exact=True).click()
+        self.q("#delftTime").click()
+
+        def check(stage, camera, time, status):
+            expect(self.q("#sightline"), f"{stage} · 2026-12-20 {time} Europe/Amsterdam").to_contain_text(
+                f"{camera}번 ·")
+            sight = self.q("#sightline").inner_text()
+            context = f"{stage} · 2026-12-20 {time} Europe/Amsterdam · {sight}"
+            self.assertIn(status, sight, context)
+            self.assertEqual(self.q("#corners [aria-pressed=true]").all_text_contents(),
+                             ["북동 끝"], context)
+            self.assertIn("33689", self.q("#precision").inner_text(), context)
+            plan = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+            expected = [51.99818360, 4.36777553, 10.771]
+            self.assertEqual([plan[k] for k in ("latitude", "longitude", "elevationM")],
+                             expected, f"저장 · {context}")
+            self.assertEqual(self.q("#roofTime").inner_text(),
+                             f"2026-12-20 {time} · Europe/Amsterdam", context)
+            inputs = self.page.evaluate("window.roofInputs.splice(0)")
+            self.assertTrue(inputs, f"계산 입력 없음 · {context}")
+            for row in inputs:
+                self.assertEqual(row["point"], expected,
+                                 f"계산 · {context} · 촬영점 {row['ll']} 방위 {row['bearing']}°")
+
+        check("선택", 1, "14:40", "건물 가림 · 33689")
+        self.q("#cameras button").nth(4).click()
+        check("다른 건물에 가림", 5, "14:40", "건물 가림 · 33690")
+        self.q("#cameras button").last.click()
+        check("높이 누락", 6, "14:40", "자료 부족 · 26270")
+        self.q("#roofMinute").fill("900")
+        check("시각 변경", 6, "15:00", "자료 부족 · 26270")
+        self.page.reload()
+        check("복원", 1, "15:00", "건물 가림 · 33689")
 
     def test_roof_plan_and_visibility(self):
         self.settings()
@@ -1189,6 +1247,31 @@ class MapTests(unittest.TestCase):
         expect(info).to_contain_text("미검사")
         self.q("#survey button").click()
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
+
+    def test_failed_survey_then_blocked_and_missing_samples(self):
+        tiles = "https://cyberjapandata.gsi.go.jp/xyz/dem/11/**"
+        self.page.route(tiles, lambda route: route.abort())
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#terrain").click()
+        info = self.q("#sampleInfo")
+        expect(info).to_contain_text("다시 시도")
+        expect(info).to_contain_text("미검사")
+        expect(self.q("#geo .sample")).to_have_count(0)
+
+        # 서쪽 능선이 전경을 가리고, 한 열(7곳)은 촬영지 표고 자체가 없다.
+        row = ["858.99"] * 256
+        row[180] = "5000"
+        row[243] = "e"
+        tile = dem_tile(row * 256)
+        self.page.route(tiles, lambda route: route.fulfill(
+            body=tile, headers={"Access-Control-Allow-Origin": "*"}))
+        self.q("#survey button").click()
+        expect(self.q('#geo [data-state="blocked"]')).to_have_count(70)
+        expect(self.q('#geo [data-state="missing"]')).to_have_count(7)
+        for text in ["선택 구역", "지형 통과 0/77", "구도 밖 0곳", "가림 70곳",
+                     "자료 부족 7곳", "미검사 0곳", "구역 밖은 미검사"]:
+            expect(info).to_contain_text(text)
 
     def test_terrain_rule_and_failed_request(self):
         flat = FLAT_DEM
