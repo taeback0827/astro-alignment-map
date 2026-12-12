@@ -13,6 +13,18 @@ const plan = {
 const times = localMinutes("2026-12-20","Asia/Tokyo");
 const sample = times[72].time;
 
+test("화면 배치를 바꿔도 같은 목표의 촬영지는 이동하지 않는다", () => {
+  const target = { ...plan, offsetYDeg:4 };
+  assert.throws(() => createSearch(target), /화각/);
+  const wide = createSearch({ ...target, focalLengthMm:100 });
+  const shifted = createSearch({ ...target, frameY:200/3 });
+  const sky = wide.sky(sample);
+  const point = wide.candidate(sky);
+  assert.ok(point);
+  assert.deepEqual(shifted.candidate(sky).ll, point.ll);
+  assert.ok(shifted.inspect(sky, point.ll).matched);
+});
+
 test("05:40 출발, 설치 8분: 06:00 목표와 06:05 종료를 따로 비교한다", () => {
   assert.deepEqual(shootingTime(340,10,8,360,365),
     {ready:358, deadline:342, margin:2, remaining:7});
