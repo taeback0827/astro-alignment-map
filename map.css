@@ -116,7 +116,7 @@ p { text-align: center; word-break: keep-all; }
 #access { word-break: keep-all; }
 #access h2 { font-size: 18px; margin: 0 0 8px; }
 #trip { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
-#trip label { flex: 1 1 130px; min-width: 0; font-size: 14px; }
+#trip label { flex: 1 1 11.5em; min-width: 0; font-size: 14px; }
 #trip input, #trip select {
   display: block;
   box-sizing: border-box;

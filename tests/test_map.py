@@ -106,7 +106,8 @@ class MapTests(unittest.TestCase):
         expect(self.q("#windows button")).to_have_count(0)
 
     def test_access_and_time_after_setup(self):
-        self.data["places"].insert(0, {"id": "third", "name": "빈터", "xy": [390, 205]})
+        self.data["places"].insert(0, {"id": "third", "name": "빈터", "xy": [390, 205],
+                                       "access": "unknown", "evidence": "경로 추정"})
         self.page.route("**/examples/lakeside.json", lambda route: route.fulfill(json=self.data))
         self.lake()
         self.minute(15)
@@ -126,6 +127,7 @@ class MapTests(unittest.TestCase):
         self.q('[data-site="third"]').press("Enter")
         expect(third).to_have_attribute("aria-pressed", "true")
         expect(third).to_contain_text("접근 미확인")
+        expect(third).to_contain_text("경로 추정")
         expect(self.q("#excluded")).to_contain_text("야간 출입 금지")
         expect(self.q('#candidates button[value="closed"]')).to_have_count(0)
         self.q("#travel-third").fill("10")
@@ -143,6 +145,28 @@ class MapTests(unittest.TestCase):
         self.q("#travel-deck").fill("")
         expect(deck).to_contain_text("시간 여유 미확인")
         expect(deck).not_to_contain_text("1분 부족")
+
+    def test_early_input_and_morning_layers(self):
+        def serve(route):
+            self.page.evaluate("""() => {
+                document.querySelector('#period').value = '360';
+                document.querySelector('#setup').value = '8';
+            }""")
+            route.fulfill(json=self.data)
+
+        self.page.route("**/examples/lakeside.json", serve)
+        self.lake()
+        expect(self.q("#setup")).to_have_value("8")
+        expect(self.q("#travel-deck")).to_have_value("")
+        expect(self.q(".ticks span")).to_have_text(["05:55", "06:00", "06:05"])
+        self.q("#minute").fill("15")
+        self.q("#all-layers").check()
+        expect(self.q("#verdicts span")).to_have_text(["① 일치", "② 일치", "③ 범위 밖", "④ 범위 밖"])
+        self.q("#layers input").nth(1).uncheck()
+        expect(self.q("#candidates button")).to_have_count(2)
+        self.q("#minute").fill("10")
+        expect(self.q("#candidates")).to_have_text("추천 지점 없음")
+        expect(self.q("#status")).to_have_text("후보 범위")
 
     def test_foreground_layers_at_one_pin(self):
         self.lake()
@@ -258,6 +282,8 @@ class MapTests(unittest.TestCase):
             expect(self.q("#area")).to_have_attribute("points", "")
             expect(self.q("#path-info")).to_be_hidden()
             expect(self.q("#windows button")).to_have_count(2)
+            boundary = "종료" if variant == "empty" else "마지막 확인"
+            expect(self.q("#windows button").first).to_contain_text(f"{boundary} 20:14")
             self.q("#add-site").click()
             self.q('[data-site="lot"]').press("Enter")
             self.q("#add-site").click()

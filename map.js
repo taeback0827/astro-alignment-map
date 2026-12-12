@@ -181,13 +181,17 @@ async function loadMap() {
     const minutes = clock(m);
     return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
   }
-  const knownAccess = place => Boolean(place?.access === "mapped" && place.evidence);
+  const knownAccess = place => place?.access === "mapped" && typeof place.evidence === "string" && !!place.evidence.trim();
   function accessInfo(place) {
-    const evidence = place?.evidence ? `접근 근거: ${place.evidence}` : "접근 미확인";
+    const access = place?.access === "prohibited" ? "" : knownAccess(place) ? "접근 근거 있음" : "접근 미확인";
     const night = place?.nightAccess === "prohibited" ? "야간 출입 금지" :
       place?.nightAccess === "open" ? "야간 개방" : "야간 개방 미확인";
-    return `${evidence} · 출처: ${place?.source || "미확인"} · ${night}`;
+    return [access, place?.evidence, `출처: ${place?.source || "미확인"}`, night].filter(Boolean).join(" · ");
   }
+  const measured = minute => {
+    const frame = frames.get(`20:${minute}`);
+    return frame && !frame.invalid;
+  };
   function timing(place, minute, range) {
     const input = travel.get(place);
     const move = input?.validity.valid ? input.valueAsNumber : NaN;
@@ -197,8 +201,7 @@ async function loadMap() {
     }
     const margin = clock(minute) - ready;
     const describe = n => n < 0 ? `${-n}분 부족` : `${n}분 여유`;
-    const next = frames.get(`20:${range.end + 1}`);
-    const end = next && !next.invalid ? `${label(range.end)}까지 ${describe(clock(range.end) - ready)}` : "미확인";
+    const end = measured(range.end + 1) ? `${label(range.end)}까지 ${describe(clock(range.end) - ready)}` : "미확인";
     return { margin, text: `목표 ${label(minute)}까지 ${describe(margin)} · 촬영 종료 ${end}` };
   }
   const reasonFor = (xy, place) => {
@@ -213,6 +216,7 @@ async function loadMap() {
     if (!reasonFor(xy, place)) {
       const field = document.createElement("label");
       const input = setup.cloneNode();
+      input.value = "";
       input.id = `travel-${place.id}`;
       field.append(`${name} 이동(분)`, input);
       trip.append(field);
@@ -271,10 +275,8 @@ async function loadMap() {
       }
       const range = placeRanges.get(place).find(r => r.start <= minute && r.end >= minute);
       if (!range) continue;
-      const unknown = m => !frames.has("20:" + m) || frames.get("20:" + m).invalid;
-      const span = range.start === range.end ||
-        (range.start > +slider.min && unknown(range.start - 1)) ||
-        (range.end < +slider.max && unknown(range.end + 1)) ? null : range.end - range.start;
+      const span = range.start === range.end || !measured(range.start - 1) || !measured(range.end + 1)
+        ? null : range.end - range.start;
       ranked.push({place, known: knownAccess(place), span, ...timing(place, minute, range)});
     }
     const readiness = margin => margin == null ? 0 : margin >= 0 ? 1 : -1;
@@ -352,10 +354,13 @@ async function loadMap() {
   }
 
   function showWindows() {
+    document.querySelectorAll(".ticks span").forEach((tick, i) => tick.textContent = label(10 + i * 5));
     windows.replaceChildren();
     for (const { start, best, end } of ranges) {
       const row = document.createElement("button");
-      row.innerHTML = `<span>시작 ${label(start)}</span><strong>최적 ${label(best)}</strong><span>종료 ${label(end)}</span>`;
+      const from = measured(start - 1) ? "시작" : "첫 확인";
+      const until = measured(end + 1) ? "종료" : "마지막 확인";
+      row.innerHTML = `<span>${from} ${label(start)}</span><strong>최적 ${label(best)}</strong><span>${until} ${label(end)}</span>`;
       row.addEventListener("click", () => jump(best));
       windows.append(row);
     }
@@ -363,10 +368,7 @@ async function loadMap() {
 
   trip.addEventListener("input", event => {
     pause();
-    if (event.target === period) {
-      document.querySelectorAll(".ticks span").forEach((tick, i) => tick.textContent = label(10 + i * 5));
-      showWindows();
-    }
+    if (event.target === period) showWindows();
     showMinute();
   });
 
