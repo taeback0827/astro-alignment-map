@@ -995,6 +995,46 @@ class MapTests(unittest.TestCase):
         expect(samples).to_have_count(0)
         expect(hits).to_contain_text("미검사")
 
+    def test_departure_follows_coordinates(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#journey summary").click()
+        self.q("#departure").fill("00:50")
+        sites = self.q("#destinations section")
+        fixed = sites.first
+        travel = fixed.locator("input").first
+        expect(fixed).to_contain_text("이동 시간 미확인")
+        travel.fill("0")
+        expect(fixed).to_contain_text("준비 완료 00:58")
+        travel.fill("15")
+        fixed.locator("input").last.fill("현장 답사")
+        expect(fixed).to_contain_text("목표 01:12보다 1분 늦음")
+        expect(fixed).to_contain_text("종료 01:13까지 0분 남음")
+        self.q("#fixCandidate").click()
+        expect(sites).to_have_count(1)
+        self.q("#forward").click()
+        expect(sites).to_have_count(2)
+        expect(fixed).to_contain_text("이동 15분 (현장 답사)")
+        expect(fixed).to_contain_text("출발 마감 00:50")
+        expect(sites.last).to_contain_text("이동 시간 미확인")
+        expect(sites.last.locator("input").last).to_have_value("")
+        travel.fill("16")
+        expect(fixed).to_contain_text("종료 01:13까지 1분 부족")
+        closed = {"kind": "closed", "zone": "고정 위치", "source": "합성 통제",
+                  "points": [[35.335, 138.896], [35.336, 138.896], [35.336, 138.897], [35.335, 138.897]],
+                  "from": "2026-12-20T01:13+09:00", "until": "2026-12-20T01:14+09:00"}
+        self.q("#accessFile").set_input_files({"name": "closed.json", "mimeType": "application/json",
+                                               "buffer": json.dumps([closed]).encode()})
+        expect(fixed).to_contain_text("추천 제외 · 출입 통제")
+        expect(fixed).to_contain_text("1분 부족")
+        expect(sites.last).to_contain_text("접근 미확인")
+        travel.fill("0")
+        expect(fixed).to_contain_text("추천 제외 · 출입 통제")
+        expect(fixed).to_contain_text("15분 여유")
+        self.q("#previous").click()
+        expect(fixed).to_contain_text("접근 미확인")
+
     def test_compare_wait_and_distance_from_same_pin(self):
         self.settings()
         self.q("#overlap").click()
