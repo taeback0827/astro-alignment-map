@@ -836,6 +836,7 @@ async function load() {
     }
   };
   const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
+  $("#geometry").disabled = $("#sample").disabled = false;
   function changes(minute) {
     const recommend = rows => {
       let best;
