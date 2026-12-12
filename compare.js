@@ -25,7 +25,6 @@ export function comparison(slider, pause, label, equipment) {
   const clock = dialog.querySelector("input");
   const views = dialog.querySelector("#views");
   const common = dialog.querySelector("#common");
-  dialog.querySelector("p").textContent = equipment;
   dialog.querySelector("button").onclick = () => dialog.close();
   const sites = new Map();
   let current;
@@ -56,6 +55,7 @@ export function comparison(slider, pause, label, equipment) {
   const span = ({ start, end }) => start === end ? label(start) : `${label(start)}–${label(end)}`;
   open.onclick = () => {
     pause();
+    dialog.querySelector("p").textContent = typeof equipment === "function" ? equipment() : equipment;
     clock.min = slider.min;
     clock.max = slider.max;
     clock.value = slider.value;

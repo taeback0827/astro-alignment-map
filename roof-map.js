@@ -1,4 +1,4 @@
-import { currentPlan } from "./plan.js";
+import { currentPlan, storePlan } from "./plan.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 import { buildings, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
@@ -32,6 +32,19 @@ function choose(point) {
 }
 
 function setup() {
+  const pin = currentPlan?.roofPin;
+  if (pin && cameras[pin.index] && Array.isArray(pin.offset) && pin.offset.length === 2 &&
+      pin.offset.every(v => Number.isInteger(v) && Math.abs(v) <= 5) &&
+      ["latitude","longitude","elevationM"].every(key => pin[key] === currentPlan[key])) {
+    selected = pin.index;
+    offset = pin.offset;
+  }
+  $("#clearRoof").onclick = () => {
+    delete currentPlan.roofPin;
+    const saved = storePlan(currentPlan);
+    update();
+    if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 해제 상태를 저장하지 못했습니다.";
+  };
   const saved = roofSettings();
   mode.value = saved.mode;
   tripod.value = saved.tripod;
@@ -152,6 +165,19 @@ function draw(plan, target) {
     return { ll, result, status, unknown, matched, color, eye, ground };
   }
   function describe({ ll, status, result, eye, ground }) {
+    const pin = plan.roofPin;
+    $("#clearRoof").hidden = !pin;
+    $("#roofPin").textContent = pin ? `저장한 촬영지 ${pin.index + 1}번 · NAP ${pin.cameraM} m` :
+      "번호 선택은 미리보기입니다.";
+    $("#pinRoof").disabled = !Number.isFinite(eye);
+    $("#pinRoof").onclick = () => {
+      const { latitude, longitude, elevationM } = plan;
+      plan.roofPin = { ll, cameraM:eye, index:selected, offset, latitude, longitude, elevationM,
+        id:plan.options?.editing };
+      const saved = storePlan(plan);
+      update();
+      if (!saved) $("#roofPin").textContent = "저장소 접근 불가 · 이번 화면에서만 고정합니다.";
+    };
     const visible = preview(plan, result ?? {});
     const site = mode.value === "flat" ? "평지 가정" :
       Number.isFinite(ground) ? `지면 NAP ${ground} m` : "지면 미확인";

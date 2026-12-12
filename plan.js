@@ -132,6 +132,7 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update(event) {
+    const roofPin = currentPlan ? currentPlan.roofPin : saved?.roofPin;
     points?.sync(event);
     if (["date", "timeZone", "startTime"].includes(event?.target?.name)) {
       form.elements.startOccurrence.value = "";
@@ -187,6 +188,8 @@ if (form) {
       }
     }
     if (points) plan.options = points.state;
+    if (roofPin && Array.isArray(roofPin.ll) && roofPin.ll.length === 2 &&
+        roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
     currentPlan = plan;
     stored = storePlan(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,

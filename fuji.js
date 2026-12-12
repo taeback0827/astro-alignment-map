@@ -1,5 +1,6 @@
 import { readPlan, storePlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
+import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, skyEdge, refineRow, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
@@ -111,7 +112,9 @@ async function load() {
   }
   // SIMBAD M 31 (ICRS J2000): 적경은 시간, 적위는 도.
   Astronomy.DefineStar(Astronomy.Body.Star1, 42 / 60 + 44.330 / 3600, 41 + 16 / 60 + 7.50 / 3600, 2500000);
-  const day = localMinutes(plan.date, plan.timeZone);
+  let day = localMinutes(plan.date, plan.timeZone);
+  let date = plan.date;
+  let searchPlan = plan;
   const target = plan.target === "moon" ? "달" : "M31";
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
   const framing = plan.target === "moon" ? `화각 검사: ${mode}` : `${mode} 판정`;
@@ -120,15 +123,21 @@ async function load() {
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
-    summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
+    summary.textContent = `${date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
+    const direction = searchPlan.direction;
+    if (direction) summary.textContent += ` · 전경 방위 ${direction.az}° ±${direction.width}°`;
   }
   if (!plan.shape) describePlan();
-  for (let i = 0; i < day.length; i += 120) {
-    period.add(new Option(`${day[i].label} – ${day[Math.min(i + 119, day.length - 1)].label}`, i));
+  function periods() {
+    period.replaceChildren();
+    for (let i = 0; i < day.length; i += 120) {
+      period.add(new Option(`${day[i].label} – ${day[Math.min(i + 119, day.length - 1)].label}`, i));
+    }
   }
+  periods();
   const query = new URLSearchParams(location.search);
   const criterion = form.elements.moonCriterion;
   const { tripodM, errorM } = form.elements;
@@ -254,7 +263,7 @@ async function load() {
   }
   inspection.ontoggle = inspect;
   function resultAt(i, time) {
-    return profiles ? match(plan, profiles[i], time) : alignment(plan, sites[i], time);
+    return profiles ? match(searchPlan, profiles[i], time) : alignment(searchPlan, sites[i], time);
   }
   function heightUncertain(site, result) {
     const anchor = result.anchor ?? site;
@@ -313,7 +322,7 @@ async function load() {
           for (let x = 0; x <= 250; x += 10) {
             const site = sample((col - 5) * spacing + x, (row - 3) * spacing + y);
             const time = day[minute].time;
-            const result = plan.shape ? match(plan, profile(plan, site, height), time) : alignment(plan, site, time);
+            const result = plan.shape ? match(searchPlan, profile(plan, site, height), time) : alignment(searchPlan, site, time);
             results.push({ state: result.state, error: result.error,
               uncertain: heightUncertain(site, result), location: coordinates(site) });
             if (performance.now() - lastYield > 40) {
@@ -386,7 +395,7 @@ async function load() {
     precision.replaceChildren();
   }
   function stamp(s) {
-    return label(Math.floor(s / 60)).replace(/^\d\d:\d\d/, time =>
+    return label(Math.floor(s / 60)).replace(/^(\d\d:\d\d)(?::\d\d)?/, (_, time) =>
       `${time}:${String(s % 60).padStart(2, "0")}`);
   }
   function showScan() {
@@ -414,7 +423,7 @@ async function load() {
     pause();
     const first = Number(slider.min) * 60;
     const until = (Number(slider.max) + 1) * 60;
-    const midnight = day[0].time.getTime();
+    const midnight = day[0].time.getTime() - day[0].time.getUTCSeconds() * 1000;
     const batch = [];
     pendingScan = batch;
     let lastPaint = performance.now();
@@ -441,8 +450,8 @@ async function load() {
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
-  const compare = comparison(slider, pause, label,
-    `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
+  const compare = comparison(slider, pause, label, () =>
+    `${date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
     `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
     (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       `중심 허용 범위는 각 축 ±${plan.toleranceDeg}° · 선택한 탐색 시간대 안에서만 비교합니다.`);
@@ -521,7 +530,10 @@ async function load() {
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
-      if (selected !== i) resetScan();
+      if (selected !== i) {
+        resetScan();
+        clearDates();
+      }
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
@@ -552,12 +564,112 @@ async function load() {
     grid.append(dot);
   }
   $("#clear").onclick = () => {
+    clearDates();
     resetScan();
     selected = undefined;
     compare(null);
     show();
   };
   let generation = 0;
+  let dates = [date], pendingDates;
+  const checkDates = $("#checkDates");
+  const dateWindows = $("#dateWindows");
+  const checkLabel = `고정 위치의 날짜별 시간대 찾기 · 하루 전체 · ${moon ? "1초" : "1분"} 간격`;
+  checkDates.textContent = checkLabel;
+  function clearDates() {
+    pendingDates = null;
+    dateWindows.replaceChildren();
+    checkDates.textContent = checkLabel;
+  }
+  function openDay(next, minute, second = 0) {
+    const minutes = localMinutes(next, plan.timeZone);
+    const same = minutes.findIndex(row => row.label === label(slider.valueAsNumber)?.replace(/^(..:..):../, "$1"));
+    minute ??= Math.max(0, same);
+    day = minutes;
+    if (second) for (const row of day) {
+      row.time.setUTCSeconds(second);
+      row.label = row.label.replace(/^(..:..)/, time => `${time}:${String(second).padStart(2, "0")}`);
+    }
+    date = next;
+    periods();
+    period.value = Math.floor(minute / 120) * 120;
+    previous = undefined;
+    resetScan();
+    for (const button of $("#dayMap").children) button.setAttribute("aria-pressed", button.textContent === date);
+    calculate(minute).catch(reportError);
+  }
+  dateSearch($("#dates"), date, (selection, direction) => {
+    clearDates();
+    dates = selection;
+    searchPlan = { ...plan, direction };
+    $("#dayMap").replaceChildren(...dates.map(d => {
+      const button = document.createElement("button");
+      button.textContent = d;
+      button.onclick = () => openDay(d);
+      return button;
+    }));
+    openDay(dates.includes(date) ? date : dates[0]);
+  });
+  checkDates.onclick = async () => {
+    if (pendingDates) return clearDates();
+    pause();
+    const job = {};
+    pendingDates = job;
+    dateWindows.replaceChildren();
+    const step = moon ? 1 : 60;
+    let lastPaint = performance.now();
+    try {
+      for (const d of dates) {
+        const minutes = localMinutes(d, plan.timeZone);
+        const count = minutes.length * 60 / step;
+        const samples = [];
+        const states = new Set();
+        const midnight = minutes[0].time.getTime();
+        const stampAt = n => minutes[Math.floor(n * step / 60)].label.replace(/^(..:..)/,
+          time => moon ? `${time}:${String(n % 60).padStart(2, "0")}` : time);
+        for (let i = 0; i < count; i++) {
+          const r = resultAt(selected, new Date(midnight + i * step * 1000));
+          const unknown = r.state === "자료 부족" || r.state === "반경 밖";
+          if (unknown || r.state.includes("가림")) states.add(r.state === "반경 밖" ? "미검사 · 반경 밖" : r.state);
+          samples.push(unknown ? undefined : r.error ?? null);
+          if (performance.now() - lastPaint > 32) {
+            checkDates.textContent = `${d} ${stampAt(i)}까지 검사 중 · 취소`;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (pendingDates !== job) return;
+            lastPaint = performance.now();
+          }
+        }
+        const { windows } = moonWindows(samples);
+        const row = document.createElement("div");
+        row.className = "dayRow";
+        const heading = document.createElement("strong");
+        heading.textContent = `${d} · ${stampAt(0)}–${stampAt(count - 1)} · ${step}초 간격 · ` +
+          (roof ? "델프트 표본 건물" : "지형 검사") + (states.size ? ` · ${[...states].join(" · ")}` : "");
+        row.append(heading);
+        if (!windows.length && !states.size) row.append("검사한 범위에서 일치 없음");
+        for (const w of windows) {
+          for (const [text, n] of [[w.startKnown ? "시작" : "첫 일치(시작 미확인)", w.start],
+            ["최적", w.best], [w.endKnown ? "종료" : "마지막 일치(종료 미확인)", w.end]]) {
+            const button = document.createElement("button");
+            button.textContent = `${text} ${stampAt(n)}`;
+            button.onclick = () => {
+              openDay(d, Math.floor(n * step / 60), n * step % 60);
+              grid.scrollIntoView({block:"center"});
+            };
+            row.append(button);
+          }
+        }
+        dateWindows.append(row);
+      }
+    } catch (error) {
+      dateWindows.append(`미계산 · ${error.message}`);
+    } finally {
+      if (pendingDates === job) {
+        pendingDates = null;
+        checkDates.textContent = checkLabel;
+      }
+    }
+  };
   const drawMap = shapeMap(plan, sites, height, revise);
   function changes(minute) {
     const recommend = rows => {
@@ -589,6 +701,8 @@ async function load() {
     $("#delta").textContent = parts.join(" · ");
   }
   async function calculate(minute = Number(period.value)) {
+    searchPlan = { ...plan, direction:searchPlan.direction };
+    checkDates.disabled = true;
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
     clearCell();
@@ -634,6 +748,7 @@ async function load() {
       next.set(m, row);
     }
     frames = next;
+    checkDates.disabled = false;
     $("#drawing").inert = false;
     grid.style.visibility = "";
     slider.disabled = $("#play").disabled = $("#fixed").hidden = false;
@@ -678,6 +793,7 @@ async function load() {
         "후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 M31이 보이지 않을 수 있습니다.";
     }
     $("#clear").disabled = !site;
+    checkDates.hidden = !site;
     const photo = $("#fixedPhoto"), caption = $("#fixedCaption");
     photo.hidden = !site?.observer;
     caption.hidden = !site;
@@ -745,11 +861,13 @@ async function load() {
     }
     if (roof && basis.value === "ground") saveRoofSettings(basis.value, tripodM.valueAsNumber);
     sites = survey();
+    clearDates();
     resetScan();
     previous = undefined;
     calculate(slider.valueAsNumber).catch(reportError);
   };
   function revise() {
+    clearDates();
     resetScan();
     if (moon) readCriterion();
     previous = slider.disabled ? undefined : frames;
