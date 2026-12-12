@@ -303,6 +303,19 @@
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
         <div id="precision" role="status"></div>
+        <section id="burst" hidden aria-labelledby="burst-title">
+          <h3 id="burst-title">고정 삼각대 노출·연사</h3>
+          <form id="shutter">
+            <label>노출 시간(초)<input id="duration" type="number" min="0.001" max="600" step="0.001" value="4" required></label>
+            <label>연사 매수<input id="shots" type="number" min="1" max="100" value="1" required></label>
+            <label>시작 간격(초)<input id="shot-spacing" type="number" min="1" max="3600" value="4" required></label>
+            <label>첫 장 시작<select id="start-minute"></select></label>
+            <label>초<input id="start-second" type="number" min="0" max="59" value="0" required></label>
+            <button>경로 보기</button>
+          </form>
+          <p>순간 최적은 위의 최소 오차 시각입니다. 첫 장 시작은 1초 단위이며, 1초보다 짧은 변화는 놓칠 수 있습니다.</p>
+          <div id="sequence" role="status"></div>
+        </section>
       </section>
       <p>후지산에서는 후보가 없어도 네 모서리 안쪽을 다시 탐색할 수 있습니다. 1분 간격 · 대기 굴절 제외 · 현장 접근, 밝기 및 날씨 미확인</p>
       <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
