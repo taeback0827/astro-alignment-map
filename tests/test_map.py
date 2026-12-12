@@ -1491,6 +1491,44 @@ class MapTests(unittest.TestCase):
         self.assertAlmostEqual((saved["latitude"] - 35.345) * 111195, 782.5, delta=0.1)
         self.assertAlmostEqual(saved["elevationM"], 1.65, delta=0.01)
 
+    def test_ridge_pixels(self):
+        self.settings()
+        for tilt in (0, 30):
+            with self.subTest(tilt=tilt):
+                error, gap = self.page.evaluate("""async tilt => {
+                    const { silhouette } = await import("./silhouette.js");
+                    const rad = Math.PI / 180, earth = 6371000, focal = 960 * 200 / 36;
+                    const sin = Math.sin(tilt * rad), cos = Math.cos(tilt * rad);
+                    // 적도에서 3 km 떨어진 능선이 센서의 y = -x - 0.5에 놓이도록
+                    // 방위별 높이를 정한다. 가운데 24열은 표고가 없다.
+                    function height(lat, lon) {
+                        const t = Math.sin(lon * rad) / Math.tan(lat * rad);
+                        const x = t * (focal * cos - 0.5 * sin) / (1 + t * sin);
+                        if (Math.abs(x) < 12) return NaN;
+                        const a = 3000 / earth;
+                        if (Math.abs(Math.cos(lat * rad) * Math.cos(lon * rad) - Math.cos(a)) > 1e-10)
+                            return -1000;
+                        const y = -x - 0.5;
+                        const slope = (focal * sin - y * cos) / Math.hypot(x, focal * cos + y * sin);
+                        return earth / (Math.cos(a) - slope * Math.sin(a)) - earth;
+                    }
+                    const site = { lat: 0, lon: 0, az: 0, alt: tilt, eye: 0, distance: 3000, height };
+                    const { layer } = silhouette(site, 960, 640, focal);
+                    const pixels = layer.getContext("2d").getImageData(0, 0, 960, 640).data;
+                    const alpha = (col, row) => pixels[4 * (row * 960 + col) + 3];
+                    let error = 0;
+                    for (let col = 180; col < 780; col++) {
+                        if (Math.abs(col - 479.5) < 14) continue;
+                        let row = 0;
+                        while (row < 640 && !alpha(col, row)) row++;
+                        error = Math.max(error, Math.abs(row - (799 - col)));
+                    }
+                    return [error, Math.max(...Array.from({length: 640}, (_, y) => alpha(480, y)))];
+                }""", tilt)
+                self.assertLessEqual(error, 1)
+                self.assertGreater(gap, 0)
+                self.assertLess(gap, 255)
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False
