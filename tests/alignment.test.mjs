@@ -76,8 +76,27 @@ test("지붕 기준점과 카메라 높이 변경, 오차 0°", () => {
   const m = createSearch(roof);
   const s = m.sky(sample);
   const c = m.candidate(s);
+  const when = `2026-12-20 ${times[72].label} Asia/Tokyo · 달 방위 ${s.azimuth}°`;
+  assert.ok(c, `후보 없음 · ${when} · 전경 35.681, 139.767 / 40 m`);
+  const site = `${when} · 촬영지 ${c.ll} / 8 m`;
+  // 184 m 이내의 국소 평면 근사. 원래 지붕까지의 동·북 거리와 높이를 두 경로에서 독립 대조한다.
+  const east = (139.767 - c.ll[1]) * 90525.4;
+  const north = (35.681 - c.ll[0]) * 110953.1;
+  const reverse = m.matches(s,c.ll);
+  assert.ok(reverse, `고정 위치 불일치 · ${site}`);
+  for (const [stage, result] of [["후보", c], ["고정 위치", reverse]]) {
+    const bearing = result.bearing * Math.PI / 180;
+    const height = 8 + result.metres * Math.tan((s.altitude - result.y) * Math.PI / 180);
+    for (const [axis, actual, expected] of [
+      ["동", result.metres * Math.sin(bearing), east],
+      ["북", result.metres * Math.cos(bearing), north],
+      ["해발", height, 40],
+    ]) {
+      assert.ok(Math.abs(actual - expected) < 0.05,
+        `${stage} · ${site} · 방위 ${result.bearing}° · ${axis} 예상 ${expected} m, 실제 ${actual} m`);
+    }
+  }
   assert.ok(Math.abs(c.metres-183.47)<0.1);
-  assert.ok(m.matches(s,c.ll));
   assert.deepEqual(m.region(s,c),[]);
   const higher = createSearch({...roof,cameraM:12});
   assert.ok(higher.candidate(higher.sky(sample)).metres < c.metres);
