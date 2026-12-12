@@ -14,6 +14,7 @@ export function project(site, { az, alt }, focal) {
 }
 
 export function centerSight(site, result, contact) {
+  if (result.buildings) return result.buildings.center.reason;
   if (site.buildingTrace) return roofBlocker(site, result.azimuth, result.altitude);
   const [, sky] = sightSections(site, result, contact);
   const entry = sky.blocks[0]?.entry;
@@ -35,11 +36,11 @@ export function silhouette(site, width, height, focal) {
   const sin = Math.sin(site.alt * rad), cos = Math.cos(site.alt * rad);
   const near = focal * cos - height / 2 * Math.abs(sin);
   const half = near <= 0 ? Math.PI : Math.atan2(width / 2, near);
-  const count = site.buildingTrace ? width : 320;
-  const origin = site.buildingTrace && localPoint(site.lat, site.lon);
+  const origin = site.scene?.origin ?? (site.buildingTrace && localPoint(site.lat, site.lon));
+  const count = origin ? width : 320;
   const rays = Array.from({ length: count + 1 }, (_, i) => {
     const az = site.az + (2 * i / count - 1) * half / rad;
-    return origin ? roofEdges(origin, site.eye, az) : ridge(site, az);
+    return origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);
   });
   const line = [159, 224, 213, 255], face = [39, 93, 99, 255], rear = [65, 119, 123, 255];
   const unknown = [231, 202, 153, 145];

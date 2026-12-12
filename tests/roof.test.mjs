@@ -3,9 +3,86 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch } from "../alignment.mjs";
-import { buildings, delftGrid, latLon, obstruction, skyObstruction, roofSight } from "../roof.js";
+import { alignment, buildingCheck, viewpoint } from "../alignment.js";
+import { buildings, delftGrid, delftHeight, delftScene, latLon, obstruction, skyObstruction, roofSight } from "../roof.js";
 
 globalThis.Astronomy = Astronomy;
+
+const flat = {
+  origin: [0, 0], eye: 2, point: [0, 100, 12], datum: "NAP", buildingDatum: "NAP",
+  north: 0, limit: 150, contains: () => true,
+};
+const moon = { azimuth: 0, altitude: 10, radiusDeg: 0.25 };
+const fence = (m, z) => ({ id: String(m), ring: [[-10, m, z], [10, m, z]] });
+
+test("가까운 벽부터 두 시선의 거리와 해발을 구하고 결측과 빈 구역을 구별한다", () => {
+  const check = (...blocks) => buildingCheck({ ...flat, blocks }, moon);
+  const result = check(fence(80, 11), fence(50, 8));
+  assert.deepEqual(result.front.hit, { id: "50", distance: 50, line: 7, height: 8 });
+  assert.equal(result.center.state, "통과");
+  assert.equal(check(fence(50)).state, "자료 부족");
+  assert.equal(check().state, "통과");
+  const gap = { ...flat, contains: () => false, blocks: [fence(50, 8)] };
+  assert.equal(buildingCheck(gap, moon).state, "전경 가림");
+  assert.equal(buildingCheck({ ...gap, buildingDatum: null }, moon).state, "자료 부족");
+  assert.equal(buildingCheck({ ...gap, blocks: [] }, moon).state, "자료 부족");
+});
+
+test("전경 뒤 120 m 벽은 달과 M31의 중심 아래 윤곽만 가린다", () => {
+  const scene = { ...flat, lat: 52, blocks: [fence(120, 22.9)] };
+  for (const body of [moon, { ...moon, radiusDeg: 0 }]) {
+    const result = buildingCheck(scene, body, true);
+    assert.equal(result.front.state, "통과");
+    assert.equal(result.center.state, "통과");
+    assert.equal(result.extent, "부분 가림");
+    assert.equal(result.state, "천체 가림");
+    assert.equal(buildingCheck(scene, body).state, "통과");
+    assert.equal(buildingCheck({ ...scene, blocks: [fence(120, 30)] }, body).extent, "전체 가림");
+  }
+});
+
+test("선택한 처마 접촉은 허용해도 같은 동의 앞 처마와 뒤 건물을 검사한다", () => {
+  const selected = fence(100, 12);
+  const body = { ...moon, altitude: Math.atan(0.1) * 180 / Math.PI };
+  const check = (...blocks) => buildingCheck({ ...flat, blocks: [selected, ...blocks] }, body, false, true);
+  assert.equal(check().state, "통과");
+  assert.equal(check({ ...fence(50, 9), id: selected.id }).front.hit.distance, 50);
+  assert.equal(check(fence(40), fence(130, 22)).center.hit.distance, 130);
+});
+
+test("델프트 13:37 2번은 구도가 맞아도 33690이 달만 가린다", () => {
+  const point = buildings[0].ring[0];
+  const [latitude, longitude] = latLon(point);
+  const model = createSearch({ latitude, longitude, elevationM: point[2], cameraM: 1.65,
+    radiusKm: 30, sensorWidthMm: 36, sensorHeightMm: 24, focalLengthMm: 35,
+    offsetXDeg: 6.77, offsetYDeg: -7.39, toleranceDeg: 0.2, target: "moon", mode: "center" });
+  const origin = [-104, -73];
+  const sky = model.sky(new Date("2026-12-20T12:37:00Z"));
+  const view = model.inspect(sky, latLon(origin));
+  assert.ok(view.matched && Math.abs(view.error - 0.0054) < 0.001);
+  const scene = delftScene(origin, 1.65, point);
+  const body = { azimuth: view.skyAzimuth, altitude: view.skyAltitude, radiusDeg: 0.25 };
+  const check = buildingCheck({ ...scene, blocks: buildings }, body);
+  assert.equal(check.front.state, "통과");
+  assert.equal(check.center.hit.id, "33690");
+  assert.equal(check.state, "천체 가림");
+  const district = buildingCheck(scene, body);
+  assert.equal(district.front.state, "통과");
+  assert.equal(district.center.hit.id, "37716");
+  assert.ok(Math.abs(district.center.hit.distance - 63.24) < 0.02);
+  assert.equal(district.state, "천체 가림");
+  const plan = { latitude, longitude, elevationM: point[2], radiusKm: 30, target: "moon",
+    offsetXDeg: 6.77, offsetYDeg: -7.39, toleranceDeg: 0.2, sensorWidthMm: 36, sensorHeightMm: 24, focalLengthMm: 35 };
+  for (const foreground of ["mountain", "building"]) {
+    const settings = { ...plan, foreground };
+    const camera = viewpoint(settings, ...latLon(origin), delftHeight(null, "direct", 1.65));
+    assert.equal(camera.foreground, "자료 부족");
+    const result = alignment(settings, camera, new Date("2026-12-20T12:37:00Z"));
+    assert.equal(result.state, "천체 가림");
+    assert.equal(result.error, undefined);
+    assert.equal(result.buildings.center.hit.id, "37716");
+  }
+});
 
 test("100 m 지붕 단면에서 지면과 삼각대 높이를 한 번만 더한다", () => {
   const target = [100, 0, 11];

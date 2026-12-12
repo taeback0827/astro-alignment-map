@@ -1,11 +1,11 @@
 import { readPlan, storePlan } from "./plan.js";
 import { localMinutes } from "./alignment.mjs";
-import { terrain, viewpoint, sampleAt, surveyGrid, alignment, skyEdge, refineRow, sightSections } from "./alignment.js";
+import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
-import { latLon, loadDelftGrid, localPoint, roofSettings, roofSight, saveRoofSettings } from "./roof.js";
+import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
 
 const $ = selector => document.querySelector(selector);
@@ -141,14 +141,14 @@ async function load() {
     });
   }
   const moon = plan.target === "moon";
-  const roof = plan.foreground === "building";
+  const roof = inDelft(plan);
   const basis = $("#delftMode");
-  if (roof && (Math.abs(plan.latitude - 51.998) > 0.002 || Math.abs(plan.longitude - 4.368) > 0.003)) {
+  if (plan.foreground === "building" && !roof) {
     summary.textContent = "건물 가림 자료는 델프트 예제에만 있습니다. 촬영 구도 설정에서 델프트 지붕 끝을 선택하세요.";
     return;
   }
   if (roof) {
-    $("h1").textContent = "델프트 지붕 정렬 지도";
+    $("h1").textContent = plan.foreground === "building" ? "델프트 지붕 정렬 지도" : "델프트 전경 정렬 지도";
     const [lat, lon] = latLon([-118.39, -56.52]);
     Object.assign(form.elements.lat, { min: 51.996, max: 52, value: lat });
     Object.assign(form.elements.lon, { min: 4.365, max: 4.371, value: lon });
@@ -193,22 +193,20 @@ async function load() {
   const spacing = roof ? 10 : 250;
   let profiles;
   const resolution = Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
-  $("#sampling").textContent = roof ? "델프트 표본 건물 4동 · 지붕 높이 오차는 전경 설정에서 입력합니다." :
+  $("#sampling").textContent = roof ? "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다." :
     `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 시선 검사 간격 30 m · ` +
     "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   let height;
   if (!roof) height = await terrain(lat, lon);
   else if (basis.value === "flat") {
-    height = () => 0.05;
+    height = delftHeight(null, "flat");
     $("#sampling").textContent += " 평지 가정으로 지형 검사를 생략합니다.";
   } else {
     basis.disabled = true;
     const dtm = await loadDelftGrid();
     basis.disabled = false;
-    height = (lat, lon) => dtm?.at(...localPoint(lat, lon)) ?? NaN;
-    if (direct) height.cameraM = plan.cameraM;
-    height.roofSight = (start, end, eye) => roofSight(start, end, dtm, "direct", eye).terrain;
+    height = delftHeight(dtm, basis.value, plan.cameraM);
     $("#sampling").textContent += (dtm ? " AHN 지면 0.5 m · NAP · 지붕까지 결측 구간은 미확인." :
       " AHN 지면 자료를 읽지 못해 지형 미확인.") + " 천체 방향은 표본 건물만 검사합니다.";
   }
@@ -525,7 +523,7 @@ async function load() {
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
-        access: "접근·야간 개방 미확인 · " + (roof ? "델프트 표본 건물 4동만 검사" : "건물 미확인"),
+        access: "접근·야간 개방 미확인 · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
         paint: (canvas, m) => paint(canvas, i, m),
         view(m) {
@@ -543,7 +541,7 @@ async function load() {
             state: r.state, x: inside ? x : undefined, y,
             direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · ` +
               `${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}°` + (inside ? "" : " · 화면 밖") + sky + light,
-            error: errors(r),
+            error: errors(r) + " · " + buildingText(r.buildings, site, r),
           };
         },
       });
@@ -702,7 +700,7 @@ async function load() {
       const r = frame[selected];
       const sky = r.trace ?? r.skyTrace;
       $("#clearance").textContent += "\n" + clearance("전경", site.trace) +
-        (sky ? "\n" + clearance(target, sky) : "");
+        (sky ? "\n" + clearance(target, sky) : "") + "\n" + buildingText(r.buildings, site, r);
       $("#detail").textContent = `전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
