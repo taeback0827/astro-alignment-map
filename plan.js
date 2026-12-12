@@ -2,6 +2,7 @@ import { showForecast } from "./forecast.js";
 import { framing } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
+import { lastCard } from "./field-card.js";
 import { planFiles } from "./plan-file.js";
 
 const key = "shootingPlan";
@@ -194,6 +195,8 @@ function setupLibrary() {
 const form = document.querySelector("#plan");
 if (form) {
   const library = setupLibrary();
+  lastCard(readPlan);
+  window.addEventListener("storage", () => lastCard(readPlan));
   const fields = [...form.querySelectorAll("input, select")];
   const frame = document.querySelector("#frame");
   const marker = document.querySelector("#marker");
@@ -277,6 +280,7 @@ if (form) {
     conflict.hidden = true;
     const next = withSelectedShape(plan);
     if (!storePlan(next)) return false;
+    lastCard(readPlan);
     expected = base = structuredClone(next);
     return true;
   };
