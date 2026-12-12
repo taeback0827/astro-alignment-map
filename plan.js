@@ -30,6 +30,8 @@ function withSelectedShape(plan) {
   return { ...plan, shape: active.length === 1 ? active[0].shape : undefined };
 }
 
+export let saveOptions = plan => storePlan(withSelectedShape(plan));
+
 export function saveReference(plan, id, source, placement) {
   if (!plan.options) return storePlan(plan);
   const saved = readStored();
@@ -115,11 +117,15 @@ if (form) {
     const changes = plan => {
       const names = fields.map(field => field.name).filter(name => !foreground.includes(name));
       const changed = names.filter(name => plan[name] !== base?.[name]);
+      if (!same(plan.roofPin, base?.roofPin)) changed.push("roofPin");
       if (foreground.some(name => !same(plan[name], base?.[name]))) changed.push(...foreground);
       return changed;
     };
     const describe = (plan, keys) => {
       const values = [];
+      if (keys.includes("roofPin")) {
+        values.push(plan.roofPin ? `촬영지 ${plan.roofPin.index + 1}번 고정` : "촬영지 고정 해제");
+      }
       if (keys.includes("options")) {
         for (const point of plan.options?.points ?? [plan]) {
           const label = plan.options ? pointLabel(point) : "전경";
@@ -161,7 +167,8 @@ if (form) {
     };
   }
 
-  function saveEdit(plan) {
+  // 지붕 지도에서 촬영지를 고정하거나 해제할 때도 같은 기준으로 저장한다.
+  saveOptions = plan => {
     const latest = readStored();
     if (!same(latest, expected)) {
       showConflict(plan, latest);
@@ -172,7 +179,7 @@ if (form) {
     if (!storePlan(next)) return false;
     expected = base = structuredClone(next);
     return true;
-  }
+  };
   let stored = false;
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
@@ -243,7 +250,7 @@ if (form) {
       delete pointOption.roof;
       Object.assign(single, { latitude, longitude, elevationM });
       Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
-      if (saveEdit(single)) location.reload();
+      if (saveOptions(single)) location.reload();
       else if (conflict.hidden) document.querySelector("#pointInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
     };
   }
@@ -252,6 +259,7 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update(event) {
+    const roofPin = currentPlan ? currentPlan.roofPin : saved?.roofPin;
     points.sync(event);
     showReference(points.current);
     const shape = points.current?.shape;
@@ -324,6 +332,8 @@ if (form) {
       }
     }
     plan.options = points.state;
+    if (roofPin && Array.isArray(roofPin.ll) && roofPin.ll.length === 2 &&
+        roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
     const stale = points.state.points.find(p => (p.active || p === points.current) && !verifiedRoof(p));
     if (stale) {
       stored = false;
@@ -334,7 +344,7 @@ if (form) {
       return;
     }
     currentPlan = plan;
-    stored = saveEdit(plan);
+    stored = saveOptions(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);
