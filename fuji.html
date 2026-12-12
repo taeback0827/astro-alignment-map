@@ -34,6 +34,13 @@
         <label id="contact" hidden>접촉 허용 오차 (°)
           <input name="contactToleranceDeg" type="number" min="0" max="0.2" step="any" required value="0.02" disabled>
         </label>
+        <label id="delftModeLabel" hidden>델프트 높이 기준
+          <select id="delftMode">
+            <option value="ground">AHN 지면 + 지상 높이</option>
+            <option value="direct">촬영 계획의 카메라 해발</option>
+            <option value="flat">평지 가정 0.05 m + 지상 높이</option>
+          </select>
+        </label>
         <label>카메라 지상 높이 (m)
           <input name="tripodM" type="number" min="0" step="any" required value="1.6">
         </label>

@@ -5,7 +5,7 @@ import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
-import { latLon } from "./roof.js";
+import { latLon, loadDelftGrid, localPoint, roofSettings, roofSight, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
 
 const $ = selector => document.querySelector(selector);
@@ -142,6 +142,7 @@ async function load() {
   }
   const moon = plan.target === "moon";
   const roof = plan.foreground === "building";
+  const basis = $("#delftMode");
   if (roof && (Math.abs(plan.latitude - 51.998) > 0.002 || Math.abs(plan.longitude - 4.368) > 0.003)) {
     summary.textContent = "건물 가림 자료는 델프트 예제에만 있습니다. 촬영 구도 설정에서 델프트 지붕 끝을 선택하세요.";
     return;
@@ -151,7 +152,16 @@ async function load() {
     const [lat, lon] = latLon([-118.39, -56.52]);
     Object.assign(form.elements.lat, { min: 51.996, max: 52, value: lat });
     Object.assign(form.elements.lon, { min: 4.365, max: 4.371, value: lon });
-    $("#spacing").textContent = "↑ 북 · 표본 간격 10 m · 평지 0.05 m 가정";
+    const saved = roofSettings();
+    $("#delftModeLabel").hidden = false;
+    basis.value = saved.mode;
+    tripodM.value = saved.mode === "flat" ? 1.6 : saved.tripod;
+    basis.onchange = () => {
+      saveRoofSettings(basis.value, saved.mode === "ground" ? tripodM.valueAsNumber : saved.tripod);
+      tripodM.disabled = true;
+      form.requestSubmit();
+    };
+    $("#spacing").textContent = "↑ 북 · 표본 간격 10 m · " + basis.selectedOptions[0].text;
   }
   criterion.value = plan.moonCriterion ?? "center";
   tolerance.value = plan.contactToleranceDeg ?? tolerance.defaultValue;
@@ -171,6 +181,9 @@ async function load() {
   }
   $("#survey").hidden = false;
   if (moon) readCriterion();
+  const direct = roof && basis.value === "direct";
+  tripodM.disabled = direct;
+  tripodM.parentElement.hidden = direct;
   if (!form.reportValidity()) {
     status.textContent = "구역 좌표와 높이 입력을 확인하세요.";
     return;
@@ -184,8 +197,22 @@ async function load() {
     `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 시선 검사 간격 30 m · ` +
     "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
-  const height = roof ? () => 0.05 : await terrain(lat, lon);
-  tripodM.disabled = false;
+  let height;
+  if (!roof) height = await terrain(lat, lon);
+  else if (basis.value === "flat") {
+    height = () => 0.05;
+    $("#sampling").textContent += " 평지 가정으로 지형 검사를 생략합니다.";
+  } else {
+    basis.disabled = true;
+    const dtm = await loadDelftGrid();
+    basis.disabled = false;
+    height = (lat, lon) => dtm?.at(...localPoint(lat, lon)) ?? NaN;
+    if (direct) height.cameraM = plan.cameraM;
+    height.roofSight = (start, end, eye) => roofSight(start, end, dtm, "direct", eye).terrain;
+    $("#sampling").textContent += (dtm ? " AHN 지면 0.5 m · NAP · 지붕까지 결측 구간은 미확인." :
+      " AHN 지면 자료를 읽지 못해 지형 미확인.") + " 천체 방향은 표본 건물만 검사합니다.";
+  }
+  tripodM.disabled = direct;
   errorM.disabled = roof;
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
@@ -195,6 +222,10 @@ async function load() {
   const survey = () => surveyGrid(sample, spacing);
   let sites = survey();
   function heights(site) {
+    if (direct) return `카메라 해발 ${plan.cameraM} m 직접 입력 · 지상 높이 미합산`;
+    if (roof && basis.value === "ground" && Number.isFinite(site.eye)) {
+      return `지면 NAP ${site.ground} m + 지상 높이 ${site.tripodM} m = 카메라 NAP ${Number(site.eye.toFixed(4))} m`;
+    }
     return Number.isFinite(site.eye)
       ? `지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
       : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
@@ -691,6 +722,7 @@ async function load() {
       errorM.value = Number.isFinite(sites[0].errorM) ? sites[0].errorM : "";
       return;
     }
+    if (roof && basis.value === "ground") saveRoofSettings(basis.value, tripodM.valueAsNumber);
     sites = survey();
     resetScan();
     previous = undefined;

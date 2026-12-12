@@ -40,7 +40,20 @@
           <div class="tools" id="corners"></div>
           <p id="precision" role="status"></p>
           <div id="inspection" hidden>
-            <button type="button" id="delftTime">예제 적용 · 2026-12-20 14:40 암스테르담 · 카메라 해발 1.65 m</button>
+            <label>지붕 지도 높이 기준
+              <select id="roofMode">
+                <option value="ground">촬영지 지면 + 카메라 지상 높이</option>
+                <option value="direct">직접 입력 · 아래 촬영 계획의 카메라 해발</option>
+                <option value="flat">평지 가정 · 카메라 해발 1.65 m</option>
+              </select>
+            </label>
+            <label id="tripodLabel">카메라 지상 높이 (m)
+              <input id="tripod" type="number" min="0" required step="any" value="1.6">
+            </label>
+            <p><a href="https://www.ahn.nl/dataroom">AHN DTM</a> · 0.5 m 격자 · 지면과 3DBAG 지붕 모두 NAP
+              <br>RD 동 84870–85100 m · 북 445900–446110 m · 범위 밖과 결측은 미확인</p>
+            <p>지붕 주변에 빠진 지면 값이 많아 기본 촬영점에서는 지형 통과를 확인할 수 없습니다. 일반 시간별 지도는 아래 카메라 해발로만 계산합니다.</p>
+            <button type="button" id="delftTime">평지 가정 예제 적용 · 2026-12-20 14:40 암스테르담 · 카메라 해발 1.65 m</button>
             <label id="roofTime" for="roofMinute"></label>
             <input type="range" min="0" id="roofMinute">
             <div id="cameras" class="tools"></div>
@@ -53,7 +66,7 @@
         </div>
       </div>
       <p>확대 후 초록 점을 누르면 해당 촬영점의 구도를 볼 수 있습니다. 빨강은 가림, 회색은 자료 부족, 흰색은 그 외 표본입니다. 눈높이 십자는 지붕점, 노란 점은 천체 중심입니다.
-        대지 표고는 건물을 누르면 보입니다. 예제는 평지 0.05 m를 가정합니다. 지붕점과 천체 중심 방향을 네 건물로만 검사합니다. 다른 장애물·수면·현장 접근은 미확인입니다.</p>
+        대지 표고는 건물을 누르면 보입니다. 지붕점까지는 지형과 네 건물을, 천체 중심 방향은 네 건물만 검사합니다. 평지 가정은 지형 검사를 생략합니다. 다른 장애물·수면·현장 접근은 미확인입니다.</p>
       <p><a href="https://docs.3dbag.nl/en/copyright/">© 3DBAG by tudelft3d and 3DGI</a> ·
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 지붕과 외곽 발췌·좌표 변환</p>
     </section>
