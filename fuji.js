@@ -3,6 +3,7 @@ import { localMinutes } from "./alignment.mjs";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, skyEdge, refineRow, sightSections } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
+import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
 import { latLon, loadDelftGrid, localPoint, roofSettings, roofSight, saveRoofSettings } from "./roof.js";
@@ -182,6 +183,8 @@ async function load() {
   $("#survey").hidden = false;
   if (moon) readCriterion();
   const direct = roof && basis.value === "direct";
+  $("#low-direct").hidden = !direct;
+  $("#low-controls").hidden = direct;
   tripodM.disabled = direct;
   tripodM.parentElement.hidden = direct;
   if (!form.reportValidity()) {
@@ -515,13 +518,80 @@ async function load() {
       `원반 ${r.overlap ? "포함" : "분리"} · 아래 끝까지 ${r.lowerErrorDeg.toFixed(4)}°` +
       (plan.moonCriterion === "lower" ? ` (허용 ${plan.contactToleranceDeg}°)` : "");
   }
+  const low = $("#low");
+  const lowForm = $("#low-form");
+  const lowResults = $("#low-results");
+  let comparisons = [];
+  function clearLow() {
+    comparisons = [];
+    lowResults.replaceChildren();
+  }
+  low.ontoggle = () => {
+    if (!low.open) clearLow();
+  };
+  lowForm.oninput = form.oninput = clearLow;
+  lowForm.onsubmit = event => {
+    event.preventDefault();
+    clearLow();
+    if (direct || selected === undefined || slider.disabled) return;
+    const values = Object.fromEntries([...new FormData(lowForm)]
+      .filter(([, value]) => value !== "").map(([key, value]) => [key, Number(value)]));
+    let samples;
+    try {
+      samples = heightsCm(values);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      lowResults.textContent = error.message;
+      return;
+    }
+    if (!samples.length) {
+      lowResults.textContent = "장비 범위에 들어가는 표본이 없습니다.";
+      return;
+    }
+    pause();
+    const fixed = sites[selected];
+    const times = day.slice(+slider.min, +slider.max + 1).map(entry => entry.time);
+    const settings = { ...plan, shape: currentShape() };
+    comparisons = samples.map(cm => {
+      const camera = viewpoint(plan, fixed.lat, fixed.lon, height, cm / 100, fixed.errorM);
+      return { cm, camera, ...compareHeight(settings, camera, times) };
+    });
+    showLow(slider.valueAsNumber);
+  };
+  function showLow(minute) {
+    if (!comparisons.length) return;
+    const first = +slider.min;
+    lowResults.replaceChildren(`${label(first)}~${label(+slider.max)} · 1분 간격 · 표시한 높이만 검사했습니다. ` +
+      "입력 간격은 표고 정확도가 아닙니다.");
+    for (const { cm, camera, results, ranges } of comparisons) {
+      const row = document.createElement("div");
+      const title = document.createElement("strong");
+      const r = results[minute - first];
+      title.textContent = `${cm} cm · ${label(minute)} · ${visibility(plan, camera, r)}`;
+      row.append(title, Number.isFinite(r.x)
+        ? `오차 좌우 ${(r.x - plan.offsetXDeg).toFixed(3)}° / 상하 ${(r.y - plan.offsetYDeg).toFixed(3)}°`
+        : `오차 미확인 · ${r.state}`);
+      if (!ranges.length) row.append(results.some(value => value.state === "자료 부족")
+        ? " · 미확인 구간 있음" : " · 일치 구간 없음");
+      for (const { start, best, end, distance } of ranges) {
+        const line = document.createElement("div");
+        line.textContent = `시작 ${label(first + start)} · 최적 ${label(first + best)} (${distance.toFixed(3)}°) · ` +
+          `종료 ${label(first + end)} · ${visibility(plan, camera, results[best])}`;
+        row.append(line);
+      }
+      lowResults.append(row);
+    }
+  }
   for (const [i, site] of sites.entries()) {
     const dot = document.createElement("button");
     const shade = Math.max(55, 98 - site.ground / 70);
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
-      if (selected !== i) resetScan();
+      if (selected !== i) {
+        resetScan();
+        clearLow();
+      }
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
@@ -552,6 +622,7 @@ async function load() {
     grid.append(dot);
   }
   $("#clear").onclick = () => {
+    clearLow();
     resetScan();
     selected = undefined;
     compare(null);
@@ -588,7 +659,14 @@ async function load() {
     }
     $("#delta").textContent = parts.join(" · ");
   }
+  function currentShape() {
+    return plan.shape ?? (roof ? {
+      type: "point", source: "manual", index: 0, rule: "fixed", percent: 0,
+      vertices: [[plan.latitude, plan.longitude, plan.elevationM]],
+    } : null);
+  }
   async function calculate(minute = Number(period.value)) {
+    clearLow();
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
     clearCell();
@@ -609,10 +687,7 @@ async function load() {
     const next = new Map();
     $("#drawing").inert = true;
     drawMap(null);
-    const shape = plan.shape ?? (roof ? {
-      type: "point", source: "manual", index: 0, rule: "fixed", percent: 0,
-      vertices: [[plan.latitude, plan.longitude, plan.elevationM]],
-    } : null);
+    const shape = currentShape();
     profiles = shape && sites.map(site => profile({ ...plan, shape }, site, height));
     let lastPaint = performance.now();
     for (let m = start; m <= end; m++) {
@@ -678,6 +753,8 @@ async function load() {
         "후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 M31이 보이지 않을 수 있습니다.";
     }
     $("#clear").disabled = !site;
+    low.hidden = !site;
+    showLow(m);
     const photo = $("#fixedPhoto"), caption = $("#fixedCaption");
     photo.hidden = !site?.observer;
     caption.hidden = !site;

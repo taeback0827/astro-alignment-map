@@ -129,7 +129,7 @@ export function surveyGrid(sample, spacing) {
     sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
 }
 
-const skyLimit = site => Math.max(15000, site.distance + 2000);
+export const skyLimit = site => Math.max(15000, site.distance + 2000);
 
 // 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
 export function ridge(site, az) {
