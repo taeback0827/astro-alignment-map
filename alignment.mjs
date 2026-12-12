@@ -80,6 +80,13 @@ export function localMinutes(date, timeZone) {
   return result;
 }
 
+// 현지 하루의 분 인덱스로 계산해 시계가 바뀌는 날도 실제 경과 시간을 쓴다.
+export function shootingTime(departure, travel, setup, target, end) {
+  const ready = departure + travel + setup;
+  return {ready, deadline: target - travel - setup, margin: target - ready,
+    remaining: end == null ? null : end - ready};
+}
+
 export function minuteIndex(rows, plan) {
   const label = plan.startTime + (plan.startOccurrence === "2" ? " (두 번째)" : "");
   const index = rows.findIndex(row => row.label === label);

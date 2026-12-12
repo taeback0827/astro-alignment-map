@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { createSearch, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
+import { createSearch, localMinutes, minuteIndex, inDirection, shootingTime } from "../alignment.mjs";
 
 globalThis.Astronomy = Astronomy;
 const plan = {
@@ -11,6 +11,13 @@ const plan = {
 };
 const times = localMinutes("2026-12-20","Asia/Tokyo");
 const sample = times[72].time;
+
+test("05:40 출발, 설치 8분: 06:00 목표와 06:05 종료를 따로 비교한다", () => {
+  assert.deepEqual(shootingTime(340,10,8,360,365),
+    {ready:358, deadline:342, margin:2, remaining:7});
+  assert.deepEqual(shootingTime(340,15,8,360,365),
+    {ready:363, deadline:337, margin:-3, remaining:2});
+});
 
 test("현지 날짜, 자정, 서머타임 누락과 중복", () => {
   assert.equal(sample.toISOString(), "2026-12-19T16:12:00.000Z");

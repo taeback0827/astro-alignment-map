@@ -1,4 +1,4 @@
-import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
+import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, shootingTime } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { dateSearch } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
@@ -211,6 +211,72 @@ export function showForecast(settings) {
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
       draw(i);
     }
+    const journey = el("journey");
+    const trips = new Map();
+    const departure = el("departure");
+    const setup = el("setupMinutes");
+    const repeat = el("repeatDeparture");
+    function compareTrips(i) {
+      if (!journey.open) return;
+      repeat.hidden = !rows.some(r => r.label === departure.value + " (두 번째)");
+      if (repeat.hidden) repeat.firstElementChild.selectedIndex = 0;
+      const places = new Map();
+      function add(ll, label, result, data) {
+        const key = ll.join(",");
+        if (!places.has(key)) places.set(key, {ll, targets:[]});
+        let end = i;
+        while (end < data.length && result.model.matches(data[end].sky,ll)) end++;
+        places.get(key).targets.push({label, end:end === i ? null : end-1});
+      }
+      if (pin) add(pin,"고정 위치",detail,rows);
+      for (const result of valid) {
+        if (!result.visible) continue;
+        const data = result.days.find(d => d.plan.date === plan.date).rows;
+        if (data[i].c) add(data[i].c.ll,result.label,result,data);
+      }
+      const box = el("destinations");
+      box.replaceChildren();
+      if (!places.size) box.append("이 시각에 비교할 후보가 없습니다.");
+      for (const [key,{ll,targets}] of places) {
+        const section = el("destination").content.firstElementChild.cloneNode(true);
+        section.querySelector("strong").textContent = `${targets.map(t => t.label).join(" · ")} / ${coords(ll)}`;
+        const [travel,source,access] = section.querySelectorAll("input,select");
+        const saved = trips.get(key);
+        if (saved) [travel.value,source.value,access.value] = saved;
+        const status = section.querySelector("[role=status]");
+        function update() {
+          const label = departure.value + (!repeat.hidden && repeat.firstElementChild.selectedIndex ? " (두 번째)" : "");
+          const start = rows.findIndex(r => r.label === label);
+          const reason = !travel.value ? "이동 시간 미확인" : !travel.validity.valid ? "이동 시간 확인 필요"
+            : !setup.value || !setup.validity.valid ? "설치 시간 확인 필요" : start < 0 ? "현지 출발 시각 확인 필요" : "";
+          status.replaceChildren(access.value === "출입 제한" ? "출입 제한 · 추천 제외" : access.value);
+          if (reason) return status.append(` · ${reason} · 시간 여유 미확인`);
+          const clockAt = n => rows[n]?.label ?? new Intl.DateTimeFormat("ko-KR", {
+            timeZone:plan.timeZone, month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+          }).format(new Date(+rows[0].time+n*60000));
+          status.append(` · 이동 ${travel.value}분 (${source.value.trim() || "직접 예상"})`);
+          for (const {label,end} of targets) {
+            const {ready,deadline,margin,remaining} = shootingTime(start,travel.valueAsNumber,setup.valueAsNumber,i,end);
+            const line = document.createElement("div");
+            const target = margin < 0 ? `${-margin}분 늦음` : `${margin}분 여유`;
+            const finish = remaining == null ? "목표 시각 구도 밖 · 종료 미확인"
+              : `종료 ${clockAt(end)}까지 ` + (remaining < 0 ? `${-remaining}분 부족` : `${remaining}분 남음`);
+            line.textContent = `${label} · 출발 마감 ${clockAt(deadline)} · 준비 완료 ${clockAt(ready)} · 목표 ${clockAt(i)}보다 ${target} · ${finish}`;
+            status.append(line);
+          }
+        }
+        section.oninput = () => {
+          trips.set(key,[travel.value,source.value,access.value]);
+          update();
+        };
+        box.append(section);
+        update();
+      }
+    }
+    journey.ontoggle = () => { pause(); compareTrips(index()); };
+    journey.oninput = event => {
+      if (!event.target.closest("#destinations")) compareTrips(index());
+    };
     let holdTime = false;
     function comparePin(i) {
       el("pinCompare").hidden = !pin || results.length < 2;
@@ -558,6 +624,7 @@ export function showForecast(settings) {
     };
     function draw(i) {
       clock.value = i;
+      compareTrips(i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
       const sun = model.sunAltitude(time);

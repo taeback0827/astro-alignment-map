@@ -563,6 +563,37 @@ class MapTests(unittest.TestCase):
         expect(samples).to_have_count(0)
         expect(hits).to_contain_text("미검사")
 
+    def test_departure_follows_coordinates(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#journey summary").click()
+        self.q("#departure").fill("00:50")
+        sites = self.q("#destinations section")
+        fixed = sites.first
+        travel = fixed.locator("input").first
+        expect(fixed).to_contain_text("이동 시간 미확인")
+        travel.fill("0")
+        expect(fixed).to_contain_text("준비 완료 00:58")
+        travel.fill("15")
+        fixed.locator("input").last.fill("현장 답사")
+        expect(fixed).to_contain_text("목표 01:12보다 1분 늦음")
+        expect(fixed).to_contain_text("종료 01:13까지 0분 남음")
+        self.q("#fixCandidate").click()
+        expect(sites).to_have_count(1)
+        self.q("#forward").click()
+        expect(sites).to_have_count(2)
+        expect(fixed).to_contain_text("이동 15분 (현장 답사)")
+        expect(fixed).to_contain_text("출발 마감 00:50")
+        expect(sites.last).to_contain_text("이동 시간 미확인")
+        expect(sites.last.locator("input").last).to_have_value("")
+        travel.fill("16")
+        expect(fixed).to_contain_text("종료 01:13까지 1분 부족")
+        fixed.locator("select").select_option(label="출입 제한")
+        travel.fill("0")
+        expect(fixed).to_contain_text("출입 제한 · 추천 제외")
+        expect(fixed).to_contain_text("15분 여유")
+
     def test_compare_wait_and_distance_from_same_pin(self):
         self.settings()
         self.q("#overlap").click()
