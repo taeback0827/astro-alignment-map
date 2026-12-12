@@ -1,5 +1,5 @@
 import { buildingRay } from "./roof.js";
-import { centerLimits, centerMatches, foregroundAngles } from "./alignment.mjs";
+import { centerLimits, centerMatches, foregroundAngles, inDirection } from "./alignment.mjs";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -587,7 +587,7 @@ export function alignment(plan, site, date, position, columns = []) {
     result.state = site.foreground === "가림" ? "전경 가림" : site.foreground;
     return result;
   }
-  if (forward <= 0 || !matches) return result;
+  if (forward <= 0 || !matches || !inDirection(site.az, plan.direction)) return result;
   const edge = outline ? radius : 0;
   const half = size => Math.atan(size / (2 * plan.focalLengthMm)) / rad;
   if (Math.abs(x) + edge > half(plan.sensorWidthMm) ||

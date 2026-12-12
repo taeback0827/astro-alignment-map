@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { createSearch, localMinutes } from "../alignment.mjs";
+import { createSearch, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
 
 globalThis.Astronomy = Astronomy;
 const plan = {
@@ -46,6 +46,23 @@ test("현지 날짜, 자정, 서머타임 누락과 중복", () => {
   assert.ok(!spring.some(t=>t.label==="02:30"));
   assert.equal(autumn.length,1500);
   assert.ok(autumn.some(t=>t.label==="01:30 (두 번째)"));
+  const second = minuteIndex(autumn, {startTime:"01:30", startOccurrence:"2"});
+  assert.equal(autumn[second].time.toISOString(), "2026-11-01T06:30:00.000Z");
+  assert.throws(() => minuteIndex(spring, {startTime:"02:30"}), /시각/);
+});
+
+test("전경 방위 제한은 후보와 고정 위치에 같은 방향으로 적용한다", () => {
+  assert.ok(inDirection(359.5, {az:0, width:1}));
+  const pin = [35.33546206162248, 138.89623472926797];
+  for (const az of [280,100]) {
+    const m = createSearch({...plan,direction:{az,width:1}});
+    const sky = m.sky(sample);
+    assert.equal(Boolean(m.candidate(sky)),az===280);
+    assert.equal(Boolean(m.matches(sky,pin)),az===280);
+  }
+  const m = createSearch({...plan,offsetYDeg:2});
+  const [lat,lon] = m.candidate(m.sky(sample)).ll;
+  assert.ok(Math.abs(lat-35.329542)<1e-6 && Math.abs(lon-138.936096)<1e-6);
 });
 
 test("달과 M31의 방향을 독립 계산과 대조", () => {

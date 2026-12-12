@@ -24,7 +24,7 @@ export function readPlan(id = null) {
   return { ...plan, latitude, longitude, elevationM, foreground, shape };
 }
 
-function saveOptions(plan) {
+export function saveOptions(plan) {
   // 이전 버전에서 읽는 단일 형상은 선택이 하나일 때만 함께 기록한다.
   const active = plan.options.points.filter(p => p.active);
   return storePlan({ ...plan, shape: active.length === 1 ? active[0].shape : undefined });
@@ -182,6 +182,7 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update(event) {
+    const roofPin = currentPlan ? currentPlan.roofPin : saved?.roofPin;
     points.sync(event);
     showReference(points.current);
     const shape = points.current?.shape;
@@ -251,6 +252,8 @@ if (form) {
       }
     }
     plan.options = points.state;
+    if (roofPin && Array.isArray(roofPin.ll) && roofPin.ll.length === 2 &&
+        roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
     const stale = points.state.points.find(p => (p.active || p === points.current) && !verifiedRoof(p));
     if (stale) {
       result.textContent = `전경 ${stale.number}번 · 원자료 또는 부위가 달라졌습니다. 지붕점을 다시 확인하고 확정하세요.`;
