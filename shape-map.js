@@ -78,7 +78,9 @@ export function shapeMap(plan, sites, height, change) {
     const old = vertex.value;
     if (shape.source === "dem") for (const p of points) p[2] = height(p[0], p[1]);
     vertex.replaceChildren(new Option("꼭짓점 추가", -1));
-    anchor.replaceChildren();
+    const prompt = new Option("번호 선택", "");
+    prompt.disabled = true;
+    anchor.replaceChildren(prompt);
     points.forEach((p, i) => {
       vertex.add(new Option(`${i + 1}번 수정`, i));
       anchor.add(new Option(`${i + 1}번`, i));
@@ -87,13 +89,16 @@ export function shapeMap(plan, sites, height, change) {
         .on("click", () => { vertex.value = i; elevation(); });
     });
     if (points[old]) vertex.value = old;
-    anchor.value = shape.index;
+    anchor.value = shape.rule === "fixed" && points[shape.index] ? shape.index : "";
     elevation();
     if (points.length > 1) {
       const draw = shape.type === "area" ? L.polygon : L.polyline;
       draw(points, { color: "#b44f0c", interactive: false }).addTo(drawing);
     }
-    $("drawingHint").textContent = `${points.length}개 · 지도를 눌러 ${shape.type === "area" ? "3" : "2"}개 이상 그리세요. 꼭짓점을 누른 뒤 지도를 누르면 옮깁니다.`;
+    const minimum = shape.type === "area" ? 3 : 2;
+    $("drawingHint").textContent = points.length < minimum
+      ? `지도를 눌러 꼭짓점을 ${minimum - points.length}개 더 지정하세요.`
+      : `꼭짓점 ${points.length}개 · 꼭짓점을 선택한 뒤 지도를 누르면 옮깁니다. 정렬할 점은 아래 고정점에서 선택하세요.`;
     if (init) $("near").click();
   }
   const empty = type => ({ type, vertices: [], rule: "fixed", index: 0, percent: 50, tie: "left",
@@ -146,6 +151,7 @@ export function shapeMap(plan, sites, height, change) {
   return (frame, selected) => {
     if (!plan.shape) return;
     results.clearLayers();
+    if (!frame) return;
     sites.forEach((site, i) => {
       const r = frame[i];
       const marker = L.circleMarker([site.lat, site.lon], {

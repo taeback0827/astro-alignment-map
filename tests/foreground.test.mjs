@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
+import { alignment } from "../alignment.js";
 import { match, profile } from "../foreground.js";
 import { latLon } from "../roof.js";
 
@@ -13,6 +14,74 @@ const plan = {
 };
 const south = { lat: 0, lon: 0 };
 const time = new Date("2026-12-20T13:40Z");
+
+test("같은 평면 좌표의 두 꼭짓점과 카메라 뒤 꼭짓점이 있어도 고정 번호를 유지한다", () => {
+  const vertices = [[1000 * m, 0, 10], [1000 * m, 0, 90]];
+  const shape = { type: "line", source: "manual", vertices, rule: "fixed", index: 1, percent: 50 };
+  const fixed = () => profile({ ...plan, shape }, south, () => 0).anchors[0];
+  assert.equal(fixed().point.z, 90);
+  vertices.push([-100 * m, 30 * m, 10]);
+  assert.equal(fixed().foreground, "통과");
+  assert.equal(fixed().point.z, 90);
+  shape.index = 0;
+  assert.equal(fixed().point.z, 10);
+});
+
+test("전경과 같은 셀의 차폐는 고정점에서 미확인, DEM 윤곽에서는 추정으로 구분한다", () => {
+  const height = lat => lat / m > 935 ? 110 : 0;
+  height.cellAt = lat => lat / m > 935 ? 1 : 0;
+  const vertices = [[1000 * m, 0, 50], [1000 * m, 20 * m, 50]];
+  const shape = { type: "line", source: "manual", vertices, rule: "fixed", index: 0, percent: 50 };
+  const anchor = () => profile({ ...plan, shape }, south, height).anchors[0];
+  assert.equal(anchor().foreground, "자료 부족");
+  shape.source = "dem";
+  assert.equal(anchor().foreground, "자료 부족");
+  shape.rule = "highest";
+  const peak = anchor();
+  assert.equal(peak.foreground, "통과");
+  assert.equal(peak.uncertain, true);
+  assert.equal(peak.point.z, 110);
+});
+
+test("구간 안 어디든 모드에서 누락된 열은 일치가 없을 때 미확인으로 남긴다", t => {
+  const vertices = [[1000 * m, -50 * m, 90], [1000 * m, 0, null], [1000 * m, 50 * m, 90]];
+  const shape = { type: "line", source: "manual", rule: "any", vertices, percent: 50 };
+  const view = profile({ ...plan, shape }, south, () => 0);
+  const left = view.anchors[0];
+  const sky = { azimuth: 0, altitude: left.alt };
+  t.mock.method(Astronomy, "Horizon", () => sky);
+  const unknown = match(plan, view, time);
+  assert.equal(unknown.state, "자료 부족");
+  assert.equal(unknown.error, undefined);
+  assert.equal(unknown.anchor.observer, undefined);
+  sky.azimuth = left.az;
+  assert.equal(match(plan, view, time).anchor, left);
+  assert.ok(match(plan, view, time).error < 1e-9);
+});
+
+test("달 원반과 아래 끝의 지붕 접촉만 허용하고 뒤쪽 건물과 높이 누락은 검사한다", () => {
+  const [latitude, longitude] = latLon([0, 0]);
+  const [lat, lon] = latLon([0, -100]);
+  const shape = { type: "point", rule: "fixed", index: 0, percent: 0, vertices: [[latitude, longitude, 10]] };
+  const roof = { ...plan, latitude, longitude, shape, foreground: "building", contactToleranceDeg: 0.02 };
+  const selected = { id: "선택 지붕", ring: [[-10, 0, 10], [10, 0, 10], [10, 5, 10], [-10, 5, 10]] };
+  const rear = { id: "뒤 건물", ring: [[-20, 49, 25], [20, 49, 25], [20, 50, 25], [-20, 50, 25]] };
+  const missing = { id: "미상", ring: rear.ring.map(([x, y]) => [x, y]) };
+  const radius = Math.asin(1737.4 / 384000) * 180 / Math.PI;
+  for (const moonCriterion of ["disk", "lower"]) {
+    function result(...blocks) {
+      const site = profile(roof, { lat, lon }, () => 0.05, [selected, ...blocks]).anchors[0];
+      assert.equal(site.foreground, "통과");
+      const altitude = site.alt + (moonCriterion === "lower" ? radius : 0);
+      return alignment({ ...roof, moonCriterion }, site, time,
+        { azimuth: site.az, altitude, dist: 384000 / Astronomy.KM_PER_AU });
+    }
+    assert.equal(result().state, moonCriterion === "disk" ? "전경 겹침" : "아래 접촉");
+    assert.equal(result(missing).state, "자료 부족");
+    assert.equal(result(rear).state, "천체 가림");
+    assert.equal(result(missing, rear).trace.reason, "건물 가림 · 뒤 건물");
+  }
+});
 
 test("앞쪽 평탄부가 뒷봉우리를 가려도 고정점을 바꾸지 않는다", () => {
   const vertices = [[900 * m, -50 * m, 100], [900 * m, 50 * m, 100], [1200 * m, 0, 110]];

@@ -48,11 +48,11 @@ export function obstruction([x, y], eye, [tx, ty, top], blocks, margin = 0) {
 // 경도가 일정한 진북 방향을 RD 격자 북쪽 기준으로 환산.
 const north = Math.atan2(-lonY, lonX);
 const rad = Math.PI / 180;
-export function skyObstruction([x, y], eye, azimuth, altitude, blocks, limit = Infinity) {
+export function skyObstruction([x, y], eye, azimuth, altitude, blocks, limit = Infinity, contact) {
   if (![azimuth, altitude].every(Number.isFinite) || Math.abs(altitude) > 90)
     return "자료 부족 · 천체 높이 없음";
   const bearing = azimuth * rad + north;
-  return trace(x, y, eye, Math.sin(bearing), Math.cos(bearing), Math.tan(altitude * rad), limit, blocks);
+  return trace(x, y, eye, Math.sin(bearing), Math.cos(bearing), Math.tan(altitude * rad), limit, blocks, contact);
 }
 
 // 선 양쪽의 부호 있는 수직 거리(m). 꼭짓점 접촉과 변 전체가 겹치는 경우도 포함.
@@ -63,7 +63,15 @@ function crossings(a, b) {
   return a * b < 0 ? [a / (a - b)] : [];
 }
 
-function trace(x, y, eye, dx, dy, slope, limit, blocks) {
+// 위경도 왕복 오차 1 mm 안에서 선택한 지붕점이 놓인 변만 구별한다.
+function onEdge([tx, ty, z], a, b, h, c, d, k) {
+  const length2 = (c - a) ** 2 + (d - b) ** 2;
+  if (!length2) return false;
+  const u = Math.max(0, Math.min(1, ((tx - a) * (c - a) + (ty - b) * (d - b)) / length2));
+  return Math.hypot(a + u * (c - a) - tx, b + u * (d - b) - ty, h + u * (k - h) - z) <= 0.001;
+}
+
+function trace(x, y, eye, dx, dy, slope, limit, blocks, contact) {
   if (!Number.isFinite(eye)) return "자료 부족 · 카메라 높이 없음";
   let missing;
   for (const { id, ring } of blocks) {
@@ -75,7 +83,8 @@ function trace(x, y, eye, dx, dy, slope, limit, blocks) {
         const distance = dx * (a - x + u * (c - a)) + dy * (b - y + u * (d - b));
         if (distance <= eps || distance >= limit - eps) continue;
         if (!Number.isFinite(h) || !Number.isFinite(k)) missing ??= id;
-        else if (eye + distance * slope <= h + u * (k - h) + eps) return `건물 가림 · ${id}`;
+        else if (eye + distance * slope <= h + u * (k - h) + eps &&
+            !(contact && onEdge(contact, a, b, h, c, d, k))) return `건물 가림 · ${id}`;
       }
     }
   }

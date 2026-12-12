@@ -21,6 +21,9 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #detail { font-size: 14px; line-height: 1.7; }
 #selection, #outline { margin: 12px 0; padding: 12px; background: white; border-radius: 12px; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.tools button { width: auto; padding-inline: 14px; word-break: keep-all; }
+.tools label, .tools select { max-width: 100%; }
+.tools + .tools { margin-top: 8px; }
 .tools input[type=number] { width: 6em; padding: 8px; font: inherit; }
 #base { display: inline-block; width: 18px; height: 18px; vertical-align: middle; }
 #shapeMap { height: clamp(260px, 38vh, 400px); border-radius: 8px; background: #e6efec; margin-bottom: 10px; }

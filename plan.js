@@ -35,8 +35,60 @@ if (form) {
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
   const saved = readPlan();
+  const shape = saved?.shape;
+  let stored = false;
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
+  }
+
+  if (shape) {
+    document.querySelector("#pointHint").hidden = true;
+    document.querySelector("#shapeNotice").hidden = false;
+    for (const name of ["foreground", "latitude", "longitude", "elevationM", "cameraM", "startTime"]) {
+      form.elements[name].labels[0].hidden = true;
+    }
+    document.querySelector("#calculate").textContent = "저장한 전경으로 정렬 지도 열기";
+    const roof = saved.foreground === "building";
+    const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
+    const count = shape.vertices?.length ?? 0;
+    const fixed = shape.rule === "fixed" && shape.vertices?.[shape.index];
+    const describe = ([lat, lon, z]) => `${lat}°, ${lon}° · 해발 ${z} m`;
+    const hasPoint = Array.isArray(fixed) && fixed.length === 3 && fixed.every(Number.isFinite);
+    const rule = {
+      fixed: `${shape.index + 1}번 꼭짓점 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
+      highest: `보이는 최고점 · 동점이면 ${shape.tie === "right" ? "오른쪽" : "왼쪽"}`,
+      position: `보이는 윤곽의 왼쪽에서 ${shape.percent}%`,
+      any: "구간 안 어디든",
+    }[shape.rule];
+    const incomplete = count < (shape.type === "area" ? 3 : 2);
+    document.querySelector("#shapeStatus").textContent = `${type} · 꼭짓점 ${count}개 · ${rule ?? "기준 미확인"}` +
+      (incomplete ? " · 정렬 지도에서 꼭짓점을 더 지정하세요." : "");
+    const point = hasPoint ? fixed : [saved.latitude, saved.longitude, saved.elevationM];
+    document.querySelector("#pointInfo").textContent =
+      `저장한 형상과 선택 규칙을 지우고 ${hasPoint ? "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
+    document.querySelector("#usePoint").onclick = () => {
+      if (!currentPlan) {
+        form.querySelector(":invalid")?.focus();
+        return;
+      }
+      const [latitude, longitude, elevationM] = point;
+      for (const [name, value] of Object.entries({ latitude, longitude, elevationM })) {
+        const field = form.elements[name];
+        if (!Number.isFinite(value) || value < field.min || value > field.max) {
+          document.querySelector("#pointInfo").textContent = "단일 지점 입력 범위를 벗어났습니다. 정렬 지도에서 좌표와 높이를 확인하세요.";
+          return;
+        }
+      }
+      const single = { ...currentPlan, latitude, longitude, elevationM };
+      delete single.shape;
+      if (storePlan(single)) location.reload();
+      else document.querySelector("#pointInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
+    };
+  } else {
+    // 델프트의 단일 지점 예제는 선·면을 다른 지점으로 바꾸지 않도록 분리.
+    import("./roof-map.js").catch(() => {
+      document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
+    });
   }
 
   const degrees = 180 / Math.PI;
@@ -48,10 +100,12 @@ if (form) {
     }
     currentPlan = null;
     problem.textContent = "";
-    document.querySelector("#heightHint").textContent = (form.elements.foreground.value === "building"
-      ? "지붕 끝의 해발은 대지 해발에 건물 높이를 더한 값입니다."
-      : "정상 표지점의 위도·경도와 해발을 사용하세요.") +
-      " 카메라 해발은 촬영지 지면 해발에 삼각대 높이를 더한 값입니다. 탐색 구역 전체에 같은 값을 적용합니다.";
+    document.querySelector("#heightHint").textContent = shape
+      ? "정렬 지도에서 전경을 편집하고 촬영 시간대와 카메라 지상 높이를 선택하세요."
+      : (form.elements.foreground.value === "building"
+        ? "지붕 끝의 해발은 대지 해발에 건물 높이를 더한 값입니다."
+        : "정상 표지점의 위도·경도와 해발을 사용하세요.") +
+        " 카메라 해발은 촬영지 지면 해발에 삼각대 높이를 더한 값입니다. 탐색 구역 전체에 같은 값을 적용합니다.";
     const zone = form.elements.timeZone;
     try {
       new Intl.DateTimeFormat("ko", { timeZone: zone.value });
@@ -72,7 +126,9 @@ if (form) {
     frame.hidden = errors.length > 0;
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
-      try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
+      if (!shape) {
+        try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
+      }
       angles.textContent = "";
       result.textContent = errors.join(" ");
       form.dispatchEvent(new Event("planchange"));
@@ -85,12 +141,10 @@ if (form) {
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
-      if (["foreground", "latitude", "longitude", "elevationM"].every(k => plan[k] === saved[k])) {
-        plan.shape = saved.shape;
-      }
+      if (shape) plan.shape = shape;
     }
     currentPlan = plan;
-    const stored = storePlan(plan);
+    stored = storePlan(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);
@@ -121,7 +175,9 @@ if (form) {
     const name = plan.target === "moon" ? "달" : "M31";
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 간격이나 초점거리를 줄이세요.`;
-    if (plan.mode === "outline" && inside) {
+    if (shape && inside) {
+      result.textContent += " 실제 전경과 천체의 정렬은 정렬 지도에서 확인하세요.";
+    } else if (plan.mode === "outline" && inside) {
       result.textContent += plan.foreground === "building"
         ? " 델프트와 일반 촬영지 계산은 중심 정렬만 지원합니다."
         : " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
@@ -166,6 +222,11 @@ if (form) {
       form.querySelector(":invalid")?.focus();
       return;
     }
+    if (currentPlan.shape) {
+      if (stored) location.assign("fuji.html");
+      else problem.textContent = "변경 사항을 저장하지 못해 정렬 지도를 열 수 없습니다.";
+      return;
+    }
     try {
       showForecast(currentPlan);
     } catch (error) {
@@ -173,5 +234,8 @@ if (form) {
     }
   });
   form.addEventListener("input", update);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && JSON.stringify(readPlan()?.shape) !== JSON.stringify(shape)) location.reload();
+  });
   update();
 }

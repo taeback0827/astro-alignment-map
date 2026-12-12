@@ -10,7 +10,6 @@
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="plan.js"></script>
-  <script type="module" src="roof-map.js"></script>
 </head>
 <body>
   <main>
@@ -19,7 +18,16 @@
       <h1>산·건물 촬영지 찾기</h1>
       <span><a href="./">호숫가 예제</a> · <a href="fuji.html">후지산 정렬 지도 · 능선과 지붕 그리기</a></span>
     </header>
-    <p>능선이나 지붕에서 천체에 맞출 지점 한 곳의 좌표와 해발을 입력하세요. 기본값은 후지산 부근의 연습용 값이며 이 브라우저에 저장됩니다.</p>
+    <p id="pointHint">능선이나 지붕에서 천체에 맞출 지점 한 곳의 좌표와 해발을 입력하세요. 기본값은 후지산 부근의 연습용 값이며 이 브라우저에 저장됩니다.</p>
+    <section id="shapeNotice" hidden aria-labelledby="shapeTitle">
+      <h2 id="shapeTitle">저장한 전경</h2>
+      <p id="shapeStatus" role="status"></p>
+      <details id="pointSwitch">
+        <summary>단일 지점으로 전환</summary>
+        <p id="pointInfo"></p>
+        <button type="button" id="usePoint">이 지점으로 교체하고 저장</button>
+      </details>
+    </section>
     <section id="roofs" hidden>
       <header>
         <h2>델프트 · 지붕 기준점</h2>

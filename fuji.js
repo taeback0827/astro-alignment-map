@@ -38,10 +38,17 @@ async function load() {
   const target = plan.target === "moon" ? "달" : "M31";
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
   const framing = plan.target === "moon" ? `화각 검사: ${mode}` : `${mode} 판정`;
-  summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
-    `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
-    `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m · 반경 ${plan.radiusKm} km`;
-  if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
+  function describePlan() {
+    const shape = plan.shape;
+    const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
+      : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
+      : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
+    summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
+      `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
+      `${reference} · 반경 ${plan.radiusKm} km`;
+    if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
+  }
+  describePlan();
   for (let i = 0; i < day.length; i += 120) {
     period.add(new Option(`${day[i].label} – ${day[Math.min(i + 119, day.length - 1)].label}`, i));
   }
@@ -201,7 +208,7 @@ async function load() {
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
   const compare = comparison(slider, pause, label,
     `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
-    `전경 ${plan.foreground === "building" ? "지붕 끝" : "정상"}(+)과 ${target} 중심(노란 점) · ${framing} · 표식은 실제 크기가 아닙니다. ` +
+    `전경 기준점(+)과 ${target} 중심(노란 점) · ${framing} · 중심 표식은 실제 크기가 아닙니다. ` +
       `중심 허용 범위는 각 축 ±${plan.toleranceDeg}° · 선택한 탐색 시간대 안에서만 비교합니다.`);
   const project = (angle, size) => 50 + 100 * focal * Math.tan(angle * Math.PI / 180) / size;
   function paint(canvas, i, minute) {
@@ -231,7 +238,7 @@ async function load() {
       if (!p) continue;
       const [x, y] = p;
       ctx.fillStyle = "white";
-      ctx.fillRect(x - 2, y - 2, 4, 4);
+      ctx.fillRect(x - 3, y - 3, 6, 6);
       if (top.uncertain) {
         const margin = Math.max(6, scale * focal * plan.shape.errorM / top.distance);
         ctx.strokeStyle = "#91d2c9";
@@ -278,7 +285,7 @@ async function load() {
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
-        access: "접근·야간 개방 미확인 · 건물 미확인",
+        access: "접근·야간 개방 미확인 · " + (roof ? "델프트 표본 건물 4동만 검사" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
         paint: (canvas, m) => paint(canvas, i, m),
         view(m) {
@@ -330,7 +337,7 @@ async function load() {
     };
     const now = recommend(frames);
     const parts = [now === undefined ? "현재 추천 없음" : `접근 미확인 · 추천 ${coordinates(sites[now])}`];
-    if (previous) {
+    if (previous?.has(+slider.min) && previous.has(+slider.max)) {
       const old = recommend(previous);
       const distance = spacing * Math.hypot(now % 11 - old % 11, Math.floor(now / 11) - Math.floor(old / 11));
       parts.push(`이전 기준 대비 이동 ${Number.isFinite(distance) ? Math.round(distance) + " m" : "비교 불가"}`);
@@ -344,6 +351,7 @@ async function load() {
     $("#delta").textContent = parts.join(" · ");
   }
   async function calculate(minute = Number(period.value)) {
+    describePlan();
     cancelScan();
     const job = ++generation;
     pause();
@@ -358,6 +366,7 @@ async function load() {
     }));
     const next = new Map();
     $("#drawing").inert = true;
+    drawMap(null);
     const shape = plan.shape ?? (roof ? {
       type: "point", source: "manual", index: 0, rule: "fixed", percent: 0,
       vertices: [[plan.latitude, plan.longitude, plan.elevationM]],
@@ -437,7 +446,7 @@ async function load() {
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
       if (moon || plan.shape) $("#detail").textContent += ` · ${errors(r)}`;
-      if (site.point) $("#detail").textContent += ` · 기준점 ${site.point.latitude.toFixed(6)}, ${site.point.longitude.toFixed(6)} / ${site.point.z.toFixed(2)} m`;
+      if (site.point) $("#detail").textContent += ` · 기준점 ${site.point.latitude.toFixed(6)}, ${site.point.longitude.toFixed(6)} / ${site.point.z.toFixed(roof ? 3 : 2)}\u00a0m`;
       const trace = r.trace ?? site.trace;
       const direction = r.trace ? "천체" : "전경";
       $("#detail").textContent += ` · ${direction} 방향 ${trace.reason ?? "마지막 검사"} ${Math.round(trace.lastM)} m`;
@@ -481,7 +490,7 @@ async function load() {
   function revise() {
     resetScan();
     if (moon) readCriterion();
-    previous = frames;
+    previous = slider.disabled ? undefined : frames;
     $("#storage").textContent = storePlan(plan) ? "" : "저장소 접근 불가 · 변경 사항을 저장하지 못했습니다.";
     calculate(slider.valueAsNumber).catch(reportError);
   }

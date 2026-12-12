@@ -112,7 +112,9 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
   const az = (Math.atan2(east, north) / rad + 360) % 360;
   const alt = elevation(arc, plan.elevationM, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
-  const site = { lat, lon, height, ground, tripodM, eye, errorM, distance, az, alt, targetCell, sampled: !!plan.shape };
+  // DEM 윤곽을 추정할 때만 해당 표고 셀을 전경 자체로 취급한다.
+  const sampled = plan.shape?.source === "dem" && plan.shape.rule !== "fixed";
+  const site = { lat, lon, height, ground, tripodM, eye, errorM, distance, az, alt, targetCell, sampled };
   if (distance > plan.radiusKm * 1000) site.foreground = "반경 밖";
   else if (![eye, distance, az, alt].every(Number.isFinite) || distance < 1 ||
       (targetCell != null && height.cellAt(lat, lon) === targetCell)) site.foreground = "자료 부족";

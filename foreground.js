@@ -9,19 +9,22 @@ export function profile(plan, camera, height, blocks = buildings) {
   const { lat, lon } = camera;
   const roof = plan.foreground === "building";
   const origin = roof && localPoint(lat, lon);
-  const north = (plan.latitude - lat) * 111195;
-  const east = (plan.longitude - lon) * 111195 * Math.cos(lat * rad);
+  const selected = shape.rule === "fixed" ? shape.vertices[shape.index] : null;
+  const north = ((selected?.[0] ?? plan.latitude) - lat) * 111195;
+  const east = ((selected?.[1] ?? plan.longitude) - lon) * 111195 * Math.cos(lat * rad);
   const angle = Math.atan2(east, north);
   const sin = Math.sin(angle), cos = Math.cos(angle);
-  const vertices = shape.vertices.map(([latitude, longitude, z]) => {
+  const vertices = shape.vertices.map(([latitude, longitude, z], index) => {
     const x = (longitude - lon) * 111195 * Math.cos(lat * rad);
     const y = (latitude - lat) * 111195;
     const depth = x * sin + y * cos;
-    return { latitude, longitude, z, depth, u: (x * cos - y * sin) / depth };
+    const lateral = x * cos - y * sin;
+    return { latitude, longitude, z, index, depth, lateral, u: lateral / depth };
   });
+  const front = vertices.filter(v => v.depth > 0 && Number.isFinite(v.u));
   const missing = { lat, lon, ground: camera.ground, tripodM: camera.tripodM, eye: camera.eye, foreground: "자료 부족" };
   if (vertices.length < (shape.type === "area" ? 3 : shape.type === "point" ? 1 : 2) ||
-      vertices.some(v => !(v.depth > 0) || !Number.isFinite(v.u))) {
+      !front.length || (!selected && front.length !== vertices.length)) {
     return { columns: [], anchors: [missing] };
   }
   const area = shape.type === "area";
@@ -47,31 +50,33 @@ export function profile(plan, camera, height, blocks = buildings) {
     const xy = localPoint(latitude, longitude);
     const target = blocks.flatMap(b => b.ring).find(([x, y]) => Math.hypot(x - xy[0], y - xy[1]) < 0.001);
     const [x, y] = target ?? xy;
-    const distance = Math.hypot(x - origin[0], y - origin[1]);
-    const result = obstruction(origin, site.eye, [x, y, elevationM], blocks, 0.001);
+    const roofPoint = [x, y, elevationM];
+    const result = obstruction(origin, site.eye, roofPoint, blocks, 0.001);
     const state = text => text.startsWith("건물") ? "가림" : text.startsWith("자료") ? "자료 부족" : "통과";
     site.foreground = state(result);
     site.trace = { state: site.foreground, reason: result, lastM: site.distance };
     site.uncertain = shape.errorM > 0;
     site.buildingTrace = (az, alt, limit, contact) => {
-      const end = contact ? distance - 0.01 : limit;
-      const reason = skyObstruction(origin, site.eye, az, alt, blocks, end);
-      return { state: state(reason), reason, lastM: end };
+      const reason = skyObstruction(origin, site.eye, az, alt, blocks, limit, contact ? roofPoint : undefined);
+      return { state: state(reason), reason, lastM: limit };
     };
     return site;
   }
-  const left = Math.min(...vertices.map(v => v.u)), right = Math.max(...vertices.map(v => v.u));
+  const left = Math.min(...front.map(v => v.u)), right = Math.max(...front.map(v => v.u));
   const at = percent => percent === 100 ? right : left + (right - left) * percent / 100;
   const requested = at(shape.percent);
-  const positions = new Set([...vertices.map(v => v.u), requested]);
+  const positions = new Set([...front.map(v => v.u), requested]);
   for (let i = 1; i < 48; i++) positions.add(at(100 * i / 48));
   const columns = [...positions].sort((a, b) => a - b).map(u => {
-    const hits = vertices.filter(v => v.u === u);
+    const hits = front.filter(v => v.u === u);
     const crossings = [];
     for (const [a, b] of edges) {
-      if ((a.u > u) === (b.u > u)) continue;
-      const da = (a.u - u) * a.depth, db = (b.u - u) * b.depth;
+      // 화면 뒤의 꼭짓점까지 이어진 변도 카메라 앞에서 교차할 수 있다.
+      const da = a.u === u ? 0 : a.lateral - u * a.depth;
+      const db = b.u === u ? 0 : b.lateral - u * b.depth;
+      if ((da > 0) === (db > 0)) continue;
       const p = interpolate(a, b, da / (da - db));
+      if (!(p.depth > 0)) continue;
       crossings.push(p);
       if (a.u !== u && b.u !== u) hits.push(p);
     }
@@ -92,9 +97,11 @@ export function profile(plan, camera, height, blocks = buildings) {
   if (shape.rule === "fixed") {
     const vertex = vertices[shape.index];
     const column = columns.find(c => c.u === vertex?.u);
-    const fixed = column?.sites.find(s => s.point?.latitude === vertex.latitude && s.point.longitude === vertex.longitude);
-    const hidden = fixed?.observer && column.sites.some(s => s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt);
-    anchors = [hidden ? { ...fixed, foreground: "가림" } : fixed ?? missing];
+    const fixed = column?.sites.find(s => s.point?.index === shape.index);
+    const blocker = fixed?.foreground === "통과" && column.sites.find(s =>
+      s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt);
+    anchors = [blocker ? { ...fixed, foreground: "가림",
+      trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance } } : fixed ?? missing];
   } else if (shape.rule === "any") {
     anchors = visible;
   } else if (shape.rule === "highest") {
@@ -104,8 +111,9 @@ export function profile(plan, camera, height, blocks = buildings) {
   } else {
     anchors = [columns.find(c => c.u === requested).top];
   }
-  if (!anchors[0]) anchors = [columns.find(c => c.top.foreground === "자료 부족")?.top ?? columns[0].top];
-  return { columns, anchors };
+  const unknown = columns.find(c => c.top.foreground === "자료 부족")?.top;
+  if (!anchors[0]) anchors = [unknown ?? columns[0].top];
+  return { columns, anchors, unresolved: shape.rule === "any" ? unknown : undefined };
 }
 
 export function match(plan, profile, time) {
@@ -114,7 +122,12 @@ export function match(plan, profile, time) {
   let best;
   for (const anchor of anchors) {
     const result = alignment(plan, anchor, time, sky);
-    if (!best || (result.error ?? Infinity) < (best.error ?? Infinity)) best = { ...result, anchor };
+    if (!best || (result.error ?? Infinity) < (best.error ?? Infinity) ||
+        (best.error === undefined && result.state === "자료 부족")) best = { ...result, anchor };
+  }
+  if (best.error === undefined && best.state !== "자료 부족" && profile.unresolved) {
+    const anchor = profile.unresolved;
+    return { ...alignment(plan, anchor, time, sky), anchor };
   }
   return best;
 }

@@ -522,6 +522,61 @@ class MapTests(unittest.TestCase):
         expect(self.q("[name=moonCriterion]")).to_have_value("lower")
         expect(self.q("[name=contactToleranceDeg]")).to_have_value("0.04")
 
+    def test_saved_roof_keeps_chosen_corner_until_explicit_conversion(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.goto(self.root + "fuji.html")
+        self.q("#sample").click()
+        expect(self.q("#minute")).to_be_enabled()
+        expect(self.q("#anchor")).to_have_value("")
+        self.q("#anchor").select_option("2")
+        expect(self.q("#summary")).to_contain_text("3번 꼭짓점 고정")
+        plan = "JSON.parse(localStorage.shootingPlan)"
+        shape = self.page.evaluate(plan)["shape"]
+        self.assertEqual(shape["index"], 2)
+        self.settings()
+        expect(self.q("#shapeStatus")).to_contain_text("3번 꼭짓점 고정")
+        expect(self.q("#shapeStatus")).to_contain_text("10.771 m")
+        expect(self.q("#roofs")).to_be_hidden()
+        self.q("[name=focalLengthMm]").fill("180")
+        self.q("#calculate").click()
+        expect(self.q("#anchor")).to_have_value("2")
+        expect(self.q("#summary")).to_contain_text("180 mm")
+        self.assertEqual(self.page.evaluate(plan)["shape"], shape)
+        self.page.goto(self.root + "plan.html")
+        self.q("#pointSwitch summary").click()
+        self.q("#usePoint").click()
+        expect(self.q("#shapeNotice")).to_be_hidden()
+        expect(self.q("#precision")).to_contain_text("LoD2.2")
+        saved = self.page.evaluate(plan)
+        self.assertNotIn("shape", saved)
+        self.assertEqual([saved["latitude"], saved["longitude"], saved["elevationM"]], shape["vertices"][2])
+
+    def test_roof_change_rule_during_period_switch(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.goto(self.root + "fuji.html")
+        self.q("#sample").click()
+        expect(self.q("#minute")).to_be_enabled()
+        self.q("#grid button").nth(38).click()
+        self.page.evaluate("""() => {
+            const period = document.querySelector("#period");
+            period.value = "840";
+            period.dispatchEvent(new Event("change"));
+            const rule = document.querySelector("[name=moonCriterion]");
+            rule.value = "lower";
+            rule.dispatchEvent(new Event("change"));
+        }""")
+        expect(self.q("#minute")).to_be_enabled()
+        expect(self.q("#minute")).to_have_value("840")
+        expect(self.q("#grid button").nth(38)).to_have_attribute("aria-pressed", "true")
+        expect(self.q("#detail")).to_contain_text("아래 가장자리 접촉")
+        expect(self.q("#summary")).not_to_contain_text("계산할 수 없습니다")
+
     def test_ridge_edit_and_restore(self):
         tile = ",".join(["858.99"] * 65536)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
