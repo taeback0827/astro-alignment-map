@@ -101,6 +101,7 @@ if (form) {
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
   const saved = readStored();
+  let roofPin = saved?.roofPin;
   let stored = false;
   if (saved) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
@@ -180,7 +181,7 @@ if (form) {
   const angle = (distance, focal) => Math.atan(distance / focal) * degrees;
 
   function update(event) {
-    const roofPin = currentPlan ? currentPlan.roofPin : saved?.roofPin;
+    if (currentPlan) roofPin = currentPlan.roofPin;
     points.sync(event);
     showReference(points.current);
     const shape = points.current?.shape;
@@ -222,8 +223,12 @@ if (form) {
     if (frame.hidden) {
       if (points.state.points.length > 1) {
         errors.push("입력 중인 값은 저장하지 않았습니다. 마지막으로 저장한 전경 목록은 유지됩니다.");
-      } else if (!shape) {
+      } else if (!shape && event?.detail?.roof === null) {
+        roofPin = undefined;
+        stored = false;
         try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
+      } else if (stored) {
+        errors.push("입력 중인 값은 저장하지 않았습니다. 새로고침하면 마지막으로 저장한 계획을 불러옵니다.");
       }
       angles.textContent = "";
       result.textContent = errors.join(" ");
@@ -331,7 +336,7 @@ if (form) {
     event.preventDefault();
     update();
     if (!currentPlan) {
-      form.querySelector(":invalid")?.focus();
+      fields.find(field => !field.validity.valid)?.focus();
       return;
     }
     const selected = points.state.points.filter(p => p.active);
