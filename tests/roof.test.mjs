@@ -8,6 +8,16 @@ import { buildings, delftGrid, delftHeight, delftScene, latLon, obstruction, sky
 
 globalThis.Astronomy = Astronomy;
 
+test("같은 평면 좌표의 델프트 지붕 끝을 건물별 NAP 높이로 구별한다", () => {
+  const shared = buildings.flatMap(({ id, ring }) => ring
+    .filter(([x, y]) => x === -7.548 && y === 24.518)
+    .map(point => [id, ...latLon(point), point[2]]));
+  assert.deepEqual(shared.sort(), [
+    ["33689", 51.99818360, 4.36777553, 10.771],
+    ["33690", 51.99818360, 4.36777553, 11.006],
+  ], "원본 대조 · RD (84992.452, 446024.518)");
+});
+
 const flat = {
   origin: [0, 0], eye: 2, point: [0, 100, 12], datum: "NAP", buildingDatum: "NAP",
   north: 0, limit: 150, contains: () => true,
