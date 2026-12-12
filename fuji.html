@@ -19,6 +19,7 @@
       <span><a href="./">가상 호숫가</a> · <a href="plan.html">촬영 구도 설정</a></span>
     </header>
     <p id="summary" role="status">저장한 촬영 구도를 읽는 중입니다.</p>
+    <p id="lastCard" role="status" hidden></p>
     <section id="survey" hidden>
       <form>
         <label>중심 위도 <input required type="number" name="lat" min="35" max="35.7" step="any" value="35.345"></label>
@@ -288,6 +289,10 @@
         </section>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
+        <div class="tools">
+          <button id="saveCard" type="button" hidden>현장 카드 저장 (HTML)</button>
+          <span id="cardStatus" role="status"></span>
+        </div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
         <div id="precision" role="status"></div>
         <section id="burst" hidden aria-labelledby="burst-title">

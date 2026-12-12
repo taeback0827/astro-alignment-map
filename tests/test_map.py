@@ -2375,6 +2375,35 @@ class MapTests(unittest.TestCase):
                 self.assertGreater(gap, 0)
                 self.assertLess(gap, 255)
 
+    def test_field_card_offline(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=FLAT_DEM, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("#pointName").fill("후지 <b>정상</b>")
+        self.open_map("fuji.html")
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        expect(self.q("#fixedCaption")).to_contain_text("달 중심 시선 통과")
+        with self.page.expect_download(timeout=8000) as download:
+            self.q("#saveCard").click()
+        card = download.value.path().read_text(encoding="utf-8")
+        self.settings()
+        self.q("[name=focalLengthMm]").fill("300")
+        expect(self.q("#lastCard")).to_contain_text("변경 전")
+        self.page.close()
+        self.context.set_offline(True)
+        self.page = self.context.new_page()
+        self.page.set_content(card)
+        self.page.emulate_media(media="print")
+        for item in ("① 후지 <b>정상</b>", "35.349497°, 138.852756°", "275.998°",
+                     "2026-12-20", "Asia/Tokyo", "시작 00:41 · 최적 00:41 · 종료 00:42",
+                     "200 mm", "접근 미확인", "달 중심 시선 통과"):
+            expect(self.page.get_by_text(item).first).to_be_visible()
+        image = self.page.locator("img")
+        self.assertGreater(image.evaluate("img => img.naturalWidth"), 0)
+        expect(self.page.get_by_role("button", name="인쇄")).to_have_count(0)
+
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
         missing = False
