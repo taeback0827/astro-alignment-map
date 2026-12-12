@@ -68,10 +68,33 @@ function validRing(r) {
     r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]));
 }
 
+const retry = document.querySelector("#retry");
+const message = document.querySelector("#load-message");
+
 async function loadMap() {
-  const response = await fetch("examples/lakeside.json");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await response.json();
+  retry.disabled = true;
+  let response;
+  let data;
+  try {
+    response = await fetch("examples/lakeside.json");
+    if (!response.ok) throw new Error();
+    data = await response.json();
+  } catch (error) {
+    const reason = !response ? "네트워크 연결을 확인하세요."
+      : !response.ok ? `서버 응답: HTTP ${response.status}.` : "자료 형식이 올바르지 않습니다.";
+    message.textContent = `호숫가 자료를 불러오지 못했습니다. ${reason}`;
+    retry.hidden = false;
+    retry.disabled = false;
+    console.error(error);
+    return;
+  }
+  showMap(data);
+  document.querySelector("#load-state").hidden = true;
+  document.querySelector("#lake-content").hidden = false;
+  if (!retry.hidden) slider.focus();
+}
+
+function showMap(data) {
   const { bounds, shoreline, walkway, places } = data;
   const scene = new URLSearchParams(location.search).get("scene") === "wait" ? data.waitingScene : null;
   const alternatives = scene ? scene.alternatives : data.alternatives;
@@ -573,8 +596,10 @@ async function loadMap() {
     availability.replaceChildren();
     if (restriction) {
       availability.textContent = "추천 제외 · " + restriction;
-    } else if (!clear.disabled) {
-      availability.textContent = !frame ? "현재 미계산" : frame.invalid ? "자료 오류" : current ? "현재 구도 일치" : "현재 후보 없음";
+    } else if (!clear.disabled || !ring.length) {
+      availability.textContent = !frame ? "현재 미계산 · 계산된 시각을 선택하세요."
+        : frame.invalid ? "자료 오류 · 이 시각의 자료를 수정한 뒤 새로고침하세요."
+        : current ? "현재 구도 일치" : "현재 후보 없음";
       if (!selectedSite) availability.append(" · 접근 미확인 · 이동 시간 미확인");
     }
     if (!restriction && (clear.disabled ? !ring.length : !current)) {
@@ -590,8 +615,13 @@ async function loadMap() {
       if (next) {
         const link = document.createElement("button");
         link.textContent = `다음 가능 시각 ${label(next)}`;
-        link.addEventListener("click", () => jump(next));
+        link.addEventListener("click", () => {
+          jump(next);
+          slider.focus();
+        });
         availability.append(link);
+      } else if (frame && !frame.invalid) {
+        availability.append(" · 이전 시각을 확인하세요.");
       }
     }
   }
@@ -600,7 +630,8 @@ async function loadMap() {
   select(deck?.xy, deck);
 }
 
-loadMap().catch((error) => {
-  status.textContent = "가상 자료를 불러오지 못했습니다.";
-  console.error(error);
+retry.addEventListener("click", () => {
+  message.textContent = "호숫가 자료를 다시 불러오는 중입니다.";
+  loadMap();
 });
+loadMap();
