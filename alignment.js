@@ -1,5 +1,5 @@
-import { buildingRay } from "./roof.js";
 import { centerLimits, centerMatches, foregroundAngles, inDirection } from "./alignment.mjs";
+import { buildingRay } from "./roof.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -608,6 +608,7 @@ export function alignment(plan, site, date, position, columns = []) {
       matches &&= result.overlap;
     }
   }
+  if (!inDirection(site.az, plan.direction, plan.dateDirection)) return { ...result, state: "방향 불일치" };
   if (site.scene) {
     const contact = moon && matches && (plan.moonCriterion === "lower" || plan.moonCriterion === "disk");
     const check = buildingCheck(site.scene, result, outline, contact, false);
@@ -618,7 +619,7 @@ export function alignment(plan, site, date, position, columns = []) {
     result.state = site.foreground === "가림" ? "전경 가림" : site.foreground;
     return result;
   }
-  if (forward <= 0 || !matches || !inDirection(site.az, plan.direction)) return result;
+  if (forward <= 0 || !matches) return result;
   // 중심 방향과 안쪽 단위 법선의 내적은 경계면까지 각거리의 사인이다.
   // 축마다 절댓값을 써서 마주 보는 두 면 중 가까운 쪽을 검사한다.
   const edge = outline ? Math.sin(radius * rad) : 0;
