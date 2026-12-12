@@ -13,7 +13,7 @@ export function editPoints(form, saved, update) {
   let state = saved?.options ?? {
     mode: "single", editing: 1, nextId: 2,
     points: [{ id: 1, number: 1, name: "", ...values(), active: true,
-      manual: false, source: saved ? "기존 계획" : "후지산 예시", shape: saved?.shape }],
+      manual: false, source: saved ? "기존 계획" : "후지산 예시", shape: saved?.shape, direction: saved?.direction }],
   };
   const current = () => state.points.find(point => point.id === state.editing);
   function validPoint() {
@@ -70,6 +70,7 @@ export function editPoints(form, saved, update) {
       detail.textContent = p.shape
         ? `${p.shape.type === "area" ? "면" : "선"} · ${({ manual: "직접 입력", dem: "DEM", "3dbag": "3DBAG" })[p.shape.source]}`
         : `${p.elevationM}\u00a0m · ${p.source} · ${p.manual ? "확정" : "미확정"}`;
+      if (p.direction) detail.textContent += ` · ${p.direction.az}° ±${p.direction.width}°`;
       button.append(detail);
       button.onclick = () => {
         if (!validPoint()) return;
@@ -112,7 +113,7 @@ export function editPoints(form, saved, update) {
     const number = [1, 2, 3, 4].find(n => !state.points.some(p => p.number === n));
     const id = state.nextId++;
     state.points.push({ ...structuredClone(current() ?? values()), id, number, name: "", active: false,
-      manual: false, source: current()?.source ?? "이전 입력" });
+      manual: false, direction: undefined, source: current()?.source ?? "이전 입력" });
     state.editing = id;
     refresh();
     el("pointName").focus();

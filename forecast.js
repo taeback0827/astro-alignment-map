@@ -1,4 +1,4 @@
-import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, shootingTime } from "./alignment.mjs";
+import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { dateSearch } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
@@ -278,6 +278,12 @@ export function showForecast(settings) {
       if (!event.target.closest("#destinations")) compareTrips(index());
     };
     let holdTime = false;
+    function mismatch(plan) {
+      if ((!plan.direction && !direction) || (pin[0] === plan.latitude && pin[1] === plan.longitude)) return "";
+      const { bearing } = foregroundAngles(plan, ...pin, plan.cameraM);
+      return !inDirection(bearing, plan.direction, direction)
+        ? `방향 불일치 · 실제 방위 ${bearing.toFixed(3)}° · 위치를 바꾸거나 정렬 지도에서 제한을 해제하세요.` : "";
+    }
     function comparePin(i) {
       el("pinCompare").hidden = !pin || results.length < 2;
       if (el("pinCompare").hidden) return;
@@ -290,8 +296,11 @@ export function showForecast(settings) {
         const title = document.createElement("strong");
         title.textContent = result.label;
         row.append(title);
+        const rejected = !result.error && mismatch(result.plan);
         if (result.error) {
           row.append(result.error);
+        } else if (rejected) {
+          row.append(rejected);
         } else if (holdTime) {
           const {sky,c} = day.rows[i];
           const hit = result.model.matches(sky,pin);
@@ -403,7 +412,7 @@ export function showForecast(settings) {
       const id = ++searchId;
       pause();
       const next = valid.map(result => ({
-        result, days:[], model:createSearch({...result.plan, direction:filter,
+        result, days:[], model:createSearch({...result.plan, dateDirection:filter,
           mode:result.delft ? "center" : result.plan.mode})
       }));
       el("dayMap").replaceChildren();
@@ -426,7 +435,7 @@ export function showForecast(settings) {
         if (id === searchId) el("mapResults").inert = false;
       }
       direction = filter;
-      terrainPlan.direction = filter;
+      terrainPlan.dateDirection = filter;
       for (const {result, days, model} of next) Object.assign(result, {days, model});
       ({days, model} = detail);
       pick(pin);
@@ -472,6 +481,7 @@ export function showForecast(settings) {
           result.state==="반경 밖" ? ["○","unchecked","미검사 · 반경 밖"] :
           !delft && site.ground===undefined ? ["○","unchecked","미검사 · 표고 요청 실패"] :
           result.state==="자료 부족" ? ["?","missing",result.state] :
+          result.state==="방향 불일치" ? ["−","outside",`${result.state} · ${site.az.toFixed(3)}°`] :
           ["−","outside","구도 밖"];
         counts[style]++;
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
@@ -674,7 +684,8 @@ export function showForecast(settings) {
           verdict.style.setProperty("--ink",color);
           item.terrain = document.createElement("span");
           item.terrain.textContent = "미검사";
-          verdict.append(`${item.label} · 기하 추정 ${hit ? "일치" : "밖"} · 지형 `,item.terrain);
+          const estimate = mismatch(item.plan) || (hit ? "일치" : "밖");
+          verdict.append(`${item.label} · 기하 추정 ${estimate} · 지형 `,item.terrain);
           el("verdicts").append(verdict);
         }
         if (!estimated || !row.c) continue;
@@ -714,14 +725,14 @@ export function showForecast(settings) {
       if (fixed) {
         dot(display(pin),"white",5,"#6a2ead");
         const result = alignment(terrainPlan,fixed,time);
-        const estimate = model.matches(sky,pin) ? "구도 일치" : "구도 밖";
+        const estimate = mismatch(plan) || (model.matches(sky,pin) ? "구도 일치" : "구도 밖");
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) ${estimate} · 고정 위치 ${coords(pin)} · ` +
           `검사 ${result.state} · ${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
           `${buildingText(result.buildings,fixed,result)} · 접근 미확인 · 검사 일치 시간대`;
       } else if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
         const hit = model.matches(sky,pin);
-        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
+        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${mismatch(plan) || (hit ? "현재 구도 일치" : "현재 구도 밖")} · 일치 시간대`;
       } else {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
@@ -769,7 +780,7 @@ export function showForecast(settings) {
       ({ days, model, delft } = result);
       plan = days.find(day => day.plan.date === plan.date).plan;
       fixed = undefined;
-      terrainPlan = { ...plan, ...terrainRule, direction };
+      terrainPlan = { ...plan, ...terrainRule, dateDirection:direction };
       estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-pressed",false);
       toggle.textContent = delft ? "델프트 지형·건물 검사" : "후지산 지형 검사";
