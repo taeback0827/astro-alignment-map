@@ -63,6 +63,7 @@ function readStored(candidate) {
     const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    if (plan.rollDeg !== undefined && (!Number.isFinite(plan.rollDeg) || Math.abs(plan.rollDeg) > 180)) return null;
     for (const value of [plan.frameX, plan.frameY]) {
       if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 100)) return null;
     }
@@ -458,6 +459,10 @@ if (form) {
     frame.style.aspectRatio = `${width} / ${height}`;
     frame.style.width = `min(100%, ${52 * width / height}vh)`;
 
+    for (const button of form.querySelectorAll("[data-roll]")) {
+      button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);
+    }
+    document.querySelector("#level").style.transform = `rotate(${-plan.rollDeg}deg)`;
     frame.style.setProperty("--frame-x", `${plan.frameX}%`);
     frame.style.setProperty("--frame-y", `${plan.frameY}%`);
     const lens = framing(plan);
@@ -469,17 +474,10 @@ if (form) {
       marker.style.top = `${50 + 100 * point[1] / height}%`;
     }
     const clamp = v => Math.max(-89.999999, Math.min(89.999999, v));
-    const corners = [-1, 1].flatMap(i => [-1, 1].map(j =>
-      lens.project(clamp(x + i * tolerance), clamp(y + j * tolerance)))).filter(Boolean);
-    box.hidden = !tolerance || !corners.length;
-    if (!box.hidden) {
-      const xs = corners.map(([u]) => 100 * u / width);
-      const ys = corners.map(([, v]) => 100 * v / height);
-      const inset = [50 + Math.min(...ys), 50 - Math.max(...xs),
-        50 - Math.max(...ys), 50 + Math.min(...xs)];
-      box.hidden = inset.some(v => v > 100);
-      box.style.inset = inset.map(v => `${Math.max(0, v)}%`).join(" ");
-    }
+    const corners = [[-1,-1], [1,-1], [1,1], [-1,1]].map(([i, j]) =>
+      lens.project(clamp(x + i * tolerance), clamp(y + j * tolerance))).filter(Boolean);
+    box.setAttribute("points", tolerance ? corners.map(([u, v]) =>
+      `${50 + 100 * u / width},${50 + 100 * v / height}`).join(" ") : "");
 
     const name = plan.target === "moon" ? "달" : "M31";
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
@@ -541,6 +539,12 @@ if (form) {
     update();
   }
   overlap.onclick = () => center(0);
+  for (const button of form.querySelectorAll("[data-roll]")) {
+    button.onclick = () => {
+      form.elements.rollDeg.value = button.dataset.roll;
+      update();
+    };
+  }
   vertical.onclick = () => {
     const {sensorHeightMm, focalLengthMm} = form.elements;
     const half = angle(sensorHeightMm.valueAsNumber / 2, focalLengthMm.valueAsNumber);
