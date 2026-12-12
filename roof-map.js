@@ -1,8 +1,9 @@
 import { currentPlan, saveOptions } from "./plan.js";
+import { setupArea } from "./area-editor.js";
 import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
 import { buildingCheck, buildingText, targetEllipse } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
+import { buildings, delftScene, latLon, loadDelftGrid, localPoint, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
@@ -30,7 +31,9 @@ function choose(point, part) {
     return;
   }
   const [latitude, longitude] = latLon(point);
-  change({ latitude, longitude, elevationM: point[2] }, roofReference(part ?? { id: "33689", kind: "꼭짓점", point }));
+  const roof = roofReference(part ?? { id: "33689", kind: "꼭짓점", point });
+  if (part?.origin) roof.origin = part.origin;
+  change({ latitude, longitude, elevationM: point[2] }, roof);
 }
 
 const picker = $("#roofPicker"), view = $("#roofView"), model = $("#roofModel");
@@ -190,18 +193,34 @@ function setup() {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
   });
   $("#streets").onchange = event => event.target.checked ? streets.addTo(map) : streets.remove();
+  const area = setupArea(map, corners, () => {
+    const pin = currentPlan?.roofPin;
+    if (pin && pin.id === currentPlan.options.editing &&
+        [pin.latitude, pin.longitude, pin.elevationM].every(Number.isFinite)) {
+      return { position: localPoint(...pin.ll), mode: "direct", height: pin.cameraM, plan: currentPlan,
+        fixed: [...localPoint(pin.latitude, pin.longitude), pin.elevationM] };
+    }
+    const position = cameras[selected].map((n, i) => n + offset[i]);
+    const height = mode.value === "direct" ? fields.cameraM.valueAsNumber : tripod.valueAsNumber;
+    return { position, mode: mode.value, height, plan: currentPlan, fixed: editedRoof()?.point };
+  }, choose);
   for (const { id, ring, ground } of buildings) {
     const shape = L.polygon(ring.map(latLon), {
       color: ring[0].length === 3 ? "#365961" : "#737578", weight: 1.5,
       fillColor: ring[0].length === 3 ? "#458b84" : "#888", fillOpacity: 0.45,
     }).addTo(map);
     shape.bindPopup(`${id} · 대지 표고 ${ground} m`);
-    if (ring[0].length === 2) shape.on("click", () => choose(null));
+    if (ring[0].length === 2) shape.on("click", () => {
+      if (!$("#pickArea").checked) choose(null);
+    });
   }
   for (const [i, label] of ["남서 끝", "남동 끝", "북동 끝", "외곽 37339"].entries()) {
     const button = document.createElement("button");
     button.textContent = label;
-    button.onclick = () => choose(corners[i]);
+    button.onclick = () => {
+      if ($("#pickArea").checked) area(corners[i] ?? buildings[2].ring[0]);
+      else choose(corners[i]);
+    };
     $("#corners").append(button);
     if (corners[i]) L.circleMarker(latLon(corners[i]), {
       radius: 8, color: "#873f09", fillColor: "#ffaf43", fillOpacity: 1, weight: 2,
