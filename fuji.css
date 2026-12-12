@@ -28,6 +28,8 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #base { display: inline-block; width: 18px; height: 18px; vertical-align: middle; }
 #shapeMap { height: clamp(260px, 38vh, 400px); border-radius: 8px; background: #e6efec; margin-bottom: 10px; }
 #shapeMap button { min-height: 0; }
+#segmentEditor { margin-top: 8px; }
+#alongUnit { margin-left: 0; }
 #suggestions { max-height: 20rem; overflow: auto; }
 #suggestions > div { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #ccdcd8; line-height: 1.5; }
 #suggestions button { flex: none; width: auto; padding-inline: 12px; }
