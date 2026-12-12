@@ -233,11 +233,18 @@
           <button type="button" id="vertical">위로 일직선</button>
         </div>
         <div id="angles"></div>
-        <div id="frame" role="img" aria-label="가운데 전경 기준점과 천체 중심, 점선은 허용 오차">
+        <fieldset>
+          <legend>화면 배치</legend>
+          <label>전경 가로 (%) · 왼쪽부터<input name="frameX" type="number" min="0" max="100" step="any" required value="50"></label>
+          <label>전경 세로 (%) · 위부터<input name="frameY" type="number" min="0" max="100" step="any" required value="50"></label>
+          <button type="button" id="placeFront" aria-pressed="false">사진에서 전경 배치</button>
+          <button type="button" id="resetFront">전경 중앙으로</button>
+        </fieldset>
+        <div id="frame" role="img" aria-label="전경 기준점과 천체 중심, 점선은 허용 오차">
           <div id="tolerance"></div>
           <div id="marker"></div>
         </div>
-        <p>중앙 십자는 전경 기준점입니다. 사진을 누르거나 천체 중심을 끌어 보세요. 점선은 각 축의 허용 오차입니다.</p>
+        <p id="frameHint">사진을 눌러 천체 중심을 옮기세요. 십자는 전경, 점선은 허용 오차입니다.</p>
         <fieldset>
           <legend>천체 중심과 기준점의 간격</legend>
           <label>좌우 (°) · 오른쪽 +<input name="offsetXDeg" type="number" required min="-90" max="90" step="any" value="0"></label>
