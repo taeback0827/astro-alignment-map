@@ -54,8 +54,8 @@ export function delftGrid(buffer) {
   };
 }
 
-export async function loadDelftGrid() {
-  return (await loadDelftTerrain()).grid ?? null;
+export async function loadDelftGrid(signal) {
+  return (await loadDelftTerrain(signal)).grid ?? null;
 }
 
 export async function loadDelftTerrain(signal) {

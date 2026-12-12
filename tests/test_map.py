@@ -814,6 +814,63 @@ class MapTests(unittest.TestCase):
         expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
         expect(self.q("#pinText")).to_contain_text("구도 일치")
 
+    def test_cancel_dates_and_ignore_late_day(self):
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#dates summary").click()
+        self.q("#dates [name=from]").fill("2026-12-19")
+        self.q("#dates [name=until]").fill("2026-12-21")
+        # 첫 결과를 표시한 다음 날짜의 계산 재개를 보류한다.
+        self.page.evaluate("""() => {
+            const timer = window.setTimeout;
+            window.setTimeout = (fn, delay, ...args) => {
+                if (delay === 0 && document.querySelector("#dateProgress").textContent.includes("1/3")) {
+                    window.setTimeout = timer;
+                    window.releaseDay = () => fn(...args);
+                    return 0;
+                }
+                return timer(fn, delay, ...args);
+            };
+        }""")
+        apply = self.q("#dates form button").first
+        apply.click()
+        progress = self.q("#dateProgress")
+        expect(progress).to_contain_text("1/3일 완료")
+        self.q("#geo .leaflet-control-zoom-out").click()
+        self.q("#cancelDates").click()
+        expect(progress).to_contain_text("취소")
+        expect(progress).to_contain_text("미검사 2일: 2026-12-20, 2026-12-21")
+        expect(self.q("#ranges .dayRow")).to_have_count(1)
+        expect(self.q("#ranges")).to_contain_text("2026-12-19")
+        self.q("#dates [name=from]").fill("2026-12-22")
+        self.q("#dates [name=until]").fill("")
+        apply.click()
+        expect(progress).to_contain_text("1/1일 완료")
+        self.page.evaluate("window.releaseDay()")
+        expect(self.q("#dayMap button")).to_have_text(["2026-12-22"])
+        expect(self.q("#ranges .dayRow")).to_have_count(1)
+        expect(self.q("#ranges")).to_contain_text("2026-12-22")
+        expect(progress).to_contain_text("1/1일 완료")
+
+    def test_cancel_terrain_and_restart(self):
+        self.settings()
+        self.q("#calculate").click()
+        self.page.evaluate("""() => {
+            window.pendingTiles = [];
+            window.fetch = (url, {signal}) => new Promise((resolve, reject) => {
+                pendingTiles.push(signal);
+                signal.addEventListener("abort", () => reject(signal.reason));
+            });
+        }""")
+        self.inspect_default_area()
+        self.q("#cancelSurvey").click()
+        expect(self.q("#surveyProgress")).to_contain_text("미검사 77곳")
+        self.assertTrue(self.page.evaluate("pendingTiles.length > 0 && pendingTiles.every(s => s.aborted)"))
+        self.page.evaluate("tile => window.fetch = async () => new Response(tile)", FLAT_DEM)
+        self.q("#runSurvey").click()
+        expect(self.q("#surveyProgress")).to_contain_text("77/77곳 완료")
+        expect(self.q("#geo .sample")).to_have_count(77)
+
     def test_date_map_and_exact_pin(self):
         self.settings()
         self.q("#overlap").click()
