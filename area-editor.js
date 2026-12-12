@@ -9,7 +9,7 @@ const source = {
   horizontal: "RD New EPSG:28992", vertical: "NAP EPSG:5709",
 };
 
-export function setupArea(map, corners, snapshot, apply) {
+export function setupArea(map, corners, snapshot, apply, openDirection) {
   const dialog = el("areaEditor"), pick = el("pickArea"), open = el("openArea");
   const yaw = el("areaYaw"), pitch = el("areaPitch"), zoom = el("areaZoom"), cut = el("areaCut");
   let center, rectangle, request, scene, shot, shooting;
@@ -121,6 +121,9 @@ export function setupArea(map, corners, snapshot, apply) {
       : `${error ?? (scene.faces.length ? "AHN DTM NAP1 · CC0 · 0.5 m (표시 2 m, 빈 곳은 결측)" : "구역 표고 누락")} · ` +
         `${Object.values(source).join(" · ")}. 회색은 외곽만, 지붕 내부·가림 정밀도 미확인.`;
     el("areaApply").disabled = demo || !!error || !scene.faces.length || !shot.plan;
+    const options = shot.plan?.options;
+    el("areaDirection").disabled = el("areaApply").disabled || (!shooting && pitch.valueAsNumber === 90) ||
+      !options?.points.some(p => p.id === options.editing && p.active);
   }
   for (const control of [yaw, pitch, zoom, cut]) control.oninput = () => {
     shooting = false;
@@ -135,7 +138,7 @@ export function setupArea(map, corners, snapshot, apply) {
   const close = () => { request.abort(); dialog.close(); };
   dialog.oncancel = () => request.abort();
   el("areaCancel").onclick = close;
-  el("areaApply").onclick = () => {
+  function confirm() {
     const point = scene.points[scene.selected];
     close();
     pick.checked = false;
@@ -144,6 +147,11 @@ export function setupArea(map, corners, snapshot, apply) {
       rdY: 446000 + point[1], napM: point[2] };
     apply(point, { id: buildings[0].id, kind: "꼭짓점", point, origin });
     map.panTo(latLon(point));
+  }
+  el("areaApply").onclick = confirm;
+  el("areaDirection").onclick = () => {
+    confirm();
+    openDirection(yaw.valueAsNumber, shooting ? shot.position : null);
   };
   return selectArea;
 }
