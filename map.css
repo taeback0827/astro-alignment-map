@@ -6,7 +6,7 @@ body {
 }
 
 main {
-  width: min(94%, 1000px, max(680px, 115vh));
+  width: min(94%, 1000px, max(680px, 100vh));
   margin: 3vh auto;
 }
 
@@ -21,6 +21,7 @@ h1 { margin: 0 0 12px; font-size: clamp(21px, 3vw, 28px); }
 header span, p, .ticks { color: #54696d; font-size: 14px; }
 
 #map {
+  cursor: crosshair;
   display: block;
   width: 100%;
   aspect-ratio: 5 / 3;
@@ -33,7 +34,8 @@ text {
   font-weight: 700;
 }
 
-#deck text {
+#places { cursor: pointer; }
+#places text {
   fill: #183a40;
   stroke: white;
   stroke-width: 8;
@@ -68,7 +70,31 @@ button:hover { background: #004d48; }
 input { width: 100%; height: 32px; margin: 0; accent-color: #007870; cursor: pointer; }
 p { text-align: center; word-break: keep-all; }
 
+section { background: white; margin-top: 12px; border-radius: 14px; padding: 12px 24px; }
+.selection { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#clear, #availability button {
+  background: transparent;
+  width: auto;
+  color: #00655f;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+#clear:disabled { visibility: hidden; }
+#availability { font-size: 14px; color: #475f66; line-height: 44px; }
+#windows button {
+  display: flex;
+  justify-content: space-around;
+  width: 100%;
+  margin-top: 8px;
+  background: #e5f5f2;
+  color: #00534e;
+  align-items: center;
+}
+#windows button:hover { background: #c8ebe6; }
+
 @media (max-width: 600px) {
+  section { padding: 10px; font-size: 14px; }
+  #windows span { display: grid; gap: 2px; padding: 6px; }
   .legend, .controls { gap: 10px; padding: 14px 10px; }
   .legend, header span, p { font-size: 12px; }
   .legend span::before { width: 14px; }
