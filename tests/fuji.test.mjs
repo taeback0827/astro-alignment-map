@@ -31,7 +31,10 @@ test("정오를 걸친 접촉과 양쪽 정각 표본이 놓친 접촉을 초 �
 });
 
 test("자료 누락과 미계산 초는 검사 범위도 끊고 불일치는 접촉만 끊는다", () => {
-  const { windows, checked } = moonWindows([0, undefined, 1, , 2, null, 0]);
+  const { windows, checked, missing } = moonWindows([0, undefined, 1, , 2, null, 0]);
+  assert.deepEqual(missing.map(r => [r.start, r.end]), [[1, 1]]);
+  assert.deepEqual(windows.map(r => [r.startKnown, r.endKnown]),
+    [[false, false], [false, false], [false, true], [true, false]]);
   assert.deepEqual(windows.map(r => [r.start, r.end]), [[0, 0], [2, 2], [4, 4], [6, 6]]);
   assert.deepEqual(checked.map(r => [r.start, r.end]), [[0, 0], [2, 2], [4, 6]]);
 });

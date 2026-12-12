@@ -82,7 +82,14 @@ async function load() {
   let seconds = [];
   const scan = $("#scan");
   const precision = $("#precision");
+  const scanLabel = scan.textContent;
+  let pendingScan;
+  function cancelScan() {
+    pendingScan = undefined;
+    scan.textContent = scanLabel;
+  }
   function resetScan() {
+    cancelScan();
     seconds = [];
     precision.replaceChildren();
   }
@@ -90,27 +97,54 @@ async function load() {
     return label(Math.floor(s / 60)).replace(/^\d\d:\d\d/, time =>
       `${time}:${String(s % 60).padStart(2, "0")}`);
   }
-  scan.onclick = () => {
-    pause();
-    const first = Number(slider.min) * 60;
-    const until = (Number(slider.max) + 1) * 60;
-    const midnight = day[0].time.getTime();
-    for (let s = first; s < until; s++) {
-      const result = alignment(plan, sites[selected], new Date(midnight + s * 1000));
-      seconds[s] = result.state === "자료 부족" ? undefined : result.error ?? null;
-    }
-    const { checked, windows } = moonWindows(seconds);
+  function showScan() {
+    const { checked, windows, missing } = moonWindows(seconds);
     precision.replaceChildren();
     function line(text) {
       const row = document.createElement("div");
       row.textContent = text;
       precision.append(row);
     }
-    line("1초 간격 · 검사 완료 " + (checked.map(r => `${stamp(r.start)}–${stamp(r.end)}`).join(", ") || "없음"));
-    if (seconds.slice(first, until).includes(undefined)) line(`${stamp(first)}–${stamp(until - 1)} 중 자료 부족 구간은 미확인입니다.`);
+    const spans = ranges => ranges.map(r => `${stamp(r.start)}–${stamp(r.end)}`).join(", ");
+    line("1초 간격 · 검사 완료 " + (spans(checked) || "없음"));
+    if (missing.length) line("자료 부족 · 미확인 " + spans(missing));
     if (checked.length && !windows.length) line("검사한 범위에서 일치 없음");
-    for (const { start, best, end } of windows) {
-      line(`시작 ${stamp(start)} · 최소 오차 ${stamp(best)} · 종료 ${stamp(end)}`);
+    for (const { start, best, end, startKnown, endKnown } of windows) {
+      const from = startKnown ? "시작" : "시작 미확인 · 첫 일치";
+      const to = endKnown ? "종료" : "마지막 일치";
+      line(`${from} ${stamp(start)} · 최소 오차 ${stamp(best)} · ${to} ${stamp(end)}` +
+        (endKnown ? "" : " · 종료 미확인"));
+    }
+  }
+  scan.onclick = async () => {
+    if (pendingScan) return cancelScan();
+    if (!moon || selected === undefined) return;
+    pause();
+    const first = Number(slider.min) * 60;
+    const until = (Number(slider.max) + 1) * 60;
+    const midnight = day[0].time.getTime();
+    const site = sites[selected];
+    const batch = [];
+    pendingScan = batch;
+    let lastPaint = performance.now();
+    try {
+      for (let s = first; s < until; s++) {
+        const result = alignment(plan, site, new Date(midnight + s * 1000));
+        batch.push(result.state === "자료 부족" ? undefined : result.error ?? null);
+        if (performance.now() - lastPaint > 32) {
+          scan.textContent = `탐색 중 ${Math.floor(100 * batch.length / (until - first))}% · 취소`;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (pendingScan !== batch) return;
+          lastPaint = performance.now();
+        }
+      }
+      // 취소된 구간의 일부만 이전 검사에 섞이지 않도록 완료 후 반영.
+      batch.forEach((value, index) => { seconds[first + index] = value; });
+      showScan();
+    } catch (error) {
+      reportError(error);
+    } finally {
+      if (pendingScan === batch) cancelScan();
     }
   };
   const label = m => day[m].label;
@@ -174,6 +208,7 @@ async function load() {
   };
   let generation = 0;
   async function calculate(minute = Number(period.value)) {
+    cancelScan();
     const job = ++generation;
     pause();
     const start = Number(period.value);

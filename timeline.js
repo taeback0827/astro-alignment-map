@@ -21,12 +21,15 @@ export function rangesBetween(first, last, errorAt) {
 }
 
 // 한 촬영지·전경·판정 조건의 현지 날짜 시작부터 경과한 초.
-// 숫자는 일치 오차, null은 불일치, 빈 칸은 미계산 또는 자료 부족이다.
+// 숫자는 일치 오차, null은 불일치, undefined는 자료 부족, 빈 칸은 미계산.
 export function moonWindows(samples) {
   const last = samples.length - 1;
   return {
     checked: rangesBetween(0, last, s => samples[s] === undefined ? undefined : 0),
-    windows: rangesBetween(0, last, s => samples[s] ?? undefined),
+    missing: rangesBetween(0, last, s => Object.hasOwn(samples, s) && samples[s] === undefined ? 0 : undefined),
+    windows: rangesBetween(0, last, s => samples[s] ?? undefined).map(window => ({
+      ...window, startKnown: samples[window.start - 1] === null, endKnown: samples[window.end + 1] === null,
+    })),
   };
 }
 

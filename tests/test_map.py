@@ -492,6 +492,27 @@ class MapTests(unittest.TestCase):
         self.q("#grid button").nth(18).click()
         expect(result).to_be_empty()
 
+    def test_moon_scan_partial_boundary(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("[name=focalLengthMm]").fill("20")
+        self.q("[name=offsetXDeg]").fill("11.09069")
+        self.q("[name=offsetYDeg]").fill("-13.05173")
+        self.q("[name=toleranceDeg]").fill("0.025")
+        self.page.goto(self.root + "fuji.html")
+        self.q("#grid button").nth(17).click()
+        self.q("#scan").click()
+        result = self.q("#precision")
+        expect(result).to_contain_text("마지막 일치 01:59:59 · 종료 미확인")
+        self.q("#period").select_option("120")
+        self.q("#scan").click()
+        expect(result).to_contain_text("시작 01:59:53 · 최소 오차 02:00:00 · 종료 02:00:07")
+        self.assertEqual(result.inner_text().count("시작"), 1)
+        expect(result).not_to_contain_text("종료 미확인")
+
     def test_fuji_moon_criteria(self):
         tile = ",".join(["860.59"] * 65536)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
