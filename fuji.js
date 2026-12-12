@@ -8,6 +8,7 @@ import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
+import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
 import { placementEditor } from "./placement.js";
@@ -145,7 +146,7 @@ async function load() {
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
-    const direction = searchPlan.direction;
+    const direction = searchPlan.dateDirection;
     if (direction) summary.textContent += ` · 전경 방위 ${direction.az}° ±${direction.width}°`;
   }
   if (!plan.shape) describePlan();
@@ -795,7 +796,7 @@ async function load() {
   function selectDates(selection, direction) {
     clearDates();
     dates = selection;
-    searchPlan = { ...plan, direction };
+    searchPlan = { ...plan, dateDirection: direction };
     $("#dayMap").replaceChildren(...dates.map(d => {
       const button = document.createElement("button");
       button.textContent = d;
@@ -873,6 +874,12 @@ async function load() {
     }
   };
   const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
+  const showDirection = directionEditor(plan, revise, option?.roof, query.get("viewBearing"));
+  if (query.has("viewBearing")) {
+    const url = new URL(location.href);
+    url.searchParams.delete("viewBearing");
+    history.replaceState(history.state, "", url);
+  }
   $("#geometry").disabled = $("#sample").disabled = false;
   function changes(minute) {
     const recommend = rows => {
@@ -910,7 +917,7 @@ async function load() {
     } : null);
   }
   async function calculate(minute = Number(period.value)) {
-    searchPlan = { ...plan, direction:searchPlan.direction };
+    searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
     checkDates.disabled = true;
     clearLow();
     inspection.hidden = true;
@@ -981,7 +988,7 @@ async function load() {
       const dot = grid.children[i];
       const { state, error } = result;
       dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-        : state === "반경 밖" ? "outside" : state === "불일치" || state === "윤곽 잘림" ? "" : "unknown";
+        : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림"].includes(state) ? "" : "unknown";
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
@@ -999,6 +1006,7 @@ async function load() {
     drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
+    showDirection(site);
     inspection.hidden = roof || !site?.observer;
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
     else inspect();
@@ -1032,6 +1040,9 @@ async function load() {
     }
     scan.hidden = !moon || !site;
     $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
+    if (frame[selected]?.state === "방향 불일치") {
+      $("#location").textContent += ` · 실제 방위 ${site.az.toFixed(3)}° · 위치를 바꾸거나 촬영 방향 제한을 해제하세요.`;
+    }
     $("#detail").textContent = "";
     $("#clearance").textContent = site ? heights(site) : "";
     if (site?.observer) {

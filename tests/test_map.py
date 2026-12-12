@@ -589,6 +589,25 @@ class MapTests(unittest.TestCase):
         expect(choices).to_have_text(["② 사면 2"])
         expect(self.q("#candidate")).to_have_text(second)
 
+    def test_direction_excludes_only_the_restricted_layer(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("#pointList input").last.check()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.options.points[1].direction = {az: 100, width: 5};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        self.q("#calculate").click()
+        expect(self.q("#geo .forecast-area")).to_have_count(1)
+        self.q("#fixCandidate").click()
+        hits = self.q("#verdicts li")
+        expect(hits.first).to_contain_text("기하 추정 일치")
+        expect(hits.last).to_contain_text("방향 불일치 · 실제 방위 280.26")
+
     def inspect_default_area(self):
         self.q("#terrain").click()
         self.q("#survey [name=lat]").fill("35.345")
@@ -955,6 +974,21 @@ class MapTests(unittest.TestCase):
             expect(self.q("#low-results")).to_be_empty()
             expect(height).to_have_value(value)
             self.q("#low summary").click()
+
+    def test_area_direction_preserves_selection_and_waits_for_confirmation(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.q("#openArea").click()
+        self.q("#areaPoints button").nth(1).click()
+        self.q("#areaYaw").fill("180")
+        self.q("#areaDirection").click()
+        expect(self.q("#directionDraft")).to_contain_text("북쪽에서 남쪽으로 촬영")
+        expect(self.q("#directionState")).to_have_text("방향 제한 없음")
+        point = self.page.evaluate("JSON.parse(localStorage.shootingPlan).options.points[0]")
+        self.assertEqual(point["roof"]["origin"]["vertex"], 1)
+        self.assertNotIn("direction", point)
 
     def test_area_roof_restore_and_calculation(self):
         self.page.route("**/alignment.mjs", lambda r: r.fulfill(
@@ -1342,6 +1376,70 @@ class MapTests(unittest.TestCase):
         self.q("#clear").click()
         expect(panel).to_be_hidden()
         expect(panel.locator("svg")).to_have_count(0)
+
+    def test_roof_view_direction_is_only_a_draft(self):
+        self.settings()
+        self.q('[name="foreground"]').select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.q("#roofPicker summary").click()
+        self.q("#roofYaw").fill("90")
+        self.q("#applyRoofView").click()
+        expect(self.q("#directionDraft")).to_contain_text("서쪽에서 동쪽으로 촬영")
+        expect(self.q("#directionState")).to_have_text("방향 제한 없음")
+        self.q("#bearing").fill("72")
+        self.q("#applyDirection").click()
+        self.page.reload()
+        expect(self.q("#directionState")).to_contain_text("72° ±5°")
+        expect(self.q("#bearing")).to_have_value("72")
+
+    def test_direction_saved_by_foreground_id(self):
+        self.settings()
+        self.q('[name="foreground"]').select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("#pointList input").last.check()
+        self.q("#editShape").click()
+        self.q("#shootingDirection summary").click()
+        self.q("#bearing").fill("72")
+        self.q("#spread").fill("3")
+        self.q("#applyDirection").click()
+        self.settings()
+        self.q("#earlier").click()
+        self.page.reload()
+        self.q("#editShape").click()
+        expect(self.q("#directionState")).to_contain_text("72° ±3°")
+        self.page.goto(self.root + "fuji.html?point=1")
+        expect(self.q("#grid button").first).to_be_visible()
+        expect(self.q("#directionState")).to_have_text("방향 제한 없음")
+
+    def test_shooting_direction_at_delft_pin(self):
+        self.settings()
+        self.q('[name="foreground"]').select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.goto(self.root + "fuji.html")
+        self.q("#sample").click()
+        self.q("#period").select_option("840")
+        self.q("#minute").fill("880")
+        self.q("#shootingDirection summary").click()
+        expect(self.q("#directionState")).to_have_text("방향 제한 없음")
+        self.q("#grid button").nth(38).click()
+        self.q("#usePin").click()
+        self.q("#applyDirection").click()
+        expect(self.q("#windows")).to_contain_text("최적 14:40")
+        detail = self.q("#detail").inner_text()
+        self.q("#orbit").fill("180")
+        self.q("#useView").click()
+        expect(self.q("#directionState")).to_contain_text("72.07")
+        self.q("#applyDirection").click()
+        expect(self.q("#location")).to_contain_text("방향 불일치 · 실제 방위 72.076°")
+        expect(self.q("#windows")).to_be_empty()
+        self.q("#clearDirection").click()
+        expect(self.q("#windows")).to_contain_text("최적 14:40")
+        expect(self.q("#detail")).to_have_text(detail)
 
     def test_roof_outline_reference(self):
         self.settings()
