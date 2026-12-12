@@ -1,6 +1,7 @@
 // 북쪽 기준 시계방향 방위각, 지구 고정 직교좌표(m), 지평선 굴절 미적용.
 const rad = Math.PI / 180;
 const epsilon = 1e-7; // 도 단위의 재투영 반올림 오차
+export const minCandidateAltitude = -1.1; // 전경 기준 대표 후보 탐색 하한(도)
 const a = 6378137, b = 6356752.314245;
 const dot = (p, q) => p[0]*q[0] + p[1]*q[1] + p[2]*q[2];
 const add = (p, q, t=1) => [p[0]+q[0]*t, p[1]+q[1]*t, p[2]+q[2]*t];
@@ -97,7 +98,7 @@ export function createSearch(plan) {
 
   // 동일 해발의 카메라 위치를 가정하고, 전경에서 천체 반대쪽으로 광선을 역추적.
   function solve(s, dx, dy) {
-    if (s.altitude < -1.1) return null;
+    if (s.altitude < minCandidateAltitude) return null;
     const u = Math.tan(dx*rad), v = Math.tan(dy*rad);
     const norm = Math.hypot(1,u,v);
     let f = s.direction, vertical = up, toBody = s.direction, point;
@@ -160,7 +161,7 @@ export function createSearch(plan) {
   }
   function candidate(s) {
     const center = solve(s,x,y);
-    if (center || !tol || s.altitude < -1.1) return center;
+    if (center || !tol || s.altitude < minCandidateAltitude) return center;
     let closest = null;
     for (let i=0;i<8;i++) {
       const pt = solve(s,...offset(s,i,8));
