@@ -49,6 +49,18 @@ test("지원하지 않는 기준과 좌표 범위, 불완전한 타원은 거부
   }
 });
 
+test("화면 배치를 바꿔도 같은 목표의 촬영지는 이동하지 않는다", () => {
+  const target = { ...plan, offsetYDeg:4 };
+  assert.throws(() => createSearch(target), /화각/);
+  const wide = createSearch({ ...target, focalLengthMm:100 });
+  const shifted = createSearch({ ...target, frameY:200/3 });
+  const sky = wide.sky(sample);
+  const point = wide.candidate(sky);
+  assert.ok(point);
+  assert.deepEqual(shifted.candidate(sky).ll, point.ll);
+  assert.ok(shifted.inspect(sky, point.ll).matched);
+});
+
 test("진북 양쪽 경계는 포함하고 촬영 방향과 천체 간격은 따로 판정한다", () => {
   const settings = {...plan,target:"M31",offsetXDeg:1};
   for (const az of [359,1,5,355,6,180]) {

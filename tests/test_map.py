@@ -450,6 +450,25 @@ class MapTests(unittest.TestCase):
             expect(self.q("#summary")).to_contain_text(name)
             self.q("#edit").click()
 
+    def test_frame_placement_keeps_gap_and_restores(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("4")
+        expect(self.q("#marker")).to_be_hidden()
+        self.q("#placeFront").click()
+        frame = self.q("#frame")
+        size = frame.bounding_box()
+        frame.click(position={"x": size["width"] / 3, "y": size["height"] * 2 / 3})
+        expect(self.q("#marker")).to_be_visible()
+        self.assertAlmostEqual(float(self.q("[name=frameX]").input_value()), 100 / 3, delta=0.5)
+        self.q("[name=frameY]").fill("66.6667")
+        self.page.reload()
+        expect(self.q("[name=frameY]")).to_have_value("66.6667")
+        expect(self.q("#marker")).to_be_visible()
+        self.q("#resetFront").click()
+        expect(self.q("#marker")).to_be_hidden()
+        expect(self.q("[name=offsetXDeg]")).to_have_value("0")
+        expect(self.q("[name=offsetYDeg]")).to_have_value("4")
+
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
         lens = self.q('[name="focalLengthMm"]')
@@ -663,6 +682,7 @@ class MapTests(unittest.TestCase):
 
     def test_custom_target_file_round_trip(self):
         self.settings()
+        self.q("[name=frameY]").fill("66.6667")
         self.q("[name=target]").select_option("custom")
         self.q("[name=raUnit]").select_option("degrees")
         for key, value in (("targetName", "남쪽 별"), ("ra", "150"), ("dec", "−00:30"),
@@ -673,6 +693,7 @@ class MapTests(unittest.TestCase):
         with self.page.expect_download(timeout=5000) as download:
             self.q("#exportPlan").click()
         self.q("[name=target]").select_option("moon")
+        self.q("[name=frameY]").fill("50")
         self.page.reload()
         expect(self.q("#angles")).to_contain_text("10.29°", timeout=READY_MS)
         self.q("#planFiles summary").click()
@@ -680,6 +701,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#fileChanges")).to_contain_text("−00:30")
         self.q("#applyPlan").click()
         expect(self.q("[name=targetName]")).to_have_value("남쪽 별")
+        expect(self.q("[name=frameY]")).to_have_value("66.6667")
         expect(self.q("[name=raUnit]")).to_have_value("degrees")
         expect(self.q("[name=ra]")).to_have_value("150")
         expect(self.q("[name=dec]")).to_have_value("−00:30")
