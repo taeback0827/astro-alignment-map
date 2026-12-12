@@ -12,6 +12,18 @@ const plan = {
 const times = localMinutes("2026-12-20","Asia/Tokyo");
 const sample = times[72].time;
 
+test("화면 배치를 바꿔도 같은 목표의 촬영지는 이동하지 않는다", () => {
+  const target = { ...plan, offsetYDeg:4 };
+  assert.throws(() => createSearch(target), /화각/);
+  const wide = createSearch({ ...target, focalLengthMm:100 });
+  const shifted = createSearch({ ...target, frameY:200/3 });
+  const sky = wide.sky(sample);
+  const point = wide.candidate(sky);
+  assert.ok(point);
+  assert.deepEqual(shifted.candidate(sky).ll, point.ll);
+  assert.ok(shifted.inspect(sky, point.ll).matched);
+});
+
 test("현지 날짜, 자정, 서머타임 누락과 중복", () => {
   assert.equal(sample.toISOString(), "2026-12-19T16:12:00.000Z");
   assert.equal(times.length,1440);

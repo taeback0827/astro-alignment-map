@@ -1,6 +1,6 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
-import { localMinutes } from "./alignment.mjs";
+import { framing as cameraFraming, localMinutes } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
@@ -511,6 +511,7 @@ async function load() {
     else $("#depthInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
   });
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
+  const lens = cameraFraming(plan);
   const editor = moon && {
     single: $("#editPhoto"),
     mount(dialog, entries, reopen) {
@@ -568,7 +569,7 @@ async function load() {
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
-    const point = project(site, { az: result.azimuth, alt: result.altitude }, focal);
+    const point = project(site, { az: result.azimuth, alt: result.altitude }, focal, lens);
     if (!point) return {};
     const x = 50 + 100 * point[0] / width;
     const y = 50 + 100 * point[1] / heightMm;
@@ -577,7 +578,10 @@ async function load() {
   function paint(canvas, i, minute, refresh) {
     const r = frames.get(minute)[i];
     const a = r.anchor ?? sites[i];
-    canvas.closest(".photo").classList.toggle("obscured", a.foreground === "가림");
+    const photo = canvas.closest(".photo");
+    photo.classList.toggle("obscured", a.foreground === "가림");
+    photo.style.setProperty("--frame-x", `${plan.frameX ?? 50}%`);
+    photo.style.setProperty("--frame-y", `${plan.frameY ?? 50}%`);
     canvas.hidden = !a.observer;
     if (canvas.hidden) return r.state === "반경 밖" ? "반경 밖 · 윤곽 미검사" : "카메라 또는 기준점 자료 부족 · 윤곽 미확인";
     const scale = 960 / Math.max(width, heightMm);
@@ -586,7 +590,7 @@ async function load() {
     const ctx = canvas.getContext("2d");
     const x0 = canvas.width / 2, y0 = canvas.height / 2;
     ctx.translate(x0, y0);
-    const pixel = direction => project(a, direction, focal * scale);
+    const pixel = direction => project(a, direction, focal * scale, lens);
     ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -603,7 +607,7 @@ async function load() {
     else ctx.stroke();
     let scene = layers.get(canvas);
     if (scene?.anchor !== a) {
-      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale) };
+      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens) };
       layers.set(canvas, scene);
     }
     ctx.drawImage(scene.layer, -x0, -y0);
@@ -636,7 +640,7 @@ async function load() {
       }).catch(reportError);
       return "시선 방향 표고를 읽는 중";
     }
-    return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
+    return `${r.frame} · ${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
   function errors(r) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;

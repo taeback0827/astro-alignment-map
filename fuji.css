@@ -79,8 +79,9 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .plane::after, .plane span, .plane b {
   position: absolute; transform: translate(-50%, -50%); border-radius: 50%;
 }
+.photo::after, .plane::after { left: var(--frame-x, 50%); top: var(--frame-y, 50%); }
 .plane::after {
-  content: ""; left: 50%; top: 50%; width: 22px; height: 22px;
+  content: ""; width: 22px; height: 22px;
   background: linear-gradient(white, white) center / 2px 100% no-repeat,
     linear-gradient(white, white) center / 100% 2px no-repeat;
 }

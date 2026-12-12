@@ -1,4 +1,4 @@
-import { inDirection } from "./alignment.mjs";
+import { framing, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
 import { foregroundAngles } from "./alignment.mjs";
 
@@ -454,7 +454,7 @@ export function buildingText(check, site, result) {
     (check.hit && !check.center.hit ? ` ${details(check.hit)}` : "");
 }
 
-function m31Outline(plan, site, azimuth, h, da, f, limit) {
+function m31Outline(plan, site, azimuth, h, da, f, limit, lens) {
   const { a, ax, ay, bx, by } = m31Axes(site, azimuth, h);
 
   // 중심 + 장축 cos(t) + 단축 sin(t). 네 프레임 경계까지의 여유 최솟값은
@@ -463,9 +463,9 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
     const horizontal = depth * Math.cos(h) - up * Math.sin(h);
     const vertical = depth * Math.sin(h) + up * Math.cos(h);
     const ahead = horizontal * Math.cos(da) - right * Math.sin(da);
-    return [horizontal * Math.sin(da) + right * Math.cos(da),
+    return lens.rotate(horizontal * Math.sin(da) + right * Math.cos(da),
       vertical * Math.cos(f) - ahead * Math.sin(f),
-      vertical * Math.sin(f) + ahead * Math.cos(f)];
+      vertical * Math.sin(f) + ahead * Math.cos(f));
   }
   const center = camera(0, 0, 1);
   const major = camera(ax, ay, 0);
@@ -562,7 +562,7 @@ export function alignment(plan, site, date, position, columns = []) {
   const da = (azimuth - site.az) * rad;
   const h = altitude * rad;
   const f = site.alt * rad;
-  // 광축은 전경, 카메라의 위쪽은 천정 방향. 센서 두 축에 각각 투영한다.
+  // 정렬 오차와 접촉은 광축과 무관하게 전경 기준으로 계산한다.
   const forward = Math.sin(h) * Math.sin(f) + Math.cos(h) * Math.cos(f) * Math.cos(da);
   const right = Math.cos(h) * Math.sin(da);
   const up = Math.sin(h) * Math.cos(f) - Math.cos(h) * Math.sin(f) * Math.cos(da);
@@ -571,6 +571,17 @@ export function alignment(plan, site, date, position, columns = []) {
   const result = { azimuth, altitude, x, y, state: "불일치" };
   const outline = plan.mode === "outline";
   const radius = moon ? Math.asin(1737.4 / (dist * Astronomy.KM_PER_AU)) / rad : 0;
+  const lens = framing(plan);
+  const [u, v, depth] = lens.rotate(right, up, forward);
+  result.frameYDeg = Math.atan2(v, depth) / rad;
+  // 중심 방향과 안쪽 단위 법선의 내적은 경계면까지 각거리의 사인이다.
+  function margin(size, axis) {
+    const slope = size / (2 * plan.focalLengthMm);
+    return (slope * depth - Math.abs(axis)) / Math.hypot(1, slope);
+  }
+  const clearance = Math.min(margin(plan.sensorWidthMm, u), margin(plan.sensorHeightMm, v));
+  result.frame = depth <= 0 || clearance < 0 ? "중심 화면 밖" :
+    clearance < Math.sin(radius * rad) ? "원반 일부 잘림" : "화면 안";
   const target = moon && plan.placement ? moonTarget(plan, radius) :
     { x: plan.offsetXDeg, y: plan.offsetYDeg, gap: 0 };
   const dx = Math.abs(x - target.x);
@@ -620,23 +631,15 @@ export function alignment(plan, site, date, position, columns = []) {
     return result;
   }
   if (forward <= 0 || !matches || !inDirection(site.az, plan.direction)) return result;
-  // 중심 방향과 안쪽 단위 법선의 내적은 경계면까지 각거리의 사인이다.
-  // 축마다 절댓값을 써서 마주 보는 두 면 중 가까운 쪽을 검사한다.
-  const edge = outline ? Math.sin(radius * rad) : 0;
-  function margin(size, axis) {
-    const slope = size / (2 * plan.focalLengthMm);
-    return (slope * forward - Math.abs(axis)) / Math.hypot(1, slope);
-  }
-  if (margin(plan.sensorWidthMm, right) < edge ||
-      margin(plan.sensorHeightMm, up) < edge) return result;
+  if (result.frame === "중심 화면 밖" || (outline && result.frame === "원반 일부 잘림")) return result;
   const overlap = moon && result.overlap;
   const limit = skyLimit(site);
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
-  const sky = !moon && outline ? m31Outline(plan, site, azimuth, h, da, f, limit)
+  const sky = !moon && outline ? m31Outline(plan, site, azimuth, h, da, f, limit, lens)
     : site.scene ? {} : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
-  if (sky.state) return { ...result, ...sky };
+  if (sky.state) return { ...result, ...sky, frame: sky.state };
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";
   if (site.scene) return { ...result, state, error };
   const { trace } = sky;

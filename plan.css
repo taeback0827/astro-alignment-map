@@ -88,10 +88,16 @@ input, select {
   cursor: crosshair;
   touch-action: none;
 }
+#frame.placing {
+  background-image: linear-gradient(to right, #ffffff66 1px, transparent 1px),
+    linear-gradient(#ffffff66 1px, transparent 1px), linear-gradient(#123344, #417782);
+  background-size: calc(100% / 3) 100%, 100% calc(100% / 3), cover;
+}
+#placeFront[aria-pressed=false] { color: #00645e; background: white; border: 1px solid; }
 #frame::before, #frame::after {
   content: "";
   position: absolute;
-  inset: 50% auto auto 50%;
+  inset: var(--frame-y) auto auto var(--frame-x);
   transform: translate(-50%, -50%);
   width: 26px;
   height: 2px;
