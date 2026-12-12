@@ -1815,12 +1815,21 @@ class MapTests(unittest.TestCase):
         self.q("#corners button").first.click()
         self.q("#delftTime").click()
         self.open_map("fuji.html")
+        # 계산이 끝날 때까지 기다리지 않고 예제 클릭과 같은 이벤트에서 편집 가능 여부를 확인한다.
+        self.q("#sample").evaluate("""button => button.addEventListener("click", () => {
+            const vertex = document.querySelector("#vertex");
+            vertex.focus();
+            window.vertexFocused = document.activeElement === vertex;
+        }, {once: true})""")
         self.q("#sample").click()
+        self.assertTrue(self.page.evaluate("window.vertexFocused"), "윤곽 계산 중 꼭짓점 선택 불가")
         shape = "JSON.parse(localStorage.shootingPlan).shape"
         self.q("#vertex").select_option("0")
         self.q("#z").fill("11")
         self.q("#z").press("Tab")
-        self.assertEqual(self.page.evaluate(shape)["source"], "3dbag")
+        edited = self.page.evaluate(shape)
+        self.assertEqual(edited["source"], "3dbag")
+        self.assertEqual(edited["vertices"][0][2], 11)
         self.page.evaluate("""() => {
             const plan = JSON.parse(localStorage.shootingPlan);
             const [a, b] = plan.shape.vertices;
@@ -1830,7 +1839,8 @@ class MapTests(unittest.TestCase):
             plan.options.points.find(p => p.active).shape = plan.shape;
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
-        self.page.reload()
+        self.page.reload(wait_until="commit")
+        self.map_ready()
         self.q("#vertex").select_option("2")
         self.q("#measureKind").select_option("difference")
         self.q("#reference").select_option("0")
@@ -1847,7 +1857,8 @@ class MapTests(unittest.TestCase):
         self.assertEqual(saved["index"], 2)
         self.assertEqual(saved["vertexData"][1]["source"], "3dbag")
         for _ in range(2):
-            self.page.reload()
+            self.page.reload(wait_until="commit")
+            self.map_ready()
             self.q("#vertex").select_option("2")
             expect(self.q("#memo")).to_have_value("장식물 끝")
             expect(self.q("#accuracy")).to_have_value("0.03")
