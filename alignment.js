@@ -45,6 +45,7 @@ function elevation(angle, height, eye) {
 
 // 전경 자체는 제외하되 마지막 30 m 미만 구간도 검사한다.
 function sight(site, az, alt, limit, checkTargetCell) {
+  if (site.buildingTrace) return site.buildingTrace(az, alt, limit, checkTargetCell);
   const phi = site.lat * rad;
   const bearing = az * rad;
   const end = limit - 0.01;
@@ -58,9 +59,14 @@ function sight(site, az, alt, limit, checkTargetCell) {
       Math.cos(a) - Math.sin(phi) * Math.sin(lat)) / rad;
     const h = site.height(lat / rad, lon);
     if (!Number.isFinite(h)) return { state: "자료 부족", lastM: m, reason: "표고 누락" };
+    const same = site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
+    if (same && site.sampled && checkTargetCell) {
+      site.uncertain = true;
+      continue;
+    }
     if (elevation(a, h, site.eye) >= alt) {
       // 같은 표고 셀에서는 전경과 앞쪽 장애물을 식별할 수 없다.
-      if (checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell) {
+      if (checkTargetCell && same) {
         return { state: "자료 부족", lastM: m, reason: "전경과 같은 표고 셀" };
       }
       return { state: "가림", lastM: m, reason: "첫 가림 표본" };
@@ -82,7 +88,7 @@ export function viewpoint(plan, lat, lon, height) {
   const az = (Math.atan2(east, north) / rad + 360) % 360;
   const alt = elevation(arc, plan.elevationM, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
-  const site = { lat, lon, height, eye, distance, az, alt, targetCell };
+  const site = { lat, lon, height, eye, distance, az, alt, targetCell, sampled: !!plan.shape };
   if (distance > plan.radiusKm * 1000) site.foreground = "반경 밖";
   else if (![eye, distance, az, alt].every(Number.isFinite) || distance < 1 ||
       (targetCell != null && height.cellAt(lat, lon) === targetCell)) site.foreground = "자료 부족";
@@ -147,12 +153,17 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
   if (missing) return { state: "자료 부족", trace: missing };
 }
 
-export function alignment(plan, site, date) {
-  if (!site.observer) return { state: site.foreground };
-  const moon = plan.target === "moon";
-  const body = moon ? Astronomy.Body.Moon : Astronomy.Body.Star1;
+export function skyPosition(plan, site, date) {
+  const body = plan.target === "moon" ? Astronomy.Body.Moon : Astronomy.Body.Star1;
   const eq = Astronomy.Equator(body, date, site.observer, true, true);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
+  return { azimuth, altitude, dist: eq.dist };
+}
+
+export function alignment(plan, site, date, sky) {
+  if (!site.observer) return { state: site.foreground };
+  const moon = plan.target === "moon";
+  const { azimuth, altitude, dist } = sky ?? skyPosition(plan, site, date);
   const da = (azimuth - site.az) * rad;
   const h = altitude * rad;
   const f = site.alt * rad;
@@ -166,7 +177,7 @@ export function alignment(plan, site, date) {
   const dy = Math.abs(y - plan.offsetYDeg);
   const result = { azimuth, altitude, x, y, state: "불일치" };
   const outline = plan.mode === "outline";
-  const radius = moon ? Math.asin(1737.4 / (eq.dist * Astronomy.KM_PER_AU)) / rad : 0;
+  const radius = moon ? Math.asin(1737.4 / (dist * Astronomy.KM_PER_AU)) / rad : 0;
   let error = Math.hypot(dx, dy);
   let matches = dx <= plan.toleranceDeg && dy <= plan.toleranceDeg;
   if (moon) {
