@@ -118,6 +118,20 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #scan { width: auto; padding: 8px 14px; margin-top: 12px; word-break: keep-all; }
 #precision { line-height: 1.7; font-variant-numeric: tabular-nums; }
 #precision:not(:empty) { margin-top: 8px; }
+#burst { margin-top: 16px; border-top: 1px solid #cadbd8; font-variant-numeric: tabular-nums; }
+#shutter { align-items: end; }
+#shutter label { display: grid; gap: 4px; flex: 1 0 7em; }
+#shutter input, #shutter select { width: 100%; box-sizing: border-box; min-height: 44px; }
+#shutter button { width: auto; padding-inline: 16px; }
+#sequence { line-height: 1.7; overflow-wrap: anywhere; }
+#sequence strong { display: block; color: #00534e; }
+#sequence .gap { font-size: 14px; color: #465f62; }
+#sequence .photo, #sequence > canvas { display: inline-block; vertical-align: middle; margin-top: 8px; border-radius: 8px; }
+#sequence .photo:has(+ canvas) { width: 58%; margin-right: 2%; }
+#sequence > canvas { width: 40%; background: linear-gradient(#102c40, #426977); }
+@media (max-width: 600px) {
+  #sequence .photo:has(+ canvas), #sequence > canvas { width: 100%; margin-right: 0; }
+}
 .section-view { margin: 14px 0; font-size: 14px; line-height: 1.65; text-align: left; word-break: keep-all; }
 .section-view summary { padding: 11px 0; cursor: pointer; font-weight: bold; color: #00534e; }
 .section-view label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-right: 12px; }
