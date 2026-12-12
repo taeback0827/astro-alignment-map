@@ -221,8 +221,11 @@ if (form) {
     if (frame.hidden) {
       if (points.state.points.length > 1) {
         errors.push("입력 중인 값은 저장하지 않았습니다. 마지막으로 저장한 전경 목록은 유지됩니다.");
-      } else if (!shape) {
+      } else if (!shape && event?.detail?.roof === null) {
+        stored = false;
         try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
+      } else if (stored) {
+        errors.push("입력 중인 값은 저장하지 않았습니다. 새로고침하면 마지막으로 저장한 계획을 불러옵니다.");
       }
       angles.textContent = "";
       result.textContent = errors.join(" ");
@@ -328,7 +331,7 @@ if (form) {
     event.preventDefault();
     update();
     if (!currentPlan) {
-      form.querySelector(":invalid")?.focus();
+      fields.find(field => !field.validity.valid)?.focus();
       return;
     }
     const selected = points.state.points.filter(p => p.active);
