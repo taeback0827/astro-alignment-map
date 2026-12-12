@@ -863,6 +863,40 @@ class MapTests(unittest.TestCase):
         self.page.reload()
         check("복원", 1, "15:00", "건물 가림 · 33689")
 
+    def test_roof_picker_keeps_lower_point(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#roofPicker summary").click()
+        self.q("#roofPitch").fill("90")
+        view = self.q("#roofView")
+        box = view.bounding_box()
+        view.click(position={"x": box["width"] * (300 - 7.548 * 2.6) / 600,
+                             "y": box["height"] * (170 - 24.518 * 2.6) / 340})
+        choices = self.q("#roofChoices button")
+        expect(choices.filter(has_text="33690 꼭짓점")).to_contain_text("11.006")
+        choices.filter(has_text="33689 꼭짓점").click()
+        self.q("#delftTime").click()
+        self.q("#roofYaw").fill("90")
+        self.q("#roofZoom").fill("3")
+        self.q("#cameras button").nth(4).click()
+        expect(self.q("#roofFixed")).to_contain_text("건물 가림 · 33690")
+        self.q("#roofZoom").fill("1")
+        self.page.reload()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33689")
+        point = self.page.evaluate("JSON.parse(localStorage.shootingPlan).options.points[0]")
+        self.assertEqual((point["number"], point["roof"]["id"], point["roof"]["point"]),
+                         (1, "33689", [-7.548, 24.518, 10.771]))
+        self.page.evaluate("""() => {
+          const plan = JSON.parse(localStorage.shootingPlan);
+          plan.options.points[0].roof.source = '다른 판본';
+          localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        expect(self.q("#result")).to_contain_text("다시 확인")
+        expect(self.q("#inspection")).to_be_hidden()
+        self.q("#corners button").nth(2).click()
+        expect(self.q("#sightline")).to_contain_text("건물 가림 · 33689")
+
     def test_roof_plan_and_visibility(self):
         self.settings()
         self.q('[name="foreground"]').select_option("building")
@@ -1866,6 +1900,44 @@ class MapTests(unittest.TestCase):
             self.assertEqual(active[key], saved[key])
         self.assertAlmostEqual((saved["latitude"] - 35.345) * 111195, 782.5, delta=0.1)
         self.assertAlmostEqual(saved["elevationM"], 1.65, delta=0.01)
+
+    def test_ridge_pixels(self):
+        self.settings()
+        for tilt in (0, 30):
+            with self.subTest(tilt=tilt):
+                error, gap = self.page.evaluate("""async tilt => {
+                    const { silhouette } = await import("./silhouette.js");
+                    const rad = Math.PI / 180, earth = 6371000, focal = 960 * 200 / 36;
+                    const sin = Math.sin(tilt * rad), cos = Math.cos(tilt * rad);
+                    // 적도에서 3 km 떨어진 능선이 센서의 y = -x - 0.5에 놓이도록
+                    // 방위별 높이를 정한다. 가운데 24열은 표고가 없다.
+                    function height(lat, lon) {
+                        const t = Math.sin(lon * rad) / Math.tan(lat * rad);
+                        const x = t * (focal * cos - 0.5 * sin) / (1 + t * sin);
+                        if (Math.abs(x) < 12) return NaN;
+                        const a = 3000 / earth;
+                        if (Math.abs(Math.cos(lat * rad) * Math.cos(lon * rad) - Math.cos(a)) > 1e-10)
+                            return -1000;
+                        const y = -x - 0.5;
+                        const slope = (focal * sin - y * cos) / Math.hypot(x, focal * cos + y * sin);
+                        return earth / (Math.cos(a) - slope * Math.sin(a)) - earth;
+                    }
+                    const site = { lat: 0, lon: 0, az: 0, alt: tilt, eye: 0, distance: 3000, height };
+                    const { layer } = silhouette(site, 960, 640, focal);
+                    const pixels = layer.getContext("2d").getImageData(0, 0, 960, 640).data;
+                    const alpha = (col, row) => pixels[4 * (row * 960 + col) + 3];
+                    let error = 0;
+                    for (let col = 180; col < 780; col++) {
+                        if (Math.abs(col - 479.5) < 14) continue;
+                        let row = 0;
+                        while (row < 640 && !alpha(col, row)) row++;
+                        error = Math.max(error, Math.abs(row - (799 - col)));
+                    }
+                    return [error, Math.max(...Array.from({length: 640}, (_, y) => alpha(480, y)))];
+                }""", tilt)
+                self.assertLessEqual(error, 1)
+                self.assertGreater(gap, 0)
+                self.assertLess(gap, 255)
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)
