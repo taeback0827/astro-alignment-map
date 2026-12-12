@@ -371,6 +371,33 @@ class MapTests(unittest.TestCase):
         self.q("#saved-sites button").first.click()
         expect(self.q("#add-site")).to_be_disabled()
 
+    def test_lake_retry_after_unavailable_data(self):
+        pending = []
+        self.page.route("**/examples/lakeside.json", lambda route: pending.append(route))
+        with self.page.expect_request("**/examples/lakeside.json"):
+            self.page.goto(self.root)
+        expect(self.q("#map")).to_be_hidden()
+        expect(self.q("#minute")).to_be_hidden()
+        expect(self.q("#fixed")).to_be_hidden()
+        pending[0].fulfill(status=503)
+        retry = self.page.get_by_role("button", name="다시 시도")
+        expect(retry).to_be_visible()
+        self.errors.remove(f"503 {self.root}examples/lakeside.json")
+        expect(self.q("#load-message")).to_contain_text("503")
+        expect(self.q("#map")).to_be_hidden()
+        expect(self.q("#preview")).to_be_hidden()
+        expect(self.q("#access")).to_be_hidden()
+        with self.page.expect_request("**/examples/lakeside.json"):
+            retry.press("Enter")
+        expect(retry).to_be_disabled()
+        pending[1].fulfill(json=self.data)
+        self.map_ready()
+        expect(self.q("#minute")).to_be_focused()
+        expect(self.q("output[for=minute]")).to_have_text("20:10")
+        expect(self.q("#location")).to_contain_text("전망대")
+        expect(self.q("#places [data-site=deck]")).to_have_count(1)
+        self.assertEqual(len(pending), 2)
+
     def test_missing_empty_and_corrupt_frame(self):
         def serve(route):
             route.fulfill(json=self.data)
@@ -389,6 +416,10 @@ class MapTests(unittest.TestCase):
             self.minute(15)
             expect(self.q("#status")).to_have_text(status)
             expect(self.q("#preview figcaption")).to_contain_text(status)
+            expect(self.q("#availability")).to_contain_text(status)
+            expect(self.q("#availability button")).to_contain_text("20:16")
+            if variant == "bad":
+                expect(self.q("#availability")).to_contain_text("자료를")
             expect(self.q("#area")).to_have_attribute("points", "")
             expect(self.q("#path-info")).to_be_hidden()
             expect(self.q("#windows button")).to_have_count(2)
@@ -1000,6 +1031,46 @@ class MapTests(unittest.TestCase):
         expect(samples).to_have_count(0)
         expect(hits).to_contain_text("미검사")
 
+    def test_departure_follows_coordinates(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#journey summary").click()
+        self.q("#departure").fill("00:50")
+        sites = self.q("#destinations section")
+        fixed = sites.first
+        travel = fixed.locator("input").first
+        expect(fixed).to_contain_text("이동 시간 미확인")
+        travel.fill("0")
+        expect(fixed).to_contain_text("준비 완료 00:58")
+        travel.fill("15")
+        fixed.locator("input").last.fill("현장 답사")
+        expect(fixed).to_contain_text("목표 01:12보다 1분 늦음")
+        expect(fixed).to_contain_text("종료 01:13까지 0분 남음")
+        self.q("#fixCandidate").click()
+        expect(sites).to_have_count(1)
+        self.q("#forward").click()
+        expect(sites).to_have_count(2)
+        expect(fixed).to_contain_text("이동 15분 (현장 답사)")
+        expect(fixed).to_contain_text("출발 마감 00:50")
+        expect(sites.last).to_contain_text("이동 시간 미확인")
+        expect(sites.last.locator("input").last).to_have_value("")
+        travel.fill("16")
+        expect(fixed).to_contain_text("종료 01:13까지 1분 부족")
+        closed = {"kind": "closed", "zone": "고정 위치", "source": "합성 통제",
+                  "points": [[35.335, 138.896], [35.336, 138.896], [35.336, 138.897], [35.335, 138.897]],
+                  "from": "2026-12-20T01:13+09:00", "until": "2026-12-20T01:14+09:00"}
+        self.q("#accessFile").set_input_files({"name": "closed.json", "mimeType": "application/json",
+                                               "buffer": json.dumps([closed]).encode()})
+        expect(fixed).to_contain_text("추천 제외 · 출입 통제")
+        expect(fixed).to_contain_text("1분 부족")
+        expect(sites.last).to_contain_text("접근 미확인")
+        travel.fill("0")
+        expect(fixed).to_contain_text("추천 제외 · 출입 통제")
+        expect(fixed).to_contain_text("15분 여유")
+        self.q("#previous").click()
+        expect(fixed).to_contain_text("접근 미확인")
+
     def test_compare_wait_and_distance_from_same_pin(self):
         self.settings()
         self.q("#overlap").click()
@@ -1182,6 +1253,63 @@ class MapTests(unittest.TestCase):
         expect(self.q("#when")).to_have_text("01:11")
         expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
         expect(self.q("#pinText")).to_contain_text("구도 일치")
+
+    def test_cancel_dates_and_ignore_late_day(self):
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#dates summary").click()
+        self.q("#dates [name=from]").fill("2026-12-19")
+        self.q("#dates [name=until]").fill("2026-12-21")
+        # 첫 결과를 표시한 다음 날짜의 계산 재개를 보류한다.
+        self.page.evaluate("""() => {
+            const timer = window.setTimeout;
+            window.setTimeout = (fn, delay, ...args) => {
+                if (delay === 0 && document.querySelector("#dateProgress").textContent.includes("1/3")) {
+                    window.setTimeout = timer;
+                    window.releaseDay = () => fn(...args);
+                    return 0;
+                }
+                return timer(fn, delay, ...args);
+            };
+        }""")
+        apply = self.q("#dates form button").first
+        apply.click()
+        progress = self.q("#dateProgress")
+        expect(progress).to_contain_text("1/3일 완료")
+        self.q("#geo .leaflet-control-zoom-out").click()
+        self.q("#cancelDates").click()
+        expect(progress).to_contain_text("취소")
+        expect(progress).to_contain_text("미검사 2일: 2026-12-20, 2026-12-21")
+        expect(self.q("#ranges .dayRow")).to_have_count(1)
+        expect(self.q("#ranges")).to_contain_text("2026-12-19")
+        self.q("#dates [name=from]").fill("2026-12-22")
+        self.q("#dates [name=until]").fill("")
+        apply.click()
+        expect(progress).to_contain_text("1/1일 완료")
+        self.page.evaluate("window.releaseDay()")
+        expect(self.q("#dayMap button")).to_have_text(["2026-12-22"])
+        expect(self.q("#ranges .dayRow")).to_have_count(1)
+        expect(self.q("#ranges")).to_contain_text("2026-12-22")
+        expect(progress).to_contain_text("1/1일 완료")
+
+    def test_cancel_terrain_and_restart(self):
+        self.settings()
+        self.q("#calculate").click()
+        self.page.evaluate("""() => {
+            window.pendingTiles = [];
+            window.fetch = (url, {signal}) => new Promise((resolve, reject) => {
+                pendingTiles.push(signal);
+                signal.addEventListener("abort", () => reject(signal.reason));
+            });
+        }""")
+        self.inspect_default_area()
+        self.q("#cancelSurvey").click()
+        expect(self.q("#surveyProgress")).to_contain_text("미검사 77곳")
+        self.assertTrue(self.page.evaluate("pendingTiles.length > 0 && pendingTiles.every(s => s.aborted)"))
+        self.page.evaluate("tile => window.fetch = async () => new Response(tile)", FLAT_DEM)
+        self.q("#runSurvey").click()
+        expect(self.q("#surveyProgress")).to_contain_text("77/77곳 완료")
+        expect(self.q("#geo .sample")).to_have_count(77)
 
     def test_date_map_and_exact_pin(self):
         self.settings()
