@@ -50,6 +50,19 @@
           <input name="errorM" type="number" min="0" step="any" placeholder="미확인">
         </label>
       </form>
+      <div id="phase" hidden>
+        <div class="tools">
+          <label><input type="checkbox" id="filterPhase"> 달 모양으로 좁히기</label>
+          <label>밝은 면적 최소 (%) <input id="phaseMin" type="number" min="0" max="100" step="any" value="0" required disabled></label>
+          <label>최대 (%) <input id="phaseMax" type="number" min="0" max="100" step="any" value="100" required disabled></label>
+          <select id="trend" aria-label="달의 변화" disabled>
+            <option value="">차고 기움 모두</option>
+            <option value="waxing">차오름</option>
+            <option value="waning">기울어감</option>
+          </select>
+          <label hidden><input type="checkbox" id="brightOnly"> 밝은 호에만 접촉</label>
+        </div>
+      </div>
       <details id="dates"></details>
       <div class="tools" id="dayMap"></div>
       <button id="checkDates" hidden>고정 위치의 날짜별 시간대 찾기</button>
