@@ -413,9 +413,9 @@ function m31Axes(site, azimuth, h) {
   return { a, ax, ay, bx, by };
 }
 
-export function skyEdge(site, result, t) {
+export function skyEdge(site, result, t, scale = 1) {
   const h = result.altitude * rad;
-  const r = Math.tan(result.radiusDeg * rad);
+  const r = scale * Math.tan(result.radiusDeg * rad);
   const { ax, ay, bx, by } = result.radiusDeg ? { ax: r, ay: 0, bx: 0, by: r }
     : m31Axes(site, result.azimuth, h);
   const right = ax * Math.cos(t) + bx * Math.sin(t);
@@ -493,6 +493,23 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
   return { trace };
 }
 
+// 달 중심의 접평면에서 오른쪽부터 위로 잰 태양 방향과 달에서 본 위상각.
+export function moonLight(moon, sun, phase) {
+  const d = (sun.azimuth - moon.azimuth) * rad;
+  const h = moon.altitude * rad, s = sun.altitude * rad;
+  const along = Math.cos(s) * Math.cos(d);
+  const x = Math.cos(s) * Math.sin(d);
+  const y = Math.sin(s) * Math.cos(h) - along * Math.sin(h);
+  const z = Math.sin(s) * Math.sin(h) + along * Math.cos(h);
+  const towardObserver = moon.dist / sun.dist - z;
+  const fraction = (1 + towardObserver / Math.hypot(x, y, towardObserver)) / 2;
+  return {
+    fraction,
+    angle: fraction === 0 || fraction === 1 ? null : Math.atan2(y, x),
+    trend: phase === 0 || phase === 180 ? null : phase < 180 ? "waxing" : "waning",
+  };
+}
+
 export function bodyPosition(body, site, date) {
   const eq = Astronomy.Equator(body, date, site.observer, true, true);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
@@ -500,7 +517,10 @@ export function bodyPosition(body, site, date) {
 }
 
 export function skyPosition(plan, site, date) {
-  return bodyPosition(plan.target === "moon" ? Astronomy.Body.Moon : Astronomy.Body.Star1, site, date);
+  if (plan.target !== "moon") return bodyPosition(Astronomy.Body.Star1, site, date);
+  const moon = bodyPosition(Astronomy.Body.Moon, site, date);
+  moon.light = moonLight(moon, bodyPosition(Astronomy.Body.Sun, site, date), Astronomy.MoonPhase(date));
+  return moon;
 }
 
 export function moonTarget(plan, radius) {
@@ -554,13 +574,13 @@ export function contourContact({ azimuth, altitude, radiusDeg }, columns) {
     const up = Math.cos(r) * Math.sin(h) + Math.sin(r) * Math.sin(angle) * Math.cos(h);
     return { az: azimuth + Math.atan2(east, across) / rad, alt: Math.atan2(up, Math.hypot(east, across)) / rad };
   };
-  return { gap: distance - radiusDeg, edge: direction(radiusDeg * rad), point: direction(distance * rad) };
+  return { gap: distance - radiusDeg, angle, edge: direction(radiusDeg * rad), point: direction(distance * rad) };
 }
 
 export function alignment(plan, site, date, position, columns = []) {
   if (!site.observer) return { state: site.foreground };
   const moon = plan.target === "moon";
-  const { azimuth, altitude, dist } = position ?? skyPosition(plan, site, date);
+  const { azimuth, altitude, dist, light } = position ?? skyPosition(plan, site, date);
   const da = (azimuth - site.az) * rad;
   const h = altitude * rad;
   const f = site.alt * rad;
@@ -588,6 +608,7 @@ export function alignment(plan, site, date, position, columns = []) {
       forward * Math.cos(r) - vertical * Math.sin(r)) / rad;
     const epsilon = 1e-10; // 경계에서 삼각함수 반올림 오차(도)
     result.radiusDeg = radius;
+    result.light = light;
     result.target = target;
     result.separationDeg = separation;
     result.overlap = separation <= radius + epsilon;
@@ -609,6 +630,17 @@ export function alignment(plan, site, date, position, columns = []) {
     } else if (!plan.moonCriterion && !outline && plan.offsetXDeg === 0 && plan.offsetYDeg === 0) {
       // 판정 기준을 지정하지 않은 기존 호출의 중심 겹침 조건.
       matches &&= result.overlap;
+    }
+    const filter = plan.phaseFilter;
+    if (filter) {
+      const percent = light.fraction * 100;
+      result.phaseExcluded = percent < filter.min || percent > filter.max ||
+        !!filter.trend && light.trend !== filter.trend;
+    }
+    const angle = plan.moonCriterion === "lower" ? -Math.PI / 2 : result.contact?.angle;
+    if (angle !== undefined && light) {
+      result.brightContact = light.angle === null ? light.fraction === 1 :
+        Math.cos(light.angle - angle) > 1e-12;
     }
   }
   if (!inDirection(site.az, plan.direction, plan.dateDirection)) return { ...result, state: "방향 불일치" };
@@ -642,7 +674,8 @@ export function alignment(plan, site, date, position, columns = []) {
     : site.scene ? {} : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
   if (sky.state) return { ...result, ...sky };
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";
-  if (site.scene) return { ...result, state, error };
+  const excluded = result.phaseExcluded || plan.brightOnly && result.brightContact === false;
+  if (site.scene) return excluded ? result : { ...result, state, error };
   const { trace } = sky;
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
@@ -652,5 +685,5 @@ export function alignment(plan, site, date, position, columns = []) {
   if (trace.state !== "통과") {
     return { ...result, state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
   }
-  return { ...result, skyTrace: trace, state, error };
+  return excluded ? { ...result, skyTrace: trace } : { ...result, skyTrace: trace, state, error };
 }

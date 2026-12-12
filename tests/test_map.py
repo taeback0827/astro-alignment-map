@@ -439,6 +439,80 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
 
+    def test_named_plans_preserve_alternatives_and_delft(self):
+        self.settings()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("#pointList input").last.check()
+        self.q("[name=startTime]").fill("14:37")
+        def current():
+            return self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+
+        original = current()
+        original["options"]["points"][0]["shape"] = {
+            "type": "line", "rule": "position", "percent": 30,
+            "vertices": [[35.36, 138.73, 3776], [35.361, 138.731, 3770]],
+        }
+        self.page.evaluate("p => localStorage.setItem('shootingPlan', JSON.stringify(p))", original)
+        self.page.reload()
+        self.q("#library summary").click()
+        name = self.q("#planName")
+        plans = self.q("#savedPlans")
+        name.fill("후지산")
+        self.q("#saveNew").click()
+        self.q("#copyPlan").click()
+        name.fill("후지산 망원")
+        self.q("#renamePlan").click()
+        self.q("[name=focalLengthMm]").fill("400")
+        self.page.once("dialog", lambda d: d.accept())
+        self.q("#replacePlan").click()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        roof = current()
+        name.fill("델프트")
+        self.q("#saveNew").click()
+        plans.select_option(index=0)
+        name.fill("후지산 원본")
+        self.q("#renamePlan").click()
+        self.assertEqual(current(), roof)
+        expect(self.q("#precision")).to_contain_text("LoD2.2")
+
+        self.page.reload()
+        for index, expected in enumerate([original, dict(original, focalLengthMm=400), roof]):
+            self.q("#library summary").click()
+            plans.select_option(index=index)
+            self.page.once("dialog", lambda d: d.accept())
+            with self.page.expect_navigation():
+                self.q("#openPlan").click()
+            self.assertEqual(current(), expected)
+
+    def test_same_name_cancel_and_storage_failure(self):
+        self.settings()
+        self.q("#library summary").click()
+        self.q("#planName").fill("산")
+        lens = self.q("[name=focalLengthMm]")
+        for value in ("200", "300"):
+            lens.fill(value)
+            self.q("#saveNew").click()
+        expect(self.q("#savedPlans option")).to_have_count(2)
+        self.q("#savedPlans").select_option(index=0)
+        lens.fill("")
+        self.page.once("dialog", lambda d: d.dismiss())
+        self.q("#openPlan").click()
+        expect(lens).to_have_value("")
+        lens.fill("500")
+        self.page.evaluate("() => { Storage.prototype.setItem = () => { throw new DOMException('quota') } }")
+        self.q("#saveNew").click()
+        expect(self.q("#libraryStatus")).to_contain_text("저장하지 못했습니다")
+        self.page.reload()
+        self.q("#library summary").click()
+        expect(self.q("#savedPlans option")).to_have_count(2)
+        self.q("#savedPlans").select_option(index=0)
+        self.page.once("dialog", lambda d: d.accept())
+        self.q("#openPlan").click()
+        expect(lens).to_have_value("200")
+
     def test_place_preview_cancel_and_adjust(self):
         self.settings()
         features = [{"properties": {"name": "백산", "city": city, "osm_value": "peak"},
@@ -801,6 +875,39 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("체크")
         self.q("#addPoint").click()
         expect(self.q("#pointList input")).not_to_be_checked()
+
+    def test_walkway_access(self):
+        self.settings()
+        self.q('[name="offsetYDeg"]').fill("0.01")
+        self.q('[name="date"]').fill("2026-12-14")
+        self.q('[name="toleranceDeg"]').fill("1")
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q('[name="longitude"]').fill("139.73")
+        self.q("#pointList input").last.check()
+        self.q("#calculate").click()
+        self.q("#clock").fill("1199")
+        self.q("#accessPanel summary").click()
+        self.q("#accessFile").set_input_files(ROOT / "examples/access.json")
+        paths = self.q("#accessPaths")
+        expect(paths).to_contain_text("야간 개방 확인 · 100 m")
+        expect(paths).to_contain_text("야간 개방 미확인")
+        paths.locator("button").first.click()
+        expect(self.q("#pinText")).to_contain_text("야간 개방 확인")
+        self.q("#forward").click()
+        expect(paths).to_contain_text("통제 · 20 m")
+        expect(self.q("#geo .access-open")).to_have_count(2)
+        expect(self.q("#pinText")).to_contain_text("추천 제외 · 출입 통제")
+        self.q("#forecasts button").last.click()
+        expect(paths).to_be_empty()
+        expect(self.q("#candidate")).to_contain_text("접근 미확인")
+        self.q("#forecasts button").first.click()
+        expect(paths).to_contain_text("통제 · 20 m")
+        self.q("#fixCandidate").click()
+        expect(self.q("#pinText")).to_contain_text("접근 미확인")
+        self.q("#clock").fill("400")
+        expect(paths).to_be_empty()
+        expect(self.q("#pinText")).to_contain_text("접근 미확인")
 
     def test_time_map_and_pin(self):
         self.lake()
@@ -2436,6 +2543,26 @@ class MapTests(unittest.TestCase):
                 self.assertLessEqual(error, 1)
                 self.assertGreater(gap, 0)
                 self.assertLess(gap, 255)
+
+    def test_ground_access_does_not_change_terrain(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q('a[href="fuji.html"]').click()
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        water = dict(kind="water", zone="시험 구역", source="합성 수면",
+                     points=[[35, 138], [36, 138], [36, 139], [35, 139]],
+                     until="2026-12-20T00:42+09:00")
+        water["from"] = "2026-12-20T00:41+09:00"
+        self.q("#accessFile").set_input_files({"name": "water.json", "mimeType": "application/json",
+                                               "buffer": json.dumps([water]).encode()})
+        expect(self.q("#location")).to_contain_text("일치 · 추천 제외 · 수면")
+        self.q("#add-site").click()
+        self.q("#open-compare").click()
+        expect(self.q("#views .access")).to_contain_text("추천 제외 · 수면")
+        self.q("#compare-minute").fill("42")
+        expect(self.q("#views .access")).to_contain_text("접근 미확인")
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)

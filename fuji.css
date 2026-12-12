@@ -2,6 +2,8 @@ form, .scale { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; f
 form input, select { width: 7em; font: inherit; padding: 4px; border: 1px solid #849b98; border-radius: 5px; }
 form input[name="lat"], form input[name="lon"] { width: 10em; max-width: 100%; }
 form button { white-space: nowrap; }
+#phase { margin-top: 10px; }
+#phase input[type="number"] { width: 5em; padding: 6px; font: inherit; }
 form label { max-width: 100%; }
 form select { max-width: 100%; }
 select { width: auto; margin-left: auto; min-height: 44px; }
