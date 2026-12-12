@@ -1,3 +1,9 @@
+export function dateProgress(dates, completed) {
+  const remaining = dates.slice(completed);
+  return `날짜 ${completed}/${dates.length}일 완료` +
+    (remaining.length ? ` · 미검사 ${remaining.length}일: ${remaining.join(", ")}` : "");
+}
+
 // 날짜 산술만 UTC로 한다. 실제 시각은 날짜마다 localMinutes로 구한다.
 export function dateSearch(panel, date, change) {
   panel.innerHTML = `
