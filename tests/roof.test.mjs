@@ -161,7 +161,26 @@ test("델프트 실표고의 범위와 결측, NAP 높이를 확인한다", () =
   assert.equal(grid.at(100, 0), null);
   assert.equal(grid.at(NaN, 0), null);
   assert.equal(delftGrid(new ArrayBuffer(4)), null);
-  assert.match(roofSight([-118.39, -56.52], buildings[0].ring[0], grid, "ground", 1.6).terrain, /미확인/);
+  const target = buildings[0].ring[0];
+  assert.deepEqual(roofSight([-118.39, -56.52], target, grid, "ground", 1.6),
+    { ground: 0.1785, eye: 0.1785 + 1.6, terrain: "자료 부족 · 지형 미확인" });
+  assert.deepEqual(roofSight([-20, 100], target, grid, "ground", 1.6),
+    { ground: null, eye: null, terrain: "자료 부족 · 지형 미확인" });
+});
+
+test("델프트 5번에서 33690 꼭짓점까지 지형을 통과하지만 중간 한 칸이 비면 미확인이다", () => {
+  const data = readFileSync(new URL("../examples/delft-dtm.bin", import.meta.url));
+  const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+  const grid = delftGrid(buffer);
+  const site = [85, -25], target = buildings[1].ring[1];
+  assert.deepEqual(roofSight(site, target, grid, "ground", 1.6),
+    { ground: 0.3005, eye: 1.9005, terrain: "지형 통과" });
+
+  // 북서쪽부터 0으로 세어 404열 266행. 원본 대신 메모리에서 읽은 한 칸만 지운다.
+  assert.equal(grid.at(72.25, -23.25), 0.2167);
+  new DataView(buffer, 4).setInt16(2 * (266 * 460 + 404), -32768, true);
+  assert.deepEqual(roofSight(site, target, grid, "ground", 1.6),
+    { ground: 0.3005, eye: 1.9005, terrain: "자료 부족 · 지형 미확인" });
 });
 
 const wall = { id: "경사", ring: [[4, -1, 3], [5, -1, 3], [5, 1, 7], [4, 1, 7]] };
