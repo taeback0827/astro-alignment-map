@@ -184,23 +184,40 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 .tools button:not([aria-pressed=true]):hover, #edit:hover, #previous:hover, #forward:hover {
   background: #c7e6df;
 }
-#library { background: white; border-radius: 12px; padding: 0 16px; margin-top: 12px; }
-#library summary { cursor: pointer; color: #00645e; font-weight: bold; padding: 14px 0; }
-#library .tools { align-items: end; }
-#library label { flex: 1 1 260px; min-width: 0; }
-#library button { min-height: 44px; }
-#planActions[hidden] { display: none; }
-#library p { margin: 0; padding-bottom: 10px; overflow-wrap: anywhere; }
-#libraryStatus { padding-top: 12px; color: #00544f; }
-#libraryStatus.error { color: #a4320e; }
+.planStorage {
+  margin: 16px 0; padding: 0 16px; background: white; border-radius: 12px;
+  line-height: 1.5; overflow-wrap: anywhere;
+}
+.planStorage details + details { border-top: 1px solid #b7cdca; padding-top: 8px; }
+.planStorage details:not([open]):first-child { padding-bottom: 8px; }
+.planStorage details[open] { padding-bottom: 16px; }
+.planStorage summary { cursor: pointer; color: #00645e; font-weight: bold; padding: 16px 0; }
+.planStorage p { margin: 0; font-size: 1rem; }
+.planStorage .hint { font-size: .875rem; margin-top: 8px; }
+.planStorage .tools { margin-top: 16px; align-items: end; }
+.planStorage label { flex: 1 1 260px; min-width: 0; font-size: 1rem; }
+.planStorage :is(button, input, select) {
+  min-height: 44px; height: auto; max-width: 100%; font-size: 1rem; line-height: 1.5;
+  border-color: #527774; overflow-wrap: anywhere;
+}
+.planStorage .tools button { border-color: #527774; }
+.planStorage :focus-visible { outline: 3px solid #a4320e; outline-offset: 2px; }
+.planStorage :is(#saveNew, #applyPlan) { background: #00645e; color: white; }
+.planStorage :is(#saveNew, #applyPlan):hover { background: #004d48; }
+.planStorage .replace { padding-top: 16px; border-top: 1px solid #b7cdca; align-items: center; }
+#replaceNotice { flex: 1 1 340px; font-size: .875rem; }
+#replaceTarget { font-size: 1rem; }
+#library #replacePlan { color: #96330f; background: white; border-color: currentColor; }
+#library #replacePlan:hover { background: #fff2ec; }
+.planStorage [role=status]:not(:empty) { margin-top: 16px; color: #00544f; font-weight: 600; }
+.planStorage [role=status].error:not(:empty) { color: #96330f; border-left: 4px solid; padding-left: 8px; }
+#filePreview { margin-top: 16px; }
+#filePreview h2 { font-size: 1.125rem; }
+#fileChanges { margin: 8px 0 16px; padding: 0; list-style: none; }
+#fileChanges li { padding: 8px 0; border-bottom: 1px solid #d6e6e4; }
 #calculate { width: 100%; min-height: 50px; }
-#options, #planFiles { background: white; padding: 16px; border-radius: 12px; margin-bottom: 18px; }
-#planFiles { margin-top: 12px; overflow-wrap: anywhere; }
-#planFiles summary { color: #00645e; font-weight: bold; cursor: pointer; }
-#planFiles p, #backups:not([hidden]) { display: block; margin: 10px 0 0; }
-#planFiles p:empty { display: none; }
-#fileChanges { padding-left: 22px; line-height: 1.7; max-height: 36vh; overflow: auto; }
-#planFiles #applyPlan { background: #006760; color: white; }
+#options { background: white; padding: 16px; border-radius: 12px; margin-bottom: 18px; }
+#backups:not([hidden]) { display: block; margin: 10px 0 0; }
 #options > :first-child { margin-top: 0; }
 #searchMode, #pointName { width: auto; max-width: 100%; margin: 0; }
 #pointList { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 8px; margin-top: 14px; }

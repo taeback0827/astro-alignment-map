@@ -139,7 +139,16 @@ function changes(before, after) {
     const text = value => key === "startOccurrence" ? (value === "2" ? "두 번째" : "첫 번째") : value;
     compare(label, text(before[key]), text(after[key]));
   }
-  compare("달 배치", JSON.stringify(before.placement), JSON.stringify(after.placement));
+  const coordinate = v => v && `${v[0]}°, ${v[1]}° · ${v[2] === null ? "높이 미상" : `${v[2]} m`}`;
+  function vertices(label, a = [], b = []) {
+    for (let i = 0; i < Math.max(a.length, b.length); i++)
+      compare(`${label} ${i + 1}번`, coordinate(a[i]), coordinate(b[i]));
+  }
+  for (const [key, label] of [["x", "좌우"], ["y", "상하"], ["gap", "간격"]]) {
+    const value = p => p && `${p[key]}${p.unit === "deg" ? "°" : " 달 지름"}`;
+    compare(`달 배치 ${label}`, value(before.placement), value(after.placement));
+  }
+  vertices("달 기준선", before.placement?.segment ?? [], after.placement?.segment ?? []);
   const describe = ({ mode, points }) =>
     `${mode === "each" ? "각각" : "한 곳"} · ${points.filter(p => p.active).map(pointLabel).join(", ") || "선택 없음"}`;
   compare("계산", describe(before.options), describe(after.options));
@@ -151,11 +160,21 @@ function changes(before, after) {
     compare(`전경 ${i + 1}`, pointText(a), pointText(b));
     const bearing = p => p?.direction && `${p.direction.az}° ±${p.direction.width}°`;
     compare(`촬영 방향 ${i + 1}`, bearing(a), bearing(b));
-    const shape = p => p?.shape && `${p.shape.type === "area" ? "면" : "선"} · ${p.shape.rule} · ` +
-      `${p.shape.source} ±${p.shape.errorM} m · ${p.shape.vertices.map(v => v.join(", ")).join(" / ")} · ` +
-      (p.shape.segment ? JSON.stringify(p.shape.segment) : p.shape.rule === "fixed" ?
-        (p.shape.pin?.join(", ") ?? `${p.shape.index + 1}번`) : `${p.shape.percent}% · ${p.shape.tie}`);
-    compare(`경계 ${i + 1}`, shape(a), shape(b));
+    const edge = `경계 ${i + 1}`;
+    const shapeText = s => s && `${s.type === "area" ? "면" : "선"} · ${s.source} ±${s.errorM} m`;
+    compare(edge, shapeText(a?.shape), shapeText(b?.shape));
+    const reference = s => {
+      if (!s) return;
+      if (s.rule === "segment") {
+        const { start, end, ratio, point } = s.segment;
+        return `${start + 1}번에서 ${end + 1}번까지 ${ratio * 100}% · ${coordinate(point)}`;
+      }
+      if (s.rule === "fixed") return `고정 ${coordinate(s.pin) ?? `${s.index + 1}번`}`;
+      const rule = { highest: "최고점", position: "지정 위치", any: "구간 안 어디든" };
+      return `${rule[s.rule]} · ${s.percent}% · ${s.tie === "left" ? "왼쪽" : "오른쪽"}`;
+    };
+    compare(`${edge} 기준`, reference(a?.shape), reference(b?.shape));
+    vertices(`${edge} 꼭짓점`, a?.shape?.vertices, b?.shape?.vertices);
   }
   return rows;
 }
@@ -163,11 +182,19 @@ function changes(before, after) {
 export function planFiles(form, key, validate, save, current, library) {
   const el = id => document.getElementById(id);
   const file = el("planFile"), preview = el("filePreview"), status = el("fileStatus");
+  const list = el("savedPlans");
+  function showTarget() {
+    el("replaceTarget").textContent = list.selectedOptions[0]?.textContent ?? "";
+  }
+  list.addEventListener("change", showTarget);
+  el("library").addEventListener("click", showTarget);
+  showTarget();
   let revision = 0;
-  function reset(message) {
+  function reset(message, error = false) {
     revision++;
     preview.hidden = true;
     el("applyPlan").onclick = null;
+    status.classList.toggle("error", error);
     status.textContent = message;
   }
   function show(next, name) {
@@ -199,7 +226,7 @@ export function planFiles(form, key, validate, save, current, library) {
     }
     items.push({ name: copy, plan: next });
     status.textContent = (conflict ? "같은 이름이나 식별자가 있습니다. " : "") +
-      `현재 계획을 기기에 보관하고 ‘${copy}’ 사본을 엽니다.`;
+      `현재 계획을 기기에 보관하고 새 사본 ‘${copy}’을 엽니다.`;
     const rows = changes(before, next);
     el("fileChanges").replaceChildren(...(rows.length ? rows : ["촬영 조건과 전경이 같습니다."]).map(text => {
       const item = document.createElement("li");
@@ -209,6 +236,8 @@ export function planFiles(form, key, validate, save, current, library) {
     el("fileNotice").textContent =
       "개인 메모·측정 이력·고정 촬영지·지도 타일은 복원되지 않습니다. 보정한 높이는 추정값으로 옮깁니다.";
     preview.hidden = false;
+    preview.querySelector("h2").focus({ preventScroll: true });
+    status.scrollIntoView({ block: "nearest" });
     el("applyPlan").onclick = () => {
       try {
         check(localStorage.getItem(key) === snapshot && localStorage.getItem(library.key) === saved,
@@ -221,7 +250,8 @@ export function planFiles(form, key, validate, save, current, library) {
         }
         location.reload();
       } catch (error) {
-        reset(error instanceof DOMException ? "저장 공간을 확인하세요. 기존 계획을 유지합니다." : error.message);
+        reset(error instanceof DOMException ? "저장 공간을 확인하세요. 기존 계획을 유지합니다." : error.message, true);
+        el("choosePlan").focus();
       }
     };
   }
@@ -239,7 +269,7 @@ export function planFiles(form, key, validate, save, current, library) {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       status.textContent = "계획 파일을 만들었습니다. 개인 메모와 고정 촬영지는 제외했습니다.";
     } catch (error) {
-      reset(error.message);
+      reset(error.message, true);
     }
   };
   el("choosePlan").onclick = () => {
@@ -264,9 +294,15 @@ export function planFiles(form, key, validate, save, current, library) {
       show(transferPlan(data.plan, form, validate), data.name.trim());
     } catch (error) {
       if (request === revision) reset(error instanceof SyntaxError || error instanceof TypeError
-        ? "JSON 파일이 손상되었거나 필수 항목이 없습니다." : error.message);
+        ? "JSON 파일이 손상되었거나 필수 항목이 없습니다." : error.message, true);
     }
   };
-  el("cancelPlan").onclick = () => reset("취소했습니다. 현재 계획을 유지합니다.");
+  el("cancelPlan").onclick = () => {
+    reset("취소했습니다. 현재 계획을 유지합니다.");
+    el("choosePlan").focus();
+  };
+  el("planFiles").addEventListener("keydown", event => {
+    if (event.key === "Escape" && !preview.hidden) el("cancelPlan").click();
+  });
   form.addEventListener("planchange", () => reset(""));
 }
