@@ -91,6 +91,9 @@
         <div>
           <div class="tools" id="corners"></div>
           <p id="precision" role="status"></p>
+          <label><input type="checkbox" id="pickArea"> 지도에서 160 m 구역 선택 (계획 유지)</label>
+          <button type="button" id="openArea">3D로 전경 지정</button>
+          <span id="roofAreaHint"></span>
           <div id="inspection" hidden>
             <label>지붕 지도 높이 기준
               <select id="roofMode">
@@ -130,6 +133,34 @@
       <p><a href="https://docs.3dbag.nl/en/copyright/">© 3DBAG by tudelft3d and 3DGI</a> ·
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 지붕과 외곽 발췌·좌표 변환</p>
     </section>
+    <dialog id="areaEditor" aria-labelledby="areaTitle">
+      <header>
+        <h2 id="areaTitle">3D로 전경 지정</h2>
+        <select id="areaSource" aria-label="편집 구역">
+          <option value="delft">델프트 · 선택 구역</option>
+          <option value="basin">합성 분지 · 연습</option>
+        </select>
+      </header>
+      <div class="areaViews">
+        <canvas id="areaTop" width="480" height="480" aria-label="2D 선택 구역"></canvas>
+        <canvas id="areaOrbit" width="800" height="480" aria-label="3D 선택 구역"></canvas>
+      </div>
+      <div class="tools" id="areaPoints"></div>
+      <p id="areaPosition"></p>
+      <div class="tools">
+        <label>회전 <input id="areaYaw" type="range" min="0" max="360" value="0"></label>
+        <label>기울기 <input id="areaPitch" type="range" min="0" max="90" value="30"></label>
+        <label>확대 <input id="areaZoom" type="range" min="1" max="4" step="0.1" value="1"></label>
+        <label><input type="checkbox" id="areaCut"> 선택점 단면</label>
+        <button id="areaReturn">촬영 시점으로</button>
+      </div>
+      <p id="areaSight" role="status"></p>
+      <p id="areaData"></p>
+      <div class="tools">
+        <button id="areaApply">확정</button>
+        <button id="areaCancel">취소</button>
+      </div>
+    </dialog>
     <form id="plan" autocomplete="off" novalidate>
       <div>
         <fieldset>
