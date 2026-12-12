@@ -3,13 +3,26 @@ import { buildings, localPoint, obstruction, skyObstruction } from "./roof.js";
 
 const rad = Math.PI / 180;
 
+// 꼭짓점 번호는 추가·수정 중에도 유지된다. 방향을 바꿔도 같은 순서로 보간한다.
+export function segmentPoint({ vertices, source }, start, end, ratio, height) {
+  const a = vertices[Math.min(start, end)], b = vertices[Math.max(start, end)];
+  const t = start < end ? ratio : 1 - ratio;
+  const mix = i => (1 - t) * a[i] + t * b[i];
+  const lat = mix(0), lon = mix(1);
+  const z = source === "dem" ? height(lat, lon)
+    : t === 0 ? a[2] : t === 1 ? b[2]
+    : Number.isFinite(a[2]) && Number.isFinite(b[2]) ? mix(2) : null;
+  return { start, end, ratio, source, point: [lat, lon, Number.isFinite(z) ? z : null] };
+}
+
 // 카메라에서 본 수평 화면의 한 열과 전경의 교점들. 면 내부의 표고도 검사한다.
 export function profile(plan, camera, height, blocks = buildings) {
   const { shape } = plan;
   const { lat, lon } = camera;
   const roof = plan.foreground === "building";
   const origin = roof && localPoint(lat, lon);
-  const selected = shape.rule === "fixed" ? shape.vertices[shape.index] : null;
+  const segment = shape.rule === "segment" && shape.segment;
+  const selected = segment ? segment.point : shape.rule === "fixed" ? shape.vertices[shape.index] : null;
   const north = ((selected?.[0] ?? plan.latitude) - lat) * 111195;
   const east = ((selected?.[1] ?? plan.longitude) - lon) * 111195 * Math.cos(lat * rad);
   const angle = Math.atan2(east, north);
@@ -24,6 +37,10 @@ export function profile(plan, camera, height, blocks = buildings) {
     return { latitude, longitude, z, index, depth, lateral, u: lateral / depth };
   });
   const front = vertices.filter(v => v.depth > 0 && Number.isFinite(v.u));
+  if (segment) {
+    const [latitude, longitude, z] = segment.point;
+    front.push({ latitude, longitude, z, depth: Math.hypot(east, north), u: 0, segment: true });
+  }
   const missing = { lat, lon, ground: camera.ground, tripodM: camera.tripodM, eye: camera.eye, foreground: "자료 부족" };
   if (vertices.length < (shape.type === "area" ? 3 : shape.type === "point" ? 1 : 2) ||
       !front.length || (!selected && front.length !== vertices.length)) {
@@ -40,7 +57,7 @@ export function profile(plan, camera, height, blocks = buildings) {
   });
   function sample(point) {
     const { latitude, longitude } = point;
-    const elevationM = shape.source === "dem" ? height(latitude, longitude) : point.z;
+    const elevationM = shape.source === "dem" && !point.segment ? height(latitude, longitude) : point.z;
     if (!Number.isFinite(elevationM)) return { ...missing, point: { ...point, z: null } };
     const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM);
     site.point = { ...point, z: elevationM };
@@ -100,10 +117,10 @@ export function profile(plan, camera, height, blocks = buildings) {
   });
   const visible = columns.map(c => c.top).filter(s => s.foreground === "통과");
   let anchors;
-  if (shape.rule === "fixed") {
-    const vertex = vertices[shape.index];
+  if (shape.rule === "fixed" || segment) {
+    const vertex = segment ? front.at(-1) : vertices[shape.index];
     const column = columns.find(c => c.u === vertex?.u);
-    const fixed = column?.sites.find(s => s.point?.index === shape.index);
+    const fixed = column?.sites.find(s => segment ? s.point?.segment : s.point?.index === shape.index);
     const blocker = fixed?.observer && fixed.foreground !== "가림" && column.sites.filter(s =>
       s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt).sort((a, b) => a.distance - b.distance)[0];
     const gap = fixed?.foreground === "통과" && column.sites.filter(s =>
