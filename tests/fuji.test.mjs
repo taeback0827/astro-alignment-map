@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment, pixel, refineRow, sight, sightSections, terrain, terrainDepths, viewpoint } from "../alignment.js";
-import { photoDirection, project } from "../silhouette.js";
+import { photoDirection, project, skyBetween } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
@@ -14,6 +14,33 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+test("분지 ③은 가려져도 두 봉우리 사이의 사진 비율과 윤곽 간격은 촬영지마다 다시 구한다", () => {
+  const floor = Object.freeze({ ...plan, latitude: 750 * metre, elevationM: 0 });
+  const height = lat => Math.abs(lat / metre - 300) < 16 ? 20 : 0;
+  const directions = [];
+  for (const east of [0, 60]) {
+    const view = p => viewpoint(p, 0, east * metre, height);
+    const site = view(floor);
+    const left = view({ ...plan, longitude: -200 * metre, elevationM: 120 });
+    const right = view({ ...plan, longitude: 350 * metre, elevationM: 150 });
+    assert.equal(site.foreground, "가림");
+    for (const ratio of [0.5, 0.25]) {
+      const sky = skyBetween(site, left, right, ratio, 0.5);
+      const x = p => project(site, p, 1)[0];
+      assert.ok(Math.abs(x(sky) - (x(left) * (1 - ratio) + x(right) * ratio)) < 1e-7);
+      // 300 m 앞 20 m 둔덕과 눈높이 1.6 m의 고도 차. 곡률 보정은 0.002° 이내다.
+      assert.ok(Math.abs(sky.alt - 0.5 - Math.atan(18.4 / 300) * 180 / Math.PI) < 0.002);
+      assert.deepEqual(Object.keys(sky).sort(), ["alt", "az"]);
+      directions.push(sky.az);
+    }
+    assert.match(skyBetween(site, site, right, 0.5, 0).reason, /왼쪽.*가림/);
+    assert.match(skyBetween(site, left, left, 0.5, 0).reason, /겹/);
+    assert.match(skyBetween(site, right, left, 0.5, 0).reason, /순서/);
+    assert.match(skyBetween({ ...site, height: () => NaN }, left, right, 0.5, 0).reason, /미확인/);
+  }
+  assert.notEqual(directions[0], directions[2]);
+});
 
 function gridHeight(value) {
   const cellAt = (lat, lon) => pixel(lat, lon).join("/");

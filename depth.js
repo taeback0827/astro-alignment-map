@@ -1,5 +1,5 @@
 import { terrainDepths, viewpoint } from "./alignment.js";
-import { photoDirection, project } from "./silhouette.js";
+import { photoDirection, project, skyBetween } from "./silhouette.js";
 
 const $ = id => document.getElementById(id);
 const number = i => i < 20 ? String.fromCodePoint(0x2460 + i) : String(i + 1);
@@ -9,11 +9,60 @@ export function depthPicker(plan, pause, confirm) {
   const canvas = plot.querySelector("canvas"), info = $("depthInfo"), list = $("depthList");
   const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
   let site, map, marks, profile, direction, selected;
+  const pins = {};
+  const ratio = $("skyRatio"), gap = $("skyGap");
+  const buttons = { ground: $("pinGround"), left: $("pinLeft"), right: $("pinRight") };
+
+  function mark(id, ray) {
+    const p = project(site, ray, focal);
+    const el = $(id);
+    el.hidden = !p || Math.abs(p[0]) > width / 2 || Math.abs(p[1]) > height / 2;
+    if (el.hidden) return " · 사진 화각 밖";
+    el.style.left = `${50 + p[0] / width * 100}%`;
+    el.style.top = `${50 + p[1] / height * 100}%`;
+    return "";
+  }
+
+  function compare() {
+    const view = point => viewpoint(point, site.lat, site.lon, site.height, site.tripodM);
+    const { ground, left, right } = pins;
+    if (ground) {
+      const ray = view(ground);
+      $("groundResult").textContent = `${ground.label} ${ground.latitude.toFixed(6)}°, ${ground.longitude.toFixed(6)}°` +
+        ` · 해발 ${ground.elevationM.toFixed(2)} m · ${ray.foreground}` + mark("groundMark", ray);
+    }
+    $("skyMark").hidden = true;
+    const result = $("skyResult");
+    if (!left || !right) {
+      if (left || right) result.textContent = `${left ? "오른쪽" : "왼쪽"} 경계를 지정하세요.`;
+      return;
+    }
+    if (!ratio.validity.valid || !gap.validity.valid) {
+      result.textContent = "가로 비율(0~100%)과 상하 간격을 입력하세요.";
+      return;
+    }
+    const sky = skyBetween(site, view(left), view(right), ratio.valueAsNumber / 100, gap.valueAsNumber);
+    result.textContent = sky.reason ?? (`방위 ${sky.az.toFixed(3)}° · 고도 ${sky.alt.toFixed(3)}°` +
+      (gap.valueAsNumber < 0 ? " · 윤곽 아래" : "") + mark("skyMark", sky));
+  }
+
+  ratio.oninput = gap.oninput = compare;
+  for (const [key, button] of Object.entries(buttons)) {
+    const title = button.textContent;
+    button.onclick = () => {
+      const hit = profile.hits[selected];
+      pins[key] = { latitude: hit.lat, longitude: hit.lon, elevationM: hit.height,
+        radiusKm: plan.radiusKm, label: number(selected) };
+      button.textContent = `${title} · ${number(selected)}`;
+      compare();
+    };
+  }
 
   function reset(message = "") {
     marks.clearLayers();
     list.replaceChildren();
     plot.hidden = label.hidden = $("useDepth").disabled = true;
+    for (const button of Object.values(buttons)) button.disabled = true;
     info.textContent = message;
     if (!site) return;
     const target = [plan.latitude, plan.longitude];
@@ -35,6 +84,7 @@ export function depthPicker(plan, pause, confirm) {
     const inside = p && Math.abs(p[0]) <= width / 2 && Math.abs(p[1]) <= height / 2;
     label.hidden = !inside || !hit;
     $("useDepth").disabled = !hit;
+    for (const button of Object.values(buttons)) button.disabled = !hit;
     if (hit) {
       label.textContent = `${number(i)} ${hit.state}`;
       if (inside) {
@@ -145,6 +195,7 @@ export function depthPicker(plan, pause, confirm) {
   return current => {
     if (site === current) return;
     site = current;
+    $("groundMark").hidden = $("skyMark").hidden = true;
     $("depth").hidden = !site;
     if (!site && !map) return;
     if (!map) {
@@ -162,5 +213,6 @@ export function depthPicker(plan, pause, confirm) {
     }
     map.invalidateSize();
     reset();
+    if (site) compare();
   };
 }

@@ -21,6 +21,33 @@ export function project(site, { az, alt }, focal) {
   return [k * Math.cos(h) * Math.sin(d), k * (ahead * Math.sin(f) - Math.sin(h) * Math.cos(f))];
 }
 
+// 지점이 아닌 사진 속 방향이다. 초점거리로 나눈 센서 좌표에서 비율을 적용한다.
+export function skyBetween(site, left, right, ratio, gap) {
+  for (const [side, edge] of [["왼쪽", left], ["오른쪽", right]]) {
+    if (edge.foreground !== "통과") return { reason: `${side} 경계 ${edge.foreground}` };
+  }
+  const a = project(site, left, 1), b = project(site, right, 1);
+  if (!a || !b) return { reason: "경계가 카메라 뒤에 있습니다." };
+  if (Math.abs(b[0] - a[0]) < 1e-9) return { reason: "두 경계가 겹칩니다." };
+  if (a[0] > b[0]) return { reason: "좌우 경계의 순서가 바뀌었습니다." };
+  const x = a[0] + (b[0] - a[0]) * ratio;
+  // 기울어진 카메라에서는 같은 열도 높이에 따라 방위가 달라진다.
+  // 윤곽과 간격을 반영한 방향이 원래 열에 돌아오는지 확인한다.
+  let y = 0;
+  for (let i = 0; i < 12; i++) {
+    const { az } = photoDirection(site, x, y, 1);
+    const line = ridge(site, az);
+    if (line.missing || !line.edges.length) return { reason: "윤곽 표고 미확인" };
+    const alt = line.edges[0] + gap;
+    const sky = { az: (az + 360) % 360, alt };
+    const p = project(site, sky, 1);
+    if (!p || Math.abs(alt) >= 90) return { reason: "간격이 투영 범위를 벗어납니다." };
+    if (Math.abs(p[0] - x) < 1e-8) return sky;
+    y = p[1];
+  }
+  return { reason: "이 가로 위치에서 윤곽 방향을 확정할 수 없습니다." };
+}
+
 export function centerSight(site, result, contact) {
   if (result.buildings) return result.buildings.center.reason;
   if (site.buildingTrace) return roofBlocker(site, result.azimuth, result.altitude);
