@@ -1,6 +1,7 @@
 import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
+import { skyPanel } from "./m31-sky.js";
 import { dateSearch } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
@@ -201,6 +202,9 @@ export function showForecast(settings) {
       pause();
       draw(i);
     }
+    el("m31Sky").hidden = true;
+    const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), stopAndGo);
+    let skySite;
     const coordinates = el("coordinates");
     coordinates.onsubmit = event => {
       event.preventDefault();
@@ -293,6 +297,7 @@ export function showForecast(settings) {
       coordinates.elements.lat.value = pin?.[0] ?? "";
       coordinates.elements.lon.value = pin?.[1] ?? "";
       el("unfix").hidden = !pin;
+      if (showSky) skySite = pin && (fixed || { observer: new Astronomy.Observer(...pin, plan.cameraM) });
       el("usePin").disabled = !pin;
       const box = el("ranges");
       box.replaceChildren();
@@ -359,6 +364,7 @@ export function showForecast(settings) {
       }));
       el("dayMap").replaceChildren();
       el("ranges").replaceChildren();
+      el("m31Sky").hidden = true;
       el("mapResults").inert = true;
       el("coverageDates").textContent = "날짜별 후보 계산 중";
       try {
@@ -576,6 +582,7 @@ export function showForecast(settings) {
     };
     function draw(i) {
       clock.value = i;
+      if (showSky) showSky(skySite, rows, ranges, i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
       const sun = model.sunAltitude(time);
