@@ -85,14 +85,14 @@ small { display: block; color: #395861 }
 <button onclick="window.print()">인쇄</button>
 <small>현장 카드 · ${escape(plan.date)} · ${escape(plan.timeZone)}</small>
 <h1>${escape(name)} · ${escape(target)}</h1>
-<strong>${content("#location")}</strong>
+<strong>${escape(time)} · ${content("#location")}</strong>
 <p>촬영지 → 전경 · 북쪽에서 시계 방향 ${bearing}</p>
 <h2>촬영 시간대 · 1분 간격 ${escape(interval)}</h2>
 <p>${content("#windows") || "확인된 일치 구간 없음"}</p>
 <p>${content("#precision")}</p>
 ${sky.hidden ? "" : `<p>${content("#skyNow")}</p>
 <p>${escape(limits)} · ${content("#skyPass")} ${content("#skyExcluded")}</p>`}
-<strong>현장 접근 미확인 · 날씨와 밝기 미확인</strong>
+<strong>접근 근거는 선택 시각 기준 · 날씨와 밝기 미확인</strong>
 <h2>${escape(time)} 예상 구도 · ${escape(plan.focalLengthMm)} mm</h2>
 ${site.observer ? `<img alt="전경과 천체의 눈높이 예상 구도" src="${picture(document.querySelector("#preview"), marker, site.foreground === "가림")}">` : ""}
 <small>${content("#fixedCaption")}</small>
