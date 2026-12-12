@@ -17,6 +17,7 @@ const labels = {
   rollDeg: "카메라 기울기(°)",
   frameX: "전경 가로(%)", frameY: "전경 세로(%)",
   offsetXDeg: "좌우(°)", offsetYDeg: "상하(°)", toleranceDeg: "허용 오차(°)", mode: "포함 조건",
+  toleranceXDeg: "좌우 허용 오차(°)", toleranceYDeg: "상하 허용 오차(°)",
   moonCriterion: "달 판정", contactToleranceDeg: "접촉 오차(°)",
 };
 const pick = (value, keys) => Object.fromEntries(keys.map(key => [key, value[key]]));
@@ -90,6 +91,10 @@ function transferPlan(input, form, validate) {
   if (plan.frameX === undefined) plan.frameX = 50;
   if (plan.frameY === undefined) plan.frameY = 50;
   for (const [key, label] of Object.entries(labels)) {
+    if (key === "toleranceXDeg" || key === "toleranceYDeg") {
+      check(plan[key] === undefined || range(plan[key], 0, 90), `${label} 범위를 확인하세요.`);
+      continue;
+    }
     if (Object.hasOwn(targetFields, key) && plan.target !== "custom") {
       delete plan[key];
       continue;

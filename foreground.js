@@ -1,4 +1,5 @@
 import { alignment, skyPosition, viewpoint } from "./alignment.js";
+import { centerLimits } from "./alignment.mjs";
 import { buildings, localPoint, obstruction, skyObstruction } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -172,22 +173,23 @@ export function match(plan, profile, time) {
   } else {
     const disk = plan.target === "moon" && plan.moonCriterion === "disk";
     const lower = plan.target === "moon" && plan.moonCriterion === "lower";
+    const limits = centerLimits(plan);
     function probe({ u, top }) {
       const r = check(top);
       if (top.foreground !== "통과") return;
       return { u, x: disk || lower ? r.x : r.x - (r.target?.x ?? plan.offsetXDeg),
         y: lower ? r.y - r.radiusDeg - r.target.gap : disk ? r.y : r.y - (r.target?.y ?? plan.offsetYDeg),
-        tolerance: lower ? plan.contactToleranceDeg : disk ? r.radiusDeg : plan.toleranceDeg };
+        tolerance: lower ? plan.contactToleranceDeg : disk ? r.radiusDeg : null };
     }
     // 양 끝의 오차는 탐색 범위를 좁히는 데만 쓴다. 중간 열의 높이와 가림은 새로 검사한다.
     let remaining = 64;
     function refine(a, b) {
-      const limit = Math.min(a.tolerance, best.error ?? Infinity);
-      if (Math.min(a.x, b.x) > limit || Math.max(a.x, b.x) < -limit ||
-          Math.min(a.y, b.y) > limit || Math.max(a.y, b.y) < -limit ||
+      const tx = a.tolerance ?? limits.x, ty = a.tolerance ?? limits.y;
+      const lx = Math.min(tx, best.error ?? Infinity), ly = Math.min(ty, best.error ?? Infinity);
+      if (Math.min(a.x, b.x) > lx || Math.max(a.x, b.x) < -lx ||
+          Math.min(a.y, b.y) > ly || Math.max(a.y, b.y) < -ly ||
           Math.abs(a.x - b.x) > 180 || Math.abs(a.y - b.y) > 180) return;
-      const span = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-      if (span <= a.tolerance / 4 || best.error === 0) return;
+      if ((Math.abs(a.x - b.x) <= tx / 4 && Math.abs(a.y - b.y) <= ty / 4) || best.error === 0) return;
       const u = (a.u + b.u) / 2;
       if (!remaining || u === a.u || u === b.u) {
         if (best.error === undefined) best = { ...best, state: "자료 부족" };
