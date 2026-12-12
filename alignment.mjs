@@ -1,10 +1,5 @@
 // 북쪽 기준 시계방향 방위각, 지구 고정 직교좌표(m), 지평선 굴절 미적용.
 const rad = Math.PI / 180;
-export function withinDirection(direction, bearing) {
-  if (!direction) return true;
-  const delta = Math.abs(bearing - direction.bearing) % 360;
-  return Math.min(delta, 360 - delta) <= direction.tolerance + 1e-10;
-}
 const epsilon = 1e-7; // 도 단위의 재투영 반올림 오차
 export const minCandidateAltitude = -1.1; // 전경 기준 대표 후보 탐색 하한(도)
 const a = 6378137, b = 6356752.314245;
@@ -92,6 +87,11 @@ export function minuteIndex(rows, plan) {
   return index;
 }
 
+export function inDirection(bearing, direction, dateDirection) {
+  const inside = d => !d || Math.abs((bearing - d.az + 540) % 360 - 180) <= d.width + epsilon;
+  return inside(direction) && inside(dateDirection);
+}
+
 export function createSearch(plan) {
   const A = globalThis.Astronomy;
   if (!A) throw new Error("천문 계산 파일을 읽을 수 없습니다.");
@@ -157,8 +157,7 @@ export function createSearch(plan) {
     }
     const ll = latLon(point);
     const result = project(s,ll);
-    if (!result || !withinDirection(plan.direction,result.bearing) ||
-        Math.max(Math.abs(result.x-dx),Math.abs(result.y-dy))>epsilon) return null;
+    if (!result || Math.max(Math.abs(result.x-dx),Math.abs(result.y-dy))>epsilon) return null;
     return {...result,ll};
   }
 
@@ -170,6 +169,7 @@ export function createSearch(plan) {
     const z = dot(line,f);
     if (!(z>0 && dot(line,local.up)>0)) return null;
     const X = deg(Math.atan2(dot(line,right),z)), Y = deg(Math.atan2(dot(line,top),z));
+    if (!details && !inDirection(bearing, plan.direction, plan.dateDirection)) return null;
     const result = {x:X,y:Y,metres,bearing,error:Math.hypot(X-x,Y-y)};
     if (details) {
       result.altitude = altitude;
@@ -219,14 +219,13 @@ export function createSearch(plan) {
     return ring;
   }
   function accepted(s,p) {
-    if (!p || !withinDirection(plan.direction,p.bearing) ||
-        Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
+    if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
     return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
   }
   const matches = (s,ll) => accepted(s,project(s,ll));
   function inspect(s,ll) {
     const p=project(s,ll,true);
-    return p && {...p,matched:Boolean(accepted(s,p))};
+    return p && {...p,matched:inDirection(p.bearing,plan.direction,plan.dateDirection) && Boolean(accepted(s,p))};
   }
   const sunAltitude = time => sky(time,A.Body.Sun).altitude;
   return {sky, candidate, region, matches, inspect, sunAltitude};

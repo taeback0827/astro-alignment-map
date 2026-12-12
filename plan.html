@@ -10,6 +10,7 @@
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="plan.js"></script>
+  <link rel="stylesheet" href="dates.css">
 </head>
 <body>
   <main>
@@ -109,6 +110,11 @@
             <label id="roofTime" for="roofMinute"></label>
             <input type="range" min="0" id="roofMinute">
             <div id="cameras" class="tools"></div>
+          <div class="tools">
+            <button type="button" id="pinRoof">촬영지 고정</button>
+            <button type="button" id="clearRoof" hidden>저장한 촬영지 해제</button>
+            <span id="roofPin" role="status"></span>
+          </div>
             <button type="button" id="zoomSample">선택한 표본 주변 확대</button>
             <button type="button" id="zoomAll">전체 보기</button>
             <p id="coverage"></p>
@@ -188,6 +194,9 @@
       </header>
       <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
       <p id="summary"></p>
+      <details id="dates"></details>
+      <div id="mapResults">
+      <div id="dayMap" class="tools" aria-label="지도에 표시할 날짜"></div>
       <div id="layers" class="tools" role="group" aria-label="지도에 표시할 전경"></div>
       <div class="tools">
         <button id="near">예상 구역 확대</button>
@@ -226,7 +235,7 @@
         </defs>
       </svg>
       <div id="geo" aria-label="촬영 지점과 구도 일치 예상 구역 지도"></div>
-      <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 촬영 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
+      <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
       <div class="scrub">
         <output for="clock" id="when"></output>
         <button id="animate">재생</button>
@@ -243,6 +252,15 @@
         <button id="unfix" hidden>고정 해제</button>
       </div>
       <p id="pinText"></p>
+      <details>
+        <summary>촬영지 좌표 직접 입력</summary>
+        <form id="coordinates" class="dateFields">
+          <label>촬영지 위도<input name="lat" type="number" min="-90" max="90" step="any" required></label>
+          <label>촬영지 경도<input name="lon" type="number" min="-180" max="180" step="any" required></label>
+          <button>촬영지 고정</button>
+        </form>
+      </details>
+      <p id="coverageDates" role="status"></p>
       <div class="tools" id="ranges"></div>
       <section id="pinCompare" hidden aria-label="전경별 기하 추정 비교">
         <div class="tools">
@@ -254,6 +272,7 @@
         <p class="hint">지형 검사는 선택한 전경의 결과만 따로 표시합니다. 대표 후보까지의 직선거리는 도보 거리가 아닙니다.</p>
       </section>
       <p class="hint">색칠은 같은 카메라 해발을 가정한 1분 간격의 기하학적 추정입니다. 낮과 박명도 포함합니다. 지형·건물 가림, 수면, 출입, 날씨와 대기 굴절은 반영하지 않습니다.</p>
+      </div>
     </section>
   </main>
 </body>

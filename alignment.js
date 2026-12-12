@@ -1,5 +1,5 @@
+import { foregroundAngles, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
-import { foregroundAngles, withinDirection } from "./alignment.mjs";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -577,7 +577,7 @@ export function alignment(plan, site, date, position, columns = []) {
       matches &&= result.overlap;
     }
   }
-  if (!withinDirection(plan.direction, site.az)) return { ...result, state: "방향 불일치" };
+  if (!inDirection(site.az, plan.direction, plan.dateDirection)) return { ...result, state: "방향 불일치" };
   if (site.scene) {
     const contact = moon && matches && (plan.moonCriterion === "lower" || plan.moonCriterion === "disk");
     const check = buildingCheck(site.scene, result, outline, contact, false);

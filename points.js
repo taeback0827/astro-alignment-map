@@ -70,7 +70,7 @@ export function editPoints(form, saved, update) {
       detail.textContent = p.shape
         ? `${p.shape.type === "area" ? "면" : "선"} · ${({ manual: "직접 입력", dem: "DEM", "3dbag": "3DBAG" })[p.shape.source]}`
         : `${p.elevationM}\u00a0m · ${p.source} · ${p.manual ? "확정" : "미확정"}`;
-      if (p.direction) detail.textContent += ` · ${p.direction.bearing}° ±${p.direction.tolerance}°`;
+      if (p.direction) detail.textContent += ` · ${p.direction.az}° ±${p.direction.width}°`;
       button.append(detail);
       button.onclick = () => {
         if (!validPoint()) return;

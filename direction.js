@@ -6,7 +6,7 @@ const rad = Math.PI / 180;
 const compass = ["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"];
 const $ = id => document.getElementById(id);
 
-function describe({ bearing, tolerance }) {
+function describe({ az: bearing, width: tolerance }) {
   const i = Math.round(bearing / 45);
   return `${compass[(i + 4) % 8]}에서 ${compass[i % 8]}으로 촬영 · ${bearing}° ±${tolerance}°`;
 }
@@ -92,7 +92,7 @@ export function directionEditor(plan, change, roofRef, draft) {
     draw(map, 0);
     const valid = bearing.validity.valid && tolerance.validity.valid;
     $("directionDraft").textContent = valid
-      ? describe({ bearing: bearing.valueAsNumber % 360, tolerance: tolerance.valueAsNumber })
+      ? describe({ az: bearing.valueAsNumber % 360, width: tolerance.valueAsNumber })
       : "방위 0~360°, 허용 각도 0~180°를 입력하세요.";
     $("applyDirection").disabled = !valid;
     if (!valid) return;
@@ -137,15 +137,15 @@ export function directionEditor(plan, change, roofRef, draft) {
     $("clearDirection").disabled = !direction;
   }
   $("applyDirection").onclick = () => {
-    save({ bearing: bearing.valueAsNumber % 360, tolerance: tolerance.valueAsNumber });
+    save({ az: bearing.valueAsNumber % 360, width: tolerance.valueAsNumber });
     change();
   };
   $("clearDirection").onclick = () => {
     save(undefined);
     change();
   };
-  bearing.value = plan.direction?.bearing ?? 0;
-  tolerance.value = plan.direction?.tolerance ?? 5;
+  bearing.value = plan.direction?.az ?? 0;
+  tolerance.value = plan.direction?.width ?? 5;
   save(plan.direction);
   if (draft !== null && Number.isFinite(+draft) && +draft >= 0 && +draft < 360) {
     bearing.value = draft;
