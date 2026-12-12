@@ -145,46 +145,63 @@ function changes(before, after) {
   return rows;
 }
 
-export function planFiles(form, key, validate, save, current) {
+export function planFiles(form, key, validate, save, current, library) {
   const el = id => document.getElementById(id);
   const file = el("planFile"), preview = el("filePreview"), status = el("fileStatus");
-  const previous = el("previousPlan");
-  const prefix = `${key}.backup.`;
   let revision = 0;
   function reset(message) {
     revision++;
     preview.hidden = true;
     el("applyPlan").onclick = null;
-    previous.value = "";
     status.textContent = message;
   }
-  function show(next, backup) {
+  function show(next, name) {
     const before = current();
     check(before, "현재 입력과 저장 상태를 먼저 확인하세요.");
     const snapshot = localStorage.getItem(key);
     const original = JSON.parse(snapshot);
     check(JSON.stringify(original.options) === JSON.stringify(before.options) &&
       Object.keys(labels).every(k => original[k] === before[k]), "저장본이 바뀌었습니다. 새로고침 후 다시 선택하세요.");
-    const conflict = next.options.points.some(p =>
+    const saved = localStorage.getItem(library.key);
+    const items = library.load();
+    check(items, "기기에 저장한 계획 목록을 읽을 수 없습니다.");
+    const names = new Set(items.map(item => item.name));
+    function unique(title) {
+      let value = title;
+      for (let i = 1; names.has(value); i++) value = `${title.slice(0, 48)} 사본 ${i}`;
+      names.add(value);
+      return value;
+    }
+    const copy = unique(name);
+    const conflict = copy !== name || next.options.points.some(p =>
       before.options.points.some(old => old.id === p.id || (p.name && p.name === old.name)));
+    // 편집기를 다시 열면 필드 순서와 단일 선택용 shape 사본이 달라질 수 있다.
+    const content = ({ shape, ...plan }) => JSON.stringify(plan, (_, value) =>
+      value && typeof value === "object" && !Array.isArray(value) ? pick(value, Object.keys(value).sort()) : value);
+    const previous = content(original);
+    if (!items.some(item => content(item.plan) === previous)) {
+      items.push({ name: unique(`가져오기 전 ${before.date} ${before.startTime}`), plan: original });
+    }
+    items.push({ name: copy, plan: next });
     status.textContent = (conflict ? "같은 이름이나 식별자가 있습니다. " : "") +
-      "현재 계획은 이 브라우저에 보관하고 별도 사본을 엽니다.";
+      `현재 계획을 기기에 보관하고 ‘${copy}’ 사본을 엽니다.`;
     const rows = changes(before, next);
     el("fileChanges").replaceChildren(...(rows.length ? rows : ["촬영 조건과 전경이 같습니다."]).map(text => {
       const item = document.createElement("li");
       item.textContent = text;
       return item;
     }));
-    el("fileNotice").textContent = backup ? "이전 계획의 로컬 저장본입니다." :
+    el("fileNotice").textContent =
       "개인 메모·측정 이력·고정 촬영지·지도 타일은 복원되지 않습니다. 보정한 높이는 추정값으로 옮깁니다.";
     preview.hidden = false;
     el("applyPlan").onclick = () => {
       try {
-        check(localStorage.getItem(key) === snapshot, "저장본이 바뀌었습니다. 파일을 다시 선택하세요.");
-        const id = prefix + new Date().toISOString();
-        localStorage.setItem(id, snapshot);
+        check(localStorage.getItem(key) === snapshot && localStorage.getItem(library.key) === saved,
+          "저장본이 바뀌었습니다. 파일을 다시 선택하세요.");
+        localStorage.setItem(library.key, JSON.stringify(items));
         if (!save(next)) {
-          localStorage.removeItem(id);
+          if (saved === null) localStorage.removeItem(library.key);
+          else localStorage.setItem(library.key, saved);
           throw new Error("사본을 저장하지 못했습니다. 기존 계획을 유지합니다.");
         }
         location.reload();
@@ -193,32 +210,13 @@ export function planFiles(form, key, validate, save, current) {
       }
     };
   }
-  try {
-    for (const id of Object.keys(localStorage).filter(k => k.startsWith(prefix)).sort().reverse()) {
-      previous.add(new Option(new Date(id.slice(prefix.length)).toLocaleString("ko"), id));
-    }
-    el("backups").hidden = previous.length === 1;
-  } catch {
-    status.textContent = "브라우저 저장소에 접근할 수 없습니다.";
-  }
-  previous.onchange = () => {
-    const id = previous.value;
-    reset("");
-    if (!id) return;
-    try {
-      const plan = validate(JSON.parse(localStorage.getItem(id)));
-      check(plan?.options, "보관한 계획을 읽을 수 없습니다.");
-      show(plan, true);
-    } catch (error) {
-      reset(error.message);
-    }
-  };
   el("exportPlan").onclick = () => {
     reset("");
     try {
       check(current(), "입력값과 저장 상태를 확인하세요.");
       const plan = transferPlan(current(), form, validate);
-      const json = JSON.stringify({ format: "astro-alignment-map", version: 1, units, plan }, null, 2);
+      const name = `촬영 계획 ${plan.date} ${plan.startTime}`;
+      const json = JSON.stringify({ format: "astro-alignment-map", version: 1, name, units, plan }, null, 2);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
       link.download = `plan-${plan.date}.json`;
@@ -247,7 +245,8 @@ export function planFiles(form, key, validate, save, current) {
       check(data?.format === "astro-alignment-map", "촬영 계획 파일 형식이 아닙니다.");
       check(data.version === 1, "지원하지 않는 파일 버전입니다. 버전 1을 선택하세요.");
       check(Object.keys(units).every(k => units[k] === data.units?.[k]), "파일의 단위가 맞지 않습니다.");
-      show(transferPlan(data.plan, form, validate), false);
+      check(typeof data.name === "string" && data.name.trim() && data.name.length <= 60, "계획 이름을 확인하세요.");
+      show(transferPlan(data.plan, form, validate), data.name.trim());
     } catch (error) {
       if (request === revision) reset(error instanceof SyntaxError || error instanceof TypeError
         ? "JSON 파일이 손상되었거나 필수 항목이 없습니다." : error.message);
