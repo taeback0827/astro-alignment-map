@@ -1,7 +1,14 @@
 const key = "shootingPlan";
 
 export function readPlan() {
-  return JSON.parse(localStorage.getItem(key));
+  try {
+    const plan = JSON.parse(localStorage.getItem(key));
+    if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
+      || !["moon", "M31"].includes(plan.target) || !(plan.focalLengthMm > 0)) return null;
+    return plan;
+  } catch {
+    return null;
+  }
 }
 
 const form = document.querySelector("#plan");
@@ -14,7 +21,7 @@ if (form) {
   const result = document.querySelector("#result");
   const saved = readPlan();
   if (saved) {
-    for (const field of fields) field.value = saved[field.name];
+    for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
   const degrees = 180 / Math.PI;
@@ -41,7 +48,7 @@ if (form) {
     frame.hidden = errors.length > 0;
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
-      localStorage.removeItem(key);
+      try { localStorage.removeItem(key); } catch { /* 저장소 접근 제한 */ }
       angles.textContent = "";
       result.textContent = errors.join(" ");
       return;
@@ -50,7 +57,8 @@ if (form) {
     const plan = Object.fromEntries(fields.map(field =>
       [field.name, field.type === "number" ? field.valueAsNumber : field.value]
     ));
-    localStorage.setItem(key, JSON.stringify(plan));
+    let stored = true;
+    try { localStorage.setItem(key, JSON.stringify(plan)); } catch { stored = false; }
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
     const halfX = angle(width / 2, focal);
@@ -82,6 +90,7 @@ if (form) {
     if (plan.mode === "outline" && inside) {
       result.textContent += " 전체 윤곽은 미확인입니다. 관측 시각과 위치에 따른 겉보기 크기와 방향이 필요합니다.";
     }
+    if (!stored) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
   }
 
   function move(event) {

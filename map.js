@@ -22,6 +22,21 @@ function contains(ring, [x, y]) {
   return inside;
 }
 
+function intersectsWalkway(ring, path) {
+  if (path.some(p => contains(ring, p))) return true;
+  const side = ([x,y], [u,v], [a,b]) => (u-x)*(b-y) - (v-y)*(a-x);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i-1], b = path[i];
+    for (let j = 1; j < ring.length; j++) {
+      const c = ring[j-1], d = ring[j];
+      if (side(a,b,c) * side(a,b,d) <= 0 && side(c,d,a) * side(c,d,b) <= 0 &&
+          [0,1].every(k => Math.max(a[k],b[k]) >= Math.min(c[k],d[k]) &&
+                           Math.max(c[k],d[k]) >= Math.min(a[k],b[k]))) return true;
+    }
+  }
+  return false;
+}
+
 function shootingWindows(frames, xy) {
   const ranges = [];
   let range;
@@ -50,7 +65,14 @@ async function loadMap() {
   const response = await fetch("examples/lakeside.json");
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const { bounds, shoreline, walkway, places, frames: samples } = await response.json();
-  const frames = new Map(samples.map((frame) => [frame.time, frame]));
+  const frames = new Map();
+  for (const frame of samples) {
+    const r = frame?.ring;
+    const valid = Array.isArray(r) && (!r.length || (r.length >= 4 &&
+      r.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) &&
+      r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]));
+    if (frame?.time) frames.set(frame.time, valid ? frame : { ring: [], invalid: true });
+  }
   const [left, bottom, right, top] = bounds;
   const width = right - left;
   const height = top - bottom;
@@ -63,7 +85,22 @@ async function loadMap() {
   document.querySelector("#walk").setAttribute("points", points(walkway));
   document.querySelector("#segment").setAttribute("points", points(walkway));
   const markers = document.querySelector("#places");
-  for (const { name, xy } of places) {
+  const lake = [...shoreline, [right, bottom], [left, bottom], shoreline[0]];
+  const candidates = document.querySelector("#candidates");
+  const excluded = document.querySelector("#excluded");
+  const pathInfo = document.querySelector("#path-info");
+  const segment = document.querySelector("#segment");
+  const siteMarkers = new Map();
+  const placeRanges = new Map();
+  const reasonFor = (xy, place) => {
+    if (place?.access === "prohibited" || place?.nightAccess === "prohibited") return "출입 금지";
+    if (place?.surface === "water" || contains(lake, xy)) return "수면";
+    if (place?.surface === "building") return "건물 내부";
+    return "";
+  };
+  for (const place of places) {
+    const { name, xy } = place;
+    placeRanges.set(place, shootingWindows(frames, xy));
     const marker = document.createElementNS(map.namespaceURI, "g");
     marker.setAttribute("transform", `translate(${point(xy)})`);
     marker.setAttribute("tabindex", "0");
@@ -75,17 +112,84 @@ async function loadMap() {
     label.setAttribute("y", "-25");
     label.textContent = name;
     marker.append(dot, label);
+    marker.classList.toggle("restricted", !!reasonFor(xy, place));
+    marker.dataset.site = place.id;
+    marker.setAttribute("aria-label", name);
     markers.append(marker);
+    siteMarkers.set(place, marker);
     marker.addEventListener("click", (event) => {
       event.stopPropagation();
-      select(xy, name);
+      select(xy, place);
     });
     marker.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        select(xy, name);
+        select(xy, place);
       }
     });
+  }
+
+  let selectedSite, restriction = "", pathSelected = false;
+  function highlightPath() {
+    pathSelected = !pathSelected;
+    segment.setAttribute("stroke-width", pathSelected ? 18 : 12);
+    pathInfo.setAttribute("aria-pressed", String(pathSelected));
+  }
+  pathInfo.onclick = highlightPath;
+  segment.onclick = (event) => {
+    event.stopPropagation();
+    highlightPath();
+  };
+  function showSites(minute, ring) {
+    candidates.replaceChildren();
+    excluded.replaceChildren();
+    pathInfo.hidden = !intersectsWalkway(ring, walkway);
+    if (pathInfo.hidden && pathSelected) highlightPath();
+    const ranked = [];
+    for (const place of places) {
+      siteMarkers.get(place).classList.toggle("selected", selectedSite === place);
+      const reason = reasonFor(place.xy, place);
+      if (reason) {
+        const row = document.createElement("div");
+        row.textContent = place.name + " · 추천 제외: " + reason;
+        excluded.append(row);
+        continue;
+      }
+      const range = placeRanges.get(place).find(r => r.start <= minute && r.end >= minute);
+      if (!range) continue;
+      const unknown = m => !frames.has("20:" + m) || frames.get("20:" + m).invalid;
+      const span = range.start === range.end ||
+        (range.start > +slider.min && unknown(range.start - 1)) ||
+        (range.end < +slider.max && unknown(range.end + 1)) ? null : range.end - range.start;
+      ranked.push({place, known: Boolean(place.access === "mapped" && place.evidence), span});
+    }
+    ranked.sort((a, b) => b.known - a.known ||
+      (b.span ?? -1) - (a.span ?? -1) ||
+      (b.place.widthMeters ?? -1) - (a.place.widthMeters ?? -1));
+
+    for (const { place, known, span } of ranked) {
+      const { id, name, evidence, nightAccess, widthMeters } = place;
+      const row = document.createElement("li");
+      const choice = document.createElement("button");
+      choice.value = id;
+      const title = document.createElement("strong");
+      title.textContent = name;
+      const detail = document.createElement("small");
+      const night = nightAccess === "open" ? "야간 개방" : "야간 개방 미확인";
+      const length = span === null ? "미확인" : `${span}분`;
+      const width = widthMeters == null ? "미확인" : `${widthMeters} m`;
+      detail.textContent = `${night} · 구도 유지 ${length} · 설 수 있는 폭 ${width}`;
+      choice.append(title, known ? `접근 근거: ${evidence}` : "접근 미확인", detail);
+      choice.setAttribute("aria-pressed", String(selectedSite === place));
+      choice.onclick = () => {
+        pause();
+        select(place.xy, place);
+        candidates.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      };
+      row.append(choice);
+      candidates.append(row);
+    }
+    if (!ranked.length) candidates.textContent = ring.length ? "추천 지점 없음" : status.textContent;
   }
 
   let timer;
@@ -102,14 +206,16 @@ async function loadMap() {
     showMinute();
   }
 
-  function select(xy, name) {
+  function select(xy, place) {
+    selectedSite = place;
+    restriction = xy ? reasonFor(xy, place) : "";
     clear.disabled = !xy;
     pin.setAttribute("visibility", xy ? "visible" : "hidden");
     if (xy) pin.setAttribute("transform", `translate(${point(xy)})`);
     document.querySelector("#location").textContent = xy
-      ? `${name ?? "고정 위치"} · ${xy[0]}, ${xy[1]} m`
+      ? `${place?.name ?? "고정 위치"} · ${xy[0]}, ${xy[1]} m`
       : "지도를 눌러 위치를 고정하세요.";
-    ranges = xy ? shootingWindows(frames, xy) : [];
+    ranges = xy && !restriction ? (placeRanges.get(place) ?? shootingWindows(frames, xy)) : [];
     windows.replaceChildren();
     for (const { start, best, end } of ranges) {
       const row = document.createElement("button");
@@ -122,7 +228,8 @@ async function loadMap() {
 
   map.addEventListener("click", (event) => {
     const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(map.getScreenCTM().inverse());
-    select([Math.round(left + x), Math.round(top - y)]);
+    const xy = [Math.round(left + x), Math.round(top - y)];
+    select(xy, places.find(p => p.xy[0] === xy[0] && p.xy[1] === xy[1]));
   });
   clear.addEventListener("click", () => select(null));
 
@@ -134,14 +241,17 @@ async function loadMap() {
     slider.setAttribute("aria-valuetext", selected);
     area.setAttribute("points", points(ring));
     status.classList.toggle("active", ring.length > 0);
-    status.textContent = !frame ? "미계산" : ring.length ? "후보 범위" : "후보 없음";
+    status.textContent = !frame ? "미계산" : frame.invalid ? "자료 오류" : ring.length ? "후보 범위" : "후보 없음";
     const minute = slider.valueAsNumber;
+    showSites(minute, ring);
     const current = ranges.some(({ start, end }) => start <= minute && minute <= end);
     availability.replaceChildren();
-    if (!clear.disabled) {
-      availability.textContent = !frame ? "현재 미계산" : current ? "현재 촬영 가능" : "현재 후보 없음";
+    if (restriction) {
+      availability.textContent = "추천 제외 · " + restriction;
+    } else if (!clear.disabled) {
+      availability.textContent = !frame ? "현재 미계산" : frame.invalid ? "자료 오류" : current ? "현재 구도 일치" : "현재 후보 없음";
     }
-    if (clear.disabled ? !ring.length : !current) {
+    if (!restriction && (clear.disabled ? !ring.length : !current)) {
       let next = ranges.find(({ start }) => start > minute)?.start;
       if (clear.disabled) {
         for (let i = minute + 1; i <= Number(slider.max); i++) {
@@ -175,7 +285,7 @@ async function loadMap() {
     }, 1000);
   });
   const deck = places.find((place) => place.id === "deck");
-  select(deck.xy, deck.name);
+  select(deck?.xy, deck);
   slider.disabled = false;
   button.disabled = false;
 }
