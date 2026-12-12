@@ -1,22 +1,78 @@
 import { buildings, latLon } from "./roof.js";
+import { viewpoint } from "./alignment.js";
 import { segmentPoint } from "./foreground.js";
 import { terrainSuggestions, outlineSuggestions } from "./ridge.js";
 
 const $ = id => document.getElementById(id);
 
+export function boundaryError({ type, vertices }) {
+  const area = type === "area";
+  const n = vertices.length;
+  const missing = (area ? 3 : 2) - n;
+  if (missing > 0) return `${n + 1}번부터 꼭짓점을 ${missing}개 더 지정하세요.`;
+  const edges = [];
+  for (let i = 0; i < (area ? n : n - 1); i++) {
+    const j = (i + 1) % n;
+    const a = vertices[i], b = vertices[j];
+    const label = `${i + 1}–${j + 1}번`;
+    if (a[0] === b[0] && a[1] === b[1]) {
+      if (a[2] === b[2]) return `${label} 꼭짓점이 중복됩니다.`;
+      // 수직 변은 평면 교차 검사에서만 제외하고 두 높이는 모두 유지한다.
+    } else edges.push({ a, b, label });
+  }
+  if (!area) return "";
+  const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const overlaps = (a, b, c, d) => Math.max(Math.min(a, b), Math.min(c, d)) <=
+    Math.min(Math.max(a, b), Math.max(c, d));
+  for (const [i, { a, b, label }] of edges.entries()) {
+    for (let j = i + 2; j < edges.length; j++) {
+      if (!i && j === edges.length - 1) continue;
+      const { a: c, b: d } = edges[j];
+      if (overlaps(a[0], b[0], c[0], d[0]) && overlaps(a[1], b[1], c[1], d[1]) &&
+          side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0) {
+        return `${label} 변과 ${edges[j].label} 변이 교차합니다.`;
+      }
+    }
+  }
+  const twiceArea = edges.reduce((sum, { a, b }) => sum + side(vertices[0], a, b), 0);
+  if (!twiceArea) return `1–${n}번 경계의 면적이 0입니다.`;
+  return "";
+}
+
+// 기존 계획의 좌표 배열과 고정 번호는 그대로 두고, 원자료는 첫 편집 때 분리한다.
+function vertexData(shape) {
+  return shape.vertexData ??= shape.vertices.map((p, i) => ({
+    id: i + 1, source: shape.source, originalM: p[2],
+  }));
+}
+
+function correct(shape, index, correction) {
+  const data = vertexData(shape)[index];
+  if (correction) data.correction = correction;
+  else delete data.correction;
+  shape.vertices[index][2] = correction ? correction.elevationM : data.originalM;
+}
+
 export function shapeMap(plan, sites, height, change) {
+  let draft = structuredClone(plan.shape);
+  let problem;
   const roof = plan.foreground === "building";
   const center = [plan.latitude, plan.longitude];
   const history = [];
   const geometry = $("geometry"), vertex = $("vertex"), source = $("source");
   const anchor = $("anchor"), z = $("z");
+  const dialog = $("pinDelete"), replacement = $("replacement");
+  const datum = roof ? "NAP" : "국토지리원";
+  const reference = $("reference"), measured = $("measured"), accuracy = $("accuracy");
+  const metres = value => Number.isFinite(value) ? `${Number(value.toFixed(4))} m` : "미확인";
+  let cameraIndex;
   const edge = $("edge"), along = $("along"), unit = $("alongUnit");
-  let map, drawing, results, preview, draft, lengthM;
+  let map, drawing, results, preview, segmentDraft, lengthM;
   const panel = $("ridgeSuggestions");
   let lastProfile, terrain;
   const location = p => `${p[0].toFixed(6)}°, ${p[1].toFixed(6)}°`;
   function recommend(view) {
-    const shape = plan.shape;
+    const shape = draft;
     const area = shape.type === "area" && shape.source === "dem";
     const fixed = shape.rule === "segment" ? shape.segment.point :
       shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices[shape.index]);
@@ -76,7 +132,7 @@ export function shapeMap(plan, sites, height, change) {
       !view.columns.length || view.columns.some(c => c.top.foreground === "자료 부족"), true);
   }
   function refresh() {
-    terrain = terrainSuggestions(plan.shape, height);
+    terrain = terrainSuggestions(draft, height);
     recommend(lastProfile);
   }
   $("suggest").onclick = refresh;
@@ -98,49 +154,65 @@ export function shapeMap(plan, sites, height, change) {
     results = L.layerGroup().addTo(map);
     preview = L.layerGroup().addTo(map);
     $("near").onclick = () => {
-      const points = plan.shape.vertices;
+      const points = draft.vertices;
       if (points.length > 1) map.fitBounds(points, { padding: [32, 32], animate: false });
       else map.setView(center, roof ? 18 : 15);
     };
-    $("all").onclick = () => map.fitBounds([center, ...plan.shape.vertices, ...sites.map(s => [s.lat, s.lon])],
+    $("all").onclick = () => map.fitBounds([center, ...draft.vertices, ...sites.map(s => [s.lat, s.lon])],
       { padding: [16, 16], animate: false });
     map.on("click", ({ latlng: { lat, lng } }) => {
       const index = Number(vertex.value);
       if (map.distance(center, [lat, lng]) > (roof ? 400 : 2500) ||
-          (index < 0 && plan.shape.vertices.length >= 24)) {
+          (index < 0 && draft.vertices.length >= 24)) {
         $("drawingHint").textContent = `기준점에서 ${roof ? 400 : 2500} m 이내, 최대 24개까지 선택하세요.`;
         return;
       }
       editGeometry(shape => {
-        if (shape.source === "3dbag") shape.source = "manual";
-        const point = [lat, lng, shape.source === "dem" ? height(lat, lng) : z.valueAsNumber];
-        if (index < 0) shape.vertices.push(point);
-        else shape.vertices[index] = point;
+        const data = vertexData(shape);
+        const source = shape.source === "dem" ? "dem" : "manual";
+        const value = source === "dem" ? height(lat, lng) : z.valueAsNumber;
+        const originalM = Number.isFinite(value) ? value : null;
+        const i = index < 0 ? shape.vertices.length : index;
+        data[i] = { id: data[i]?.id ?? shape.nextVertexId++, source, originalM };
+        shape.vertices[i] = [lat, lng, originalM];
       });
     });
   }
-  function edit(fn) {
-    history.push(structuredClone(plan.shape));
-    fn(plan.shape);
-    if (plan.shape && plan.shape.rule !== "segment") delete plan.shape.segment;
-    render();
+  function edit(fn, selection) {
+    history.push(structuredClone(draft));
+    fn(draft);
+    if (draft && draft.rule !== "segment") delete draft.segment;
+    publish(selection);
+  }
+  function publish(selection) {
+    render(selection);
+    if (problem) return;
+    plan.shape = structuredClone(draft);
     change();
   }
-  function editGeometry(fn) {
+  function editGeometry(fn, selection) {
     edit(shape => {
+      const before = history.at(-1)?.vertexData;
       fn(shape);
-      if (plan.shape?.rule !== "segment") return;
-      const { start, end, ratio } = shape.segment;
-      if (shape.type === "line" && Math.abs(start - end) !== 1) {
+      if (!shape || !draft) return;
+      const newIndex = i => shape.vertexData.findIndex(v => v.id === before[i]?.id);
+      if (shape.index >= 0) shape.index = Math.max(0, newIndex(shape.index));
+      if (shape.rule !== "segment") return;
+      const segment = shape.segment;
+      const start = newIndex(segment.start), end = newIndex(segment.end);
+      const gap = Math.abs(start - end);
+      if (start < 0 || end < 0 || (gap !== 1 && !(shape.type === "area" && gap === shape.vertices.length - 1))) {
         shape.rule = "fixed";
-        shape.index = start;
+        shape.index = -1;
+        shape.pin = segment.point;
       } else {
-        shape.segment = segmentPoint(shape, start, end, ratio, height);
+        shape.segment = segmentPoint(shape, start, end, segment.ratio, height);
       }
-    });
+    }, selection);
   }
   function showSegment(segment) {
-    draft = segment;
+    segmentDraft = segment;
+    $("insertVertex").disabled = !segment || draft.vertices.length >= 24;
     $("segmentEditor").hidden = $("reverseEdge").hidden = !segment;
     if (!segment) {
       preview.clearLayers();
@@ -148,7 +220,7 @@ export function shapeMap(plan, sites, height, change) {
       return;
     }
     const { start, end, ratio } = segment;
-    const points = plan.shape.vertices;
+    const points = draft.vertices;
     edge.value = Math.abs(start - end) === 1 ? Math.min(start, end) : points.length - 1;
     lengthM = map.distance(points[start], points[end]);
     unit.options[1].disabled = !lengthM;
@@ -159,8 +231,8 @@ export function shapeMap(plan, sites, height, change) {
   }
   function paintSegment() {
     preview.clearLayers();
-    const { start, end, ratio, point, source } = draft;
-    const points = plan.shape.vertices;
+    const { start, end, ratio, point, source } = segmentDraft;
+    const points = draft.vertices;
     L.polyline([points[start], points[end]], { color: "#005e59", weight: 5, interactive: false }).addTo(preview);
     for (const i of [start, end]) {
       L.circleMarker(points[i], { radius: 7, color: "#005e59", fillOpacity: 1, interactive: false })
@@ -176,33 +248,126 @@ export function shapeMap(plan, sites, height, change) {
     L.circleMarker(point, { radius: 6, color: "#362600", fillColor: "#ffdf38", fillOpacity: 1, interactive: false }).addTo(preview);
     const label = source === "dem" ? "국토지리원 DEM" : `${source === "3dbag" ? "3DBAG" : "직접 입력"} 양 끝 보간`;
     const z = Number.isFinite(point[2]) ? `${+point[2].toFixed(3)} m` : "미확인";
-    status.textContent = `${draft === plan.shape.segment ? "고정" : "미리보기"} · ${start + 1}번 → ${end + 1}번 · ` +
+    status.textContent = `${segmentDraft === draft.segment ? "고정" : "미리보기"} · ${start + 1}번 → ${end + 1}번 · ` +
       `${(lengthM * ratio).toFixed(2)} / ${lengthM.toFixed(2)} m (${+(ratio * 100).toFixed(5)}%) · ` +
       `${point[0].toFixed(7)}°, ${point[1].toFixed(7)}° · 해발 ${z} · ${label}`;
   }
   edge.onchange = () => {
     const start = Number(edge.value);
-    showSegment(edge.value === "" ? plan.shape.segment :
-      segmentPoint(plan.shape, start, (start + 1) % plan.shape.vertices.length, 0.5, height));
+    showSegment(edge.value === "" ? draft.segment :
+      segmentPoint(draft, start, (start + 1) % draft.vertices.length, 0.5, height));
   };
-  $("reverseEdge").onclick = () => showSegment({ ...draft, start: draft.end, end: draft.start, ratio: 1 - draft.ratio });
-  unit.onchange = () => showSegment(draft);
+  $("reverseEdge").onclick = () => showSegment({ ...segmentDraft, start: segmentDraft.end, end: segmentDraft.start, ratio: 1 - segmentDraft.ratio });
+  unit.onchange = () => showSegment(segmentDraft);
   along.oninput = () => {
-    if (along.validity.valid) draft = segmentPoint(plan.shape, draft.start, draft.end, along.valueAsNumber / Number(along.max), height);
+    if (along.validity.valid) segmentDraft = segmentPoint(draft, segmentDraft.start, segmentDraft.end, along.valueAsNumber / Number(along.max), height);
     paintSegment();
   };
   $("fixSegment").onclick = () => edit(shape => {
-    shape.segment = draft;
+    shape.segment = segmentDraft;
     shape.rule = "segment";
   });
   function elevation() {
-    const p = plan.shape.vertices[Number(vertex.value)];
-    z.disabled = plan.shape.source === "dem";
+    const shape = draft, index = Number(vertex.value);
+    const p = shape.vertices[index];
+    $("deleteVertex").disabled = !p;
+    z.disabled = shape.source === "dem";
     const value = p ? p[2] : plan.elevationM;
     z.value = Number.isFinite(value) ? value : "";
+    $("measurement").hidden = !p;
+    if (!p) return;
+    const data = shape.vertexData?.[index];
+    const correction = data?.correction;
+    const original = data ? data.originalM : value;
+    const names = { manual: "직접 입력 · 추정", "3dbag": "3DBAG", dem: "국토지리원 DEM" };
+    const status = !correction ? "원자료" : correction.kind === "estimate" ? "추정" : "실측";
+    $("originalHeight").textContent = `${index + 1}번 · 원자료 ${names[data?.source ?? shape.source]} ${metres(original)}` +
+      ` · 현재 ${status} ${metres(value)} (${datum})`;
+    reference.replaceChildren(new Option("번호 선택", ""));
+    shape.vertices.forEach((point, i) => {
+      if (i !== index) reference.add(new Option(`${i + 1}번 · ${metres(point[2])}`, i));
+    });
+    const saved = correction?.kind === "estimate" ? null : correction;
+    $("measureKind").value = saved?.kind ?? "absolute";
+    reference.value = saved?.referenceId != null
+      ? shape.vertexData.findIndex(v => v.id === saved.referenceId) : "";
+    $("datum").value = saved?.datum ?? datum;
+    measured.value = saved?.value ?? "";
+    $("unit").value = saved?.unit ?? "m";
+    accuracy.value = saved?.errorM ?? "";
+    $("memo").value = saved?.memo ?? "";
+    $("removeHeight").disabled = !correction;
+    $("above").hidden = !roof || shape.vertices.length >= 24;
+    previewHeight();
   }
-  function render() {
-    const shape = plan.shape;
+  function previewHeight() {
+    const shape = draft, index = Number(vertex.value);
+    const point = shape.vertices[index];
+    if (!point) return;
+    const kind = $("measureKind").value, relative = kind === "difference";
+    reference.parentElement.hidden = !relative;
+    $("measureLabel").textContent = relative ? "높이 차 (+위 / −아래)" : "실측 해발";
+    const base = shape.vertices[reference.value];
+    const output = $("heightComparison");
+    $("applyHeight").disabled = true;
+    const baseData = shape.vertexData?.[reference.value];
+    const baseDatum = baseData?.correction?.datum ?? baseData?.datum ?? datum;
+    if ($("datum").value !== datum || (relative && baseDatum !== datum)) {
+      output.textContent = `보류 · ${datum} 기준으로 측정한 값만 적용할 수 있습니다.`;
+      return;
+    }
+    if (relative && !Number.isFinite(base?.[2])) {
+      output.textContent = "보류 · 해발을 아는 기준점을 선택하세요.";
+      return;
+    }
+    if (!measured.validity.valid || !accuracy.validity.valid) {
+      output.textContent = "측정값을 입력하세요. 오차는 0 이상입니다.";
+      return;
+    }
+    const value = measured.valueAsNumber, unit = $("unit").value;
+    const elevationM = (relative ? base[2] : 0) + value / (unit === "cm" ? 100 : 1);
+    if (!Number.isFinite(elevationM)) {
+      output.textContent = "보류 · 측정값의 범위를 확인하세요.";
+      return;
+    }
+    const data = shape.vertexData?.[index];
+    const before = data ? data.originalM : point[2];
+    const i = cameraIndex ?? Math.floor(sites.length / 2), camera = sites[i];
+    const [latitude, longitude] = point;
+    const angle = z => {
+      if (!Number.isFinite(z)) return "미확인";
+      const site = viewpoint({ ...plan, latitude, longitude, elevationM: z },
+        camera.lat, camera.lon, height, camera.tripodM);
+      return Number.isFinite(site.alt) && site.distance >= 1 ? `${site.alt.toFixed(3)}°` : "미확인";
+    };
+    output.textContent = `원자료 → 보정 · 해발 ${metres(before)} → ${metres(elevationM)}` +
+      ` · 촬영 표본 ${i + 1}에서 고도각 ${angle(before)} → ${angle(elevationM)}`;
+    $("applyHeight").disabled = false;
+    const correction = { kind, datum, value, unit, elevationM,
+      errorM: accuracy.value === "" ? null : accuracy.valueAsNumber, memo: $("memo").value };
+    if (relative) {
+      correction.referenceId = baseData?.id ?? Number(reference.value) + 1;
+      correction.referenceM = base[2];
+    }
+    return correction;
+  }
+  $("measurement").oninput = previewHeight;
+  $("applyHeight").onclick = () => {
+    const correction = previewHeight();
+    if (correction) editGeometry(shape => correct(shape, Number(vertex.value), correction));
+  };
+  $("removeHeight").onclick = () => editGeometry(shape => correct(shape, Number(vertex.value), null));
+  $("above").onclick = () => {
+    const i = Number(vertex.value) + 1;
+    const [lat, lon] = draft.vertices[i - 1];
+    editGeometry(shape => {
+      shape.vertexData.splice(i, 0, { id: shape.nextVertexId++, source: "manual", originalM: null });
+      shape.vertices.splice(i, 0, [lat, lon, null]);
+    }, i);
+  };
+  function render(selection = vertex.value) {
+    const shape = draft;
+    problem = "";
     $("undo").disabled = !history.length;
     geometry.value = shape?.type ?? "point";
     $("drawing").hidden = $("outline").hidden = !shape;
@@ -218,9 +383,15 @@ export function shapeMap(plan, sites, height, change) {
     $("tie").value = shape.tie;
     $("percent").value = shape.percent;
     const points = shape.vertices;
-    const old = vertex.value;
-    if (shape.source === "dem") for (const p of points) p[2] = height(p[0], p[1]);
-    if (!roof) {
+    if (shape.source === "dem") points.forEach((p, i) => {
+      if (!shape.vertexData?.[i]?.correction) p[2] = height(p[0], p[1]);
+    });
+    const data = vertexData(shape);
+    shape.nextVertexId ??= Math.max(0, ...data.map(v => v.id)) + 1;
+    problem = boundaryError(shape);
+    panel.hidden = roof || !!problem;
+    if (problem) results.clearLayers();
+    if (!roof && !problem) {
       lastProfile = undefined;
       if (shape.source === "dem" && shape.pin) shape.pin[2] = height(...shape.pin);
       refresh();
@@ -231,13 +402,14 @@ export function shapeMap(plan, sites, height, change) {
     anchor.replaceChildren(prompt);
     edge.replaceChildren(new Option("지도에서 선택", ""));
     if (points.length > 1) {
-      if (shape.type === "area") L.polygon(points, { color: "#b44f0c", interactive: false }).addTo(drawing);
+      const color = problem ? "#a02020" : "#b44f0c";
+      if (shape.type === "area") L.polygon(points, { color, interactive: false }).addTo(drawing);
       const count = shape.type === "area" && points.length > 2 ? points.length : points.length - 1;
       for (let i = 0; i < count; i++) {
         const j = (i + 1) % points.length;
         edge.add(new Option(`${i + 1}번 ↔ ${j + 1}번`, i));
         const pair = [points[i], points[j]];
-        L.polyline(pair, { color: "#b44f0c", interactive: false }).addTo(drawing);
+        L.polyline(pair, { color, interactive: false }).addTo(drawing);
         L.polyline(pair, { weight: 16, opacity: 0, bubblingMouseEvents: false }).addTo(drawing)
           .on("click", () => { edge.value = i; edge.onchange(); });
       }
@@ -249,23 +421,23 @@ export function shapeMap(plan, sites, height, change) {
         bubblingMouseEvents: false }).addTo(drawing).bindTooltip(`${i + 1} · ${Number.isFinite(p[2]) ? p[2] + " m" : "미확인"}`)
         .on("click", () => { vertex.value = i; elevation(); });
     });
-    if (points[old]) vertex.value = old;
+    edge.disabled = edge.length === 1;
+    if (points[selection]) vertex.value = selection;
     if (shape.pin) anchor.add(new Option("채택점", -1));
     anchor.value = shape.rule === "fixed" && (points[shape.index] || shape.pin) ? shape.index : "";
     elevation();
     showSegment(shape.segment);
-    const minimum = shape.type === "area" ? 3 : 2;
-    $("drawingHint").textContent = points.length < minimum
-      ? `지도를 눌러 꼭짓점을 ${minimum - points.length}개 더 지정하세요.`
+    $("drawingHint").textContent = problem
+      ? `${problem} 편집 중 · 저장과 계산은 마지막 유효한 설정을 유지합니다.`
       : `꼭짓점 ${points.length}개 · 꼭짓점을 선택한 뒤 지도를 누르면 옮깁니다. 선을 누르면 실제 선분 위의 위치를 정합니다.`;
     if (init) $("near").click();
   }
   const empty = type => ({ type, vertices: [], rule: "fixed", index: 0, percent: 50, tie: "left",
     source: roof ? "manual" : "dem", errorM: 0 });
   geometry.onchange = () => editGeometry(shape => {
-    if (geometry.value === "point") delete plan.shape;
+    if (geometry.value === "point") draft = undefined;
     else if (shape) shape.type = geometry.value;
-    else plan.shape = empty(geometry.value);
+    else draft = empty(geometry.value);
   });
   $("sample").onclick = () => {
     edit(() => {
@@ -281,16 +453,50 @@ export function shapeMap(plan, sites, height, change) {
           return [lat, lon, height(lat, lon)];
         });
       }
-      plan.shape = shape;
+      draft = shape;
     });
     $("near").click();
   };
-  $("undo").onclick = () => { plan.shape = history.pop(); render(); change(); };
+  $("undo").onclick = () => { draft = history.pop(); publish(); };
+  $("insertVertex").onclick = () => editGeometry(shape => {
+    const i = Number(edge.value);
+    const mid = segmentPoint(shape, i, (i + 1) % shape.vertices.length, 0.5, height).point;
+    if (shape.source === "3dbag") shape.source = "manual";
+    shape.vertices.splice(i + 1, 0, mid);
+    shape.vertexData.splice(i + 1, 0, { id: shape.nextVertexId++, source: shape.source, originalM: mid[2] });
+  }, Number(edge.value) + 1);
+  function removeVertex() {
+    const i = Number(vertex.value);
+    editGeometry(shape => {
+      if (shape.rule === "fixed" && shape.index === i) {
+        if (replacement.value === "highest") shape.rule = "highest";
+        else shape.index = Number(replacement.value);
+      }
+      shape.vertices.splice(i, 1);
+      shape.vertexData.splice(i, 1);
+      if (shape.source === "3dbag") shape.source = "manual";
+    }, -1);
+  }
+  $("deleteVertex").onclick = () => {
+    const i = Number(vertex.value);
+    if (draft.rule !== "fixed" || draft.index !== i) return removeVertex();
+    $("deleteTitle").textContent = `${i + 1}번은 고정점입니다. 삭제하려면 다른 점을 고르거나 고정을 해제하세요.`;
+    replacement.replaceChildren(new Option("선택하세요", ""), new Option("고정 해제 · 보이는 최고점", "highest"));
+    draft.vertices.forEach((_, j) => {
+      if (j !== i) replacement.add(new Option(`${j + 1}번 고정`, j));
+    });
+    $("confirmDelete").disabled = true;
+    dialog.showModal();
+  };
+  replacement.onchange = () => { $("confirmDelete").disabled = !replacement.value; };
+  $("cancelDelete").onclick = () => dialog.close();
+  $("confirmDelete").onclick = () => { dialog.close(); removeVertex(); };
   vertex.onchange = elevation;
   z.onchange = () => {
     if (vertex.value !== "-1") editGeometry(shape => {
-      shape.source = "manual";
-      shape.vertices[vertex.value][2] = Number.isFinite(z.valueAsNumber) ? z.valueAsNumber : null;
+      correct(shape, Number(vertex.value), {
+        kind: "estimate", elevationM: Number.isFinite(z.valueAsNumber) ? z.valueAsNumber : null,
+      });
     });
   };
   source.onchange = () => editGeometry(shape => {
@@ -307,10 +513,15 @@ export function shapeMap(plan, sites, height, change) {
   };
   for (const button of document.querySelectorAll("[data-at]")) button.onclick = () => position(+button.dataset.at);
   render();
-  return (frame, selected, view) => {
-    if (!plan.shape) return;
+  if (problem) delete plan.shape;
+  else plan.shape = structuredClone(draft);
+  return (frame, selected, view, currentSites) => {
+    if (!plan.shape || problem) return;
     results.clearLayers();
     if (!frame) return;
+    sites = currentSites;
+    cameraIndex = selected;
+    previewHeight();
     if (!roof && lastProfile !== view) {
       lastProfile = view;
       recommend(view);
