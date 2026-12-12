@@ -1,11 +1,11 @@
 import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, targetLabel } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
-import { alignment, buildingText, sampleAt, surveyGrid, terrain, viewpoint } from "./alignment.js";
+import { alignment, buildingText, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
-const world = lon => ((lon % 360 + 540) % 360) - 180;
+const world = lon => lon >= -180 && lon < 180 ? lon : ((lon % 360 + 540) % 360) - 180;
 const styles = [
   {color:"#006862", line:"실선"},
   {color:"#984206", line:"긴 파선", dashArray:"12 6"},
@@ -141,6 +141,7 @@ export function showForecast(settings) {
     const grid = L.layerGroup().addTo(map);
     const view = L.layerGroup().addTo(map);
     const samples = L.layerGroup().addTo(map);
+    const area = L.layerGroup().addTo(map);
     const refresh = () => { if (!tiles) drawGrid(L,map,grid); };
     map.on("moveend",refresh);
     map.on("resize",() => { if (tracking()) near(); else refresh(); });
@@ -237,6 +238,7 @@ export function showForecast(settings) {
         fixed = viewpoint(terrainPlan, ...pin, survey.height, survey.tripod);
       }
       el("unfix").hidden = !pin;
+      el("usePin").disabled = !pin;
       const box = el("ranges");
       box.replaceChildren();
       ranges = pin && !fixed ? results.find(item => item.model === model).windows :
@@ -336,6 +338,27 @@ export function showForecast(settings) {
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
     }
     map.on("zoomend",drawSamples);
+    function previewArea(focus) {
+      area.clearLayers();
+      if (delft || form.hidden) return;
+      const {lat,lon} = form.elements;
+      const valid = lat.validity.valid && lon.validity.valid;
+      el("runSurvey").disabled = !valid;
+      el("areaHint").textContent = valid
+        ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다."
+        : `후지산 주변만 검사할 수 있습니다. 중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
+      if (!valid) return;
+      const center = [lat.valueAsNumber,lon.valueAsNumber];
+      const points = surveyGrid((east,south) => samplePosition(...center,east,south),250);
+      const bounds = L.latLngBounds(points);
+      L.rectangle(bounds,{color:"#794417",weight:2,dashArray:"6 4",fillOpacity:0.04,
+        interactive:false,className:"survey-area"}).addTo(area);
+      if (!survey) {
+        L.circleMarker(center,{radius:5,color:"#794417",fillOpacity:1,interactive:false})
+          .bindTooltip(`검사 중심 ${coords(center)}`,{permanent:true,direction:"top",offset:[0,-9]}).addTo(area);
+      }
+      if (focus && !map.getBounds().contains(bounds)) fit(points);
+    }
     function clearSurvey() {
       survey = undefined;
       info.textContent = "";
@@ -351,6 +374,7 @@ export function showForecast(settings) {
       const pending = {};
       survey = pending;
       follow(false);
+      previewArea(false);
       map.setView([lat,lon],delft ? 19 : 14);
       drawSamples();
       let height;
@@ -375,7 +399,27 @@ export function showForecast(settings) {
       if (pin) pick(pin);
       else drawSamples();
     }
-    form.oninput = clearSurvey;
+    let areaSelected;
+    function changeArea() {
+      clearSurvey();
+      if (delft) return;
+      pause();
+      follow(false);
+      areaSelected = true;
+      previewArea(true);
+    }
+    function useCenter([lat,lon]) {
+      form.elements.lat.value = lat;
+      form.elements.lon.value = lon;
+      changeArea();
+    }
+    function useView() {
+      const {lat,lng} = map.getCenter();
+      useCenter([lat,world(lng)]);
+    }
+    el("useView").onclick = useView;
+    el("usePin").onclick = () => useCenter(pin);
+    form.oninput = changeArea;
     form.onsubmit = event => {
       event.preventDefault();
       checkArea();
@@ -383,8 +427,10 @@ export function showForecast(settings) {
     toggle.onclick = () => {
       form.hidden = !form.hidden;
       toggle.setAttribute("aria-pressed",!form.hidden);
-      if (!form.hidden && !survey) checkArea();
-      else if (pin) pick(pin);
+      if (delft && !form.hidden && !survey) return checkArea();
+      if (!delft && !form.hidden && !areaSelected) return useView();
+      previewArea(false);
+      if (pin) pick(pin);
       else drawSamples();
     };
     estimate.onclick = () => {
@@ -520,6 +566,11 @@ export function showForecast(settings) {
       estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-pressed",false);
       toggle.textContent = delft ? "델프트 지형·건물 검사" : "후지산 지형 검사";
+      areaSelected = false;
+      area.clearLayers();
+      el("areaTools").hidden = delft;
+      el("runSurvey").disabled = false;
+      el("runSurvey").textContent = delft ? "구역 검사" : "이 구역 검사";
       toggle.hidden = !delft && (plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
         plan.longitude<138.4 || plan.longitude>139.1);
       Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:35,max:35.7,value:35.345});
