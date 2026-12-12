@@ -1,5 +1,5 @@
-import { moonTarget } from "./alignment.js";
-import { project } from "./silhouette.js";
+import { moonTarget, terrainDepths } from "./alignment.js";
+import { photoDirection, project } from "./silhouette.js";
 
 const rad = Math.PI / 180;
 const round = value => Number(value.toFixed(7));
@@ -34,7 +34,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     moonCriterion: rule.value, toleranceDeg: fields.center.valueAsNumber,
     contactToleranceDeg: fields.contact.valueAsNumber,
     placement: { x: x.valueAsNumber, y: y.valueAsNumber, gap: gap.valueAsNumber, unit: unit.value,
-      segment: candidates[reference.value]?.segment ?? initial.segment },
+      segment: reference.value === "" ? initial.segment : candidates[reference.value].segment },
   });
   function draw() {
     if (!Number.isFinite(radius())) active = photos.findIndex((_, i) => Number.isFinite(scene(i).result.radiusDeg));
@@ -138,6 +138,12 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
             last = p;
           }
         }
+      }
+      if (!anchor.buildingTrace && !anchor.scene) {
+        const { hits } = terrainDepths(anchor, photoDirection(anchor, u, v, focal));
+        hits.forEach(({ lat, lon, height, state, m }, j) => {
+          candidates.push({ point: [lat, lon, height], name: `${j + 1}번 ${m.toFixed(1)} m · ${state}` });
+        });
       }
     }
     reference.length = 1;

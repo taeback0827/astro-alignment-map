@@ -119,7 +119,8 @@ export function obstruction([x, y], eye, [tx, ty, top], blocks, margin = 0) {
   if (!Number.isFinite(top)) return "자료 부족 · 기준점 높이 없음";
   const distance = Math.hypot(dx, dy);
   if (!distance) return "자료 부족 · 기준점 높이 없음";
-  return trace(x, y, eye, dx / distance, dy / distance, (top - eye) / distance, distance - margin, blocks);
+  return trace(x, y, eye, dx / distance, dy / distance, (top - eye) / distance, distance - margin,
+    blocks, undefined, [tx, ty, top]).reason;
 }
 
 // 경도가 일정한 진북 방향을 RD 격자 북쪽 기준으로 환산.
@@ -129,7 +130,76 @@ export function skyObstruction([x, y], eye, azimuth, altitude, blocks, limit = I
   if (![azimuth, altitude].every(Number.isFinite) || Math.abs(altitude) > 90)
     return "자료 부족 · 천체 높이 없음";
   const bearing = azimuth * rad + north;
-  return trace(x, y, eye, Math.sin(bearing), Math.cos(bearing), Math.tan(altitude * rad), limit, blocks, contact);
+  return trace(x, y, eye, Math.sin(bearing), Math.cos(bearing), Math.tan(altitude * rad), limit, blocks, contact).reason;
+}
+
+// 3DBAG LoD2.2, AHN5 2023. 37716의 두 지붕은 용마루를 공유한다.
+const district = [...buildings,
+  { id: "28239", ring: [
+    [-118.362, -57.138, 3.646], [-120.857, -48.785, 3.668],
+    [-129.04, -51.251, 3.678], [-126.545, -59.605, 3.656],
+  ] },
+  { id: "28239", ring: [
+    [-117.373, -60.452, 5.148], [-118.088, -58.055, 5.28],
+    [-126.273, -60.514, 5.276], [-125.555, -62.918, 5.143],
+  ] },
+  { id: "28239", ring: [
+    [-118.088, -58.055, 5.28], [-118.362, -57.138, 3.646],
+    [-126.545, -59.605, 3.656], [-126.273, -60.514, 5.276],
+  ] },
+  { id: "37716", ring: [
+    [-49, -41.2, 5.232], [-42.545, -38.53, 5.229], [-44.182, -34.529, 4.516],
+    [-50.736, -37.209, 4.515], [-50.192, -38.538, 4.751],
+  ] },
+  { id: "37716", ring: [
+    [-47.483, -44.587, 4.462], [-41.13, -41.989, 4.453], [-42.545, -38.53, 5.229],
+    [-49, -41.2, 5.232], [-49.088, -41.236, 5.232], [-47.778, -44.437, 4.514],
+    [-47.584, -44.362, 4.513],
+  ] },
+];
+
+export function inDelft(plan) {
+  return Math.abs(plan.latitude - 51.998) <= 0.002 && Math.abs(plan.longitude - 4.368) <= 0.003;
+}
+
+export function delftScene(origin, eye, point) {
+  return { origin, eye, point, blocks: district, datum: "NAP", buildingDatum: "NAP",
+    north, lat: latLon(origin)[0], limit: 135,
+    contains: (x, y) => x >= -120 && x <= 20 && y >= -80 && y <= 0 };
+}
+
+export function delftHeight(grid, mode, cameraM) {
+  const height = (lat, lon) => mode === "flat" ? 0.05 :
+    grid?.datum === "NAP" ? grid.at(...localPoint(lat, lon)) ?? NaN : NaN;
+  if (mode === "direct") height.cameraM = cameraM;
+  height.delft = (lat, lon, eye, plan) => {
+    const origin = localPoint(lat, lon);
+    const xy = localPoint(plan.latitude, plan.longitude);
+    const vertex = district.flatMap(b => b.ring).find(([x, y]) => Math.hypot(x - xy[0], y - xy[1]) < 0.001);
+    const [x, y] = vertex ?? xy;
+    const scene = delftScene(origin, eye, [x, y, plan.elevationM]);
+    scene.front = buildingRay(scene);
+    scene.terrain = roofSight(origin, scene.point, grid, mode === "flat" ? "flat" : "direct", eye).terrain;
+    return scene;
+  };
+  return height;
+}
+
+export function buildingRay(scene, direction, contact) {
+  const { origin: [x, y], eye, point: [tx, ty, z], blocks, contains } = scene;
+  const unknown = { state: "자료 부족", reason: "건물 미확인" };
+  if (!scene.datum || scene.datum !== scene.buildingDatum || !blocks || !Number.isFinite(eye)) return unknown;
+  const distance = Math.hypot(tx - x, ty - y);
+  const limit = direction ? scene.limit : distance;
+  const angle = direction && direction.az * rad + scene.north;
+  const dx = direction ? Math.sin(angle) : (tx - x) / distance;
+  const dy = direction ? Math.cos(angle) : (ty - y) / distance;
+  const slope = direction ? Math.tan(direction.alt * rad) : Number.isFinite(z) ? (z - eye) / distance : NaN;
+  if (!(limit > 0) || ![limit, dx, dy, slope].every(Number.isFinite)) return unknown;
+  const ray = trace(x, y, eye, dx, dy, slope, limit, blocks,
+    contact ? scene.point : undefined, direction ? undefined : scene.point);
+  if (ray.state === "통과" && !(contains?.(x, y) && contains(x + limit * dx, y + limit * dy))) return unknown;
+  return ray;
 }
 
 // 선 양쪽의 부호 있는 수직 거리(m). 꼭짓점 접촉과 변 전체가 겹치는 경우도 포함.
@@ -148,7 +218,7 @@ function onEdge([tx, ty, z], a, b, h, c, d, k) {
   return Math.hypot(a + u * (c - a) - tx, b + u * (d - b) - ty, h + u * (k - h) - z) <= 0.001;
 }
 
-function* walls(x, y, dx, dy, limit, blocks, contact) {
+function* walls(x, y, dx, dy, limit, blocks, contact, endpoint) {
   for (const { id, ring } of blocks) {
     for (const [i, [a, b, h]] of ring.entries()) {
       const [c, d, k] = ring[(i + 1) % ring.length];
@@ -156,7 +226,9 @@ function* walls(x, y, dx, dy, limit, blocks, contact) {
       const sideB = dx * (d - y) - dy * (c - x);
       for (const u of crossings(sideA, sideB)) {
         const distance = dx * (a - x + u * (c - a)) + dy * (b - y + u * (d - b));
-        if (distance <= eps || distance >= limit - eps) continue;
+        if (distance <= eps || distance > limit + eps) continue;
+        if (endpoint && (distance >= limit - eps ||
+            (limit - distance <= 0.001 && onEdge(endpoint, a, b, h, c, d, k)))) continue;
         if (!Number.isFinite(h) || !Number.isFinite(k)) yield { id, distance };
         else {
           yield { id, segment: `${id}:${i}`, distance, top: h + u * (k - h),
@@ -167,14 +239,18 @@ function* walls(x, y, dx, dy, limit, blocks, contact) {
   }
 }
 
-function trace(x, y, eye, dx, dy, slope, limit, blocks, contact) {
-  if (!Number.isFinite(eye)) return "자료 부족 · 카메라 높이 없음";
-  let missing;
-  for (const { id, distance, top, selected } of walls(x, y, dx, dy, limit, blocks, contact)) {
+function trace(x, y, eye, dx, dy, slope, limit, blocks, contact, endpoint) {
+  if (!Number.isFinite(eye)) return { state: "자료 부족", reason: "자료 부족 · 카메라 높이 없음" };
+  let missing, hit;
+  for (const { id, distance, top, selected } of walls(x, y, dx, dy, limit, blocks, contact, endpoint)) {
     if (top === undefined) missing ??= id;
-    else if (!selected && eye + distance * slope <= top + eps) return `건물 가림 · ${id}`;
+    else if (!selected && (!hit || distance < hit.distance) && eye + distance * slope <= top + eps) {
+      hit = { id, distance, line: eye + distance * slope, height: top };
+    }
   }
-  return missing != null ? `자료 부족 · ${missing} 높이 없음` : "표본 건물 통과";
+  if (hit) return { state: "가림", reason: `건물 가림 · ${hit.id}`, hit };
+  return missing != null ? { state: "자료 부족", reason: `자료 부족 · ${missing} 높이 없음` } :
+    { state: "통과", reason: "표본 건물 통과" };
 }
 
 export function roofBlocker(site, azimuth, altitude) {
@@ -193,9 +269,9 @@ export function roofBlocker(site, azimuth, altitude) {
 }
 
 // 가까운 처마보다 높은 부분만 뒤에서 드러난다. 높이 없는 벽 너머는 그리지 않는다.
-export function roofEdges([x, y], eye, azimuth, blocks = buildings) {
+export function roofEdges([x, y], eye, azimuth, blocks = buildings, limit = Infinity) {
   const bearing = azimuth * rad + north;
-  const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), Infinity, blocks)];
+  const hits = [...walls(x, y, Math.sin(bearing), Math.cos(bearing), limit, blocks)];
   hits.sort((a, b) => a.distance - b.distance);
   const edges = [], points = [], segments = [];
   let missing = false, blockedBelow = -90;
