@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>가상 호숫가 · 사진구도</title>
+  <link rel="stylesheet" href="map.css">
+  <script type="module" src="map.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>가상 호숫가</h1>
+      <span>사진구도 · 시간별 후보 지도</span>
+    </header>
+    <svg id="map" role="img" aria-label="가상 호숫가의 보행로와 전망대, 선택한 시각의 후보 범위">
+      <defs>
+        <path id="hill" d="M-10 132 Q130 10 320 86 T640 76 T1010 106 V-10 H-10Z"/>
+        <path id="roads" d="M-10 262 Q170 218 314 266 T636 245 T1010 255
+          M185 249 L212 160 162 90 M465 284 L436 136 M440 192 L690 165 855 245
+          M720 181 L813 75 M875 230 L933 128"/>
+        <g id="houses" fill="#d9d5c8">
+          <rect width="28" height="19"/>
+          <rect x="45" y="-4" width="21" height="26"/>
+          <rect x="88" y="6" width="31" height="18"/>
+        </g>
+        <clipPath id="overlap"><use href="#area"/></clipPath>
+      </defs>
+      <!-- 배경 등고선과 마을은 가상 예제의 방향을 알아보기 위한 그림입니다. -->
+      <rect width="100%" height="100%" fill="#f4f1e8"/>
+      <use href="#hill" fill="#dcead9" stroke="#bfd7bd"/>
+      <g stroke="#bfd7bd" fill="none">
+        <use href="#hill" y="-15"/><use href="#hill" y="-30"/>
+        <use href="#hill" y="-45"/><use href="#hill" y="-60"/>
+        <use href="#hill" y="-75"/><use href="#hill" y="-90"/>
+      </g>
+      <use href="#houses" transform="translate(36 204) rotate(-9)"/>
+      <use href="#houses" transform="translate(252 142) rotate(12)"/>
+      <use href="#houses" transform="translate(281 215) rotate(9)"/>
+      <use href="#houses" transform="translate(530 215) rotate(-8)"/>
+      <use href="#houses" transform="translate(773 295) rotate(-8)"/>
+      <use href="#houses" transform="translate(480 135) rotate(-5)"/>
+      <g fill="none" stroke-linejoin="round">
+        <use href="#roads" stroke="#dedaca" stroke-width="17"/>
+        <use href="#roads" stroke="white" stroke-width="13"/>
+      </g>
+      <polygon id="lake" fill="#bbddea"/>
+      <g fill="none">
+        <polyline id="shore" stroke="#78b4c8" stroke-width="3"/>
+        <use href="#shore" y="12" opacity=".5"/>
+        <use href="#shore" y="24" opacity=".3"/>
+      </g>
+      <polygon id="area" fill="#00ceb9" fill-opacity=".36" stroke="#007d75" stroke-width="3"/>
+      <polyline id="walk" stroke="#475f66" stroke-width="5" stroke-dasharray="11 7" fill="none"/>
+      <polyline id="segment" stroke="#00534e" stroke-width="12" clip-path="url(#overlap)" fill="none"/>
+      <g id="deck">
+        <circle r="14" fill="white" stroke="#c34c0f" stroke-width="5"/>
+        <circle r="7" fill="#c34c0f"/>
+        <text y="-30">전망대</text>
+      </g>
+      <text x="500" y="553" fill="#346b83">호수</text>
+      <g transform="translate(940 55)">
+        <text>북</text>
+        <path d="M0 9 L-13 46 0 39 13 46Z" fill="#183a40"/>
+      </g>
+    </svg>
+    <div class="legend">
+      <span id="status" role="status">자료 불러오는 중</span>
+      <span class="walk">보행로</span>
+      <span class="segment">겹치는 구간</span>
+      <span class="deck">전망대</span>
+    </div>
+    <div class="controls">
+      <output for="minute">20:10</output>
+      <button disabled>재생</button>
+      <div class="timeline">
+        <input id="minute" aria-label="시각" type="range" min="10" max="20" step="1" value="10" disabled>
+        <div class="ticks" aria-hidden="true"><span>20:10</span><span>20:15</span><span>20:20</span></div>
+      </div>
+    </div>
+    <p>가상 자료입니다. 실제 촬영지나 관측 시각을 뜻하지 않습니다.</p>
+  </main>
+</body>
+</html>
