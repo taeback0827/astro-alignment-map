@@ -158,31 +158,66 @@ export function alignment(plan, site, date) {
   const f = site.alt * rad;
   // 광축은 전경, 카메라의 위쪽은 천정 방향. 센서 두 축에 각각 투영한다.
   const forward = Math.sin(h) * Math.sin(f) + Math.cos(h) * Math.cos(f) * Math.cos(da);
-  const x = Math.atan2(Math.cos(h) * Math.sin(da), forward) / rad;
-  const y = Math.atan2(Math.sin(h) * Math.cos(f) - Math.cos(h) * Math.sin(f) * Math.cos(da), forward) / rad;
+  const right = Math.cos(h) * Math.sin(da);
+  const up = Math.sin(h) * Math.cos(f) - Math.cos(h) * Math.sin(f) * Math.cos(da);
+  const x = Math.atan2(right, forward) / rad;
+  const y = Math.atan2(up, forward) / rad;
   const dx = Math.abs(x - plan.offsetXDeg);
   const dy = Math.abs(y - plan.offsetYDeg);
   const result = { azimuth, altitude, x, y, state: "불일치" };
+  const outline = plan.mode === "outline";
+  const radius = moon ? Math.asin(1737.4 / (eq.dist * Astronomy.KM_PER_AU)) / rad : 0;
+  let error = Math.hypot(dx, dy);
+  let matches = dx <= plan.toleranceDeg && dy <= plan.toleranceDeg;
+  if (moon) {
+    const separation = Math.atan2(Math.hypot(right, up), forward) / rad;
+    // 달 중심의 접평면에서 전경점과 최하단의 대원 각거리를 구한다.
+    const east = -Math.cos(f) * Math.sin(da);
+    const vertical = Math.sin(f) * Math.cos(h) - Math.cos(f) * Math.sin(h) * Math.cos(da);
+    const r = radius * rad;
+    const lowerError = Math.atan2(Math.hypot(east, vertical * Math.cos(r) + forward * Math.sin(r)),
+      forward * Math.cos(r) - vertical * Math.sin(r)) / rad;
+    const epsilon = 1e-10; // 경계에서 삼각함수 반올림 오차(도)
+    result.radiusDeg = radius;
+    result.separationDeg = separation;
+    result.overlap = separation <= radius + epsilon;
+    result.lowerErrorDeg = lowerError;
+    result.centerMatch = matches;
+    if (plan.moonCriterion === "disk") {
+      matches = result.overlap;
+      error = separation;
+    } else if (plan.moonCriterion === "lower") {
+      matches = vertical < 0 && lowerError <= plan.contactToleranceDeg + epsilon;
+      error = lowerError;
+    } else if (!plan.moonCriterion && !outline && plan.offsetXDeg === 0 && plan.offsetYDeg === 0) {
+      // 판정 기준을 지정하지 않은 기존 호출의 중심 겹침 조건.
+      matches &&= result.overlap;
+    }
+  }
   if (site.foreground !== "통과") {
     result.state = site.foreground === "가림" ? "전경 가림" : site.foreground;
     return result;
   }
-  if (forward <= 0 || dx > plan.toleranceDeg || dy > plan.toleranceDeg) return result;
-  const radius = moon ? Math.asin(1737.4 / (eq.dist * Astronomy.KM_PER_AU)) / rad : 0;
-  const outline = plan.mode === "outline";
+  if (forward <= 0 || !matches) return result;
   const edge = outline ? radius : 0;
   const half = size => Math.atan(size / (2 * plan.focalLengthMm)) / rad;
   if (Math.abs(x) + edge > half(plan.sensorWidthMm) ||
       Math.abs(y) + edge > half(plan.sensorHeightMm)) return result;
-  const overlap = moon && !outline && Math.acos(Math.min(1, forward)) / rad <= radius;
-  if (moon && !outline && plan.offsetXDeg === 0 && plan.offsetYDeg === 0 && !overlap) return result;
+  const overlap = moon && result.overlap;
   const limit = Math.max(15000, site.distance + 2000);
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
-  const rays = !outline ? [0] : moon ? [-1, -0.5, 0, 0.5, 1] : [];
+  const contact = moon && plan.moonCriterion === "lower";
+  const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
+  if (!outline || moon) {
+    const center = sight(site, azimuth, altitude, limit, overlap || contact);
+    if (center.state !== "통과") {
+      return { ...result, state: center.state === "가림" ? "천체 가림" : center.state, trace: center };
+    }
+  }
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
-    const alt = altitude - edge * Math.sqrt(1 - t * t);
-    const line = sight(site, az, alt, limit, overlap);
+    const alt = altitude - radius * Math.sqrt(1 - t * t);
+    const line = sight(site, az, alt, limit, overlap || contact);
     if (line.state !== "통과") {
       return { ...result, state: line.state === "가림" ? "천체 가림" : line.state, trace: line };
     }
@@ -191,5 +226,5 @@ export function alignment(plan, site, date) {
     const failure = m31Outline(plan, site, azimuth, h, da, f, limit);
     if (failure) return { ...result, ...failure };
   }
-  return { ...result, state: overlap ? "전경 겹침" : "일치", error: Math.hypot(dx, dy) };
+  return { ...result, state: contact ? "아래 접촉" : overlap ? "전경 겹침" : "일치", error };
 }

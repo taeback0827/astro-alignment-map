@@ -1,5 +1,9 @@
 form, .scale { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
 form input, select { width: 7em; font: inherit; padding: 4px; border: 1px solid #849b98; border-radius: 5px; }
+form input[name="lat"], form input[name="lon"] { width: 10em; max-width: 100%; }
+form button { white-space: nowrap; }
+form label { max-width: 100%; }
+form select { max-width: 100%; }
 select { width: auto; margin-left: auto; min-height: 44px; }
 .scale { justify-content: space-between; margin: 14px 0 6px; color: #465f62; }
 #summary { text-align: left; line-height: 1.6; }
