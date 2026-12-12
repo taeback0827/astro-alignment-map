@@ -713,7 +713,7 @@ async function load() {
     show();
   };
   let generation = 0;
-  const drawMap = shapeMap(plan, sites, height, revise);
+  const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
   function changes(minute) {
     const recommend = rows => {
       let best;
@@ -920,6 +920,33 @@ async function load() {
     calculate(slider.valueAsNumber).catch(reportError);
   }
   criterion.onchange = tolerance.onchange = revise;
+  if (!roof) {
+    const sampling = $("#sampling");
+    const description = sampling.textContent;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "다시 요청";
+    function showTerrain() {
+      sampling.textContent = description + (height.notice ? ` 표고: ${height.notice}. ` : "");
+      if (height.retry) sampling.append(retry);
+    }
+    retry.onclick = async () => {
+      retry.disabled = true;
+      try {
+        height = await terrain(lat, lon);
+        sites = survey();
+        resetScan();
+        previous = undefined;
+        showTerrain();
+        await calculate(slider.valueAsNumber);
+      } catch (error) {
+        reportError(error);
+      } finally {
+        retry.disabled = false;
+      }
+    };
+    showTerrain();
+  }
   await calculate();
 }
 
