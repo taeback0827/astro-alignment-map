@@ -616,6 +616,8 @@ class MapTests(unittest.TestCase):
         self.q("[name=latitude]").fill("35.38")
         self.q("[name=elevationM]").fill("3501")
         self.q("[name=focalLengthMm]").fill("85")
+        self.q("[name=frameX]").fill("25")
+        self.q("[name=frameY]").fill("75")
         self.q("[name=startTime]").fill("20:15")
         self.q("[name=timeZone]").fill("Asia/Seoul")
         self.page.evaluate("""() => {
@@ -648,6 +650,8 @@ class MapTests(unittest.TestCase):
         expect(q("#fileChanges")).to_contain_text("③ 동쪽")
         expect(q("#fileChanges")).to_contain_text("358° ±5°")
         expect(q("#fileChanges")).to_contain_text("200 → 85")
+        expect(q("#fileChanges")).to_contain_text("전경 가로(%): 50 → 25")
+        expect(q("#fileChanges")).to_contain_text("전경 세로(%): 50 → 75")
         expect(q("#fileNotice")).to_contain_text("메모")
         self.assertEqual(page.evaluate("localStorage.shootingPlan"), original)
         q("#applyPlan").click()
@@ -704,6 +708,7 @@ class MapTests(unittest.TestCase):
 
         reject(b"{", "손상")
         reject(json.dumps(dict(data, version=999)).encode(), "버전")
+        reject(json.dumps(dict(data, plan=dict(data["plan"], frameX=101))).encode(), "전경 가로")
         point["shape"]["index"] = 3
         reject(json.dumps(data).encode(), "꼭짓점")
         point["shape"]["index"] = 1
