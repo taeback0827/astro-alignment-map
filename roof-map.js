@@ -1,4 +1,5 @@
 import { currentPlan } from "./plan.js";
+import { setupArea } from "./area-editor.js";
 import { buildingCheck, buildingText } from "./alignment.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
 import { buildings, delftScene, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
@@ -17,19 +18,19 @@ const cameras = [[-118.39, -56.52], [-104, -73], [-117, -40],
 let map, layer, day, selected = 0;
 let offset = [0, 0];
 
-function change(values) {
+function change(values, roofOrigin) {
   for (const [name, value] of Object.entries(values)) fields[name].value = value;
-  form.dispatchEvent(new Event("input"));
+  form.dispatchEvent(new CustomEvent("input", { detail: { roofOrigin } }));
 }
 
-function choose(point) {
+function choose(point, roofOrigin) {
   if (!point) {
     change({ latitude: "", longitude: "", elevationM: "" });
     $("#precision").textContent = "외곽만 있음 · 높이와 지붕 형상 미확인. 기준점으로 저장하지 않았습니다.";
     return;
   }
   const [latitude, longitude] = latLon(point);
-  change({ latitude, longitude, elevationM: point[2] });
+  change({ latitude, longitude, elevationM: point[2] }, roofOrigin);
 }
 
 function setup() {
@@ -64,18 +65,28 @@ function setup() {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
   });
   $("#streets").onchange = event => event.target.checked ? streets.addTo(map) : streets.remove();
+  const area = setupArea(map, corners, () => {
+    const position = cameras[selected].map((n, i) => n + offset[i]);
+    const height = mode.value === "direct" ? fields.cameraM.valueAsNumber : tripod.valueAsNumber;
+    return { position, mode: mode.value, height, plan: currentPlan };
+  }, choose);
   for (const { id, ring, ground } of buildings) {
     const shape = L.polygon(ring.map(latLon), {
       color: ring[0].length === 3 ? "#365961" : "#737578", weight: 1.5,
       fillColor: ring[0].length === 3 ? "#458b84" : "#888", fillOpacity: 0.45,
     }).addTo(map);
     shape.bindPopup(`${id} · 대지 표고 ${ground} m`);
-    if (ring[0].length === 2) shape.on("click", () => choose(null));
+    if (ring[0].length === 2) shape.on("click", () => {
+      if (!$("#pickArea").checked) choose(null);
+    });
   }
   for (const [i, label] of ["남서 끝", "남동 끝", "북동 끝", "외곽 37339"].entries()) {
     const button = document.createElement("button");
     button.textContent = label;
-    button.onclick = () => choose(corners[i]);
+    button.onclick = () => {
+      if ($("#pickArea").checked) area(corners[i] ?? buildings[2].ring[0]);
+      else choose(corners[i]);
+    };
     $("#corners").append(button);
     if (corners[i]) L.circleMarker(latLon(corners[i]), {
       radius: 8, color: "#873f09", fillColor: "#ffaf43", fillOpacity: 1, weight: 2,

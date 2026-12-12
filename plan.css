@@ -3,6 +3,24 @@ a, #angles, #result { color: #00645e; }
 #streets { width: auto; height: auto; vertical-align: middle; }
 .roofLayout { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
 #roofMap { min-width: 0; height: 440px; border-radius: 8px; background: #edf3ec; }
+#areaEditor { width: min(1040px, 96vw); max-height: 94dvh; border: 0; border-radius: 12px; color: #153a40; }
+#areaEditor::backdrop { background: #102e38aa; }
+#areaEditor header { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#areaEditor p { margin: 8px 0; overflow-wrap: anywhere; }
+#areaEditor label { display: flex; align-items: center; gap: 6px; }
+#areaEditor input[type=range] { width: 110px; }
+#areaEditor input[type=checkbox], #roofs #pickArea { width: 18px; height: 18px; min-height: 0; }
+#areaEditor label, #roofs label:has(#pickArea) { white-space: nowrap; }
+#roofs label:has(#pickArea) { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+#areaEditor .tools { margin-top: 10px; }
+#areaEditor button[aria-pressed=true], #areaEditor #areaApply { color: white; background: #006760; }
+.areaViews { display: grid; grid-template-columns: 3fr 5fr; gap: 8px; margin-top: 10px; }
+.areaViews canvas { width: 100%; min-width: 0; border-radius: 8px; }
+@media (max-width: 640px) {
+  .areaViews { grid-template-columns: 1fr; justify-items: center; }
+  #areaTop { width: 45%; }
+  #areaEditor { padding: 10px; }
+}
 #zoomSample, #zoomAll { margin-top: 10px; }
 #roofs button { padding: 8px 10px; font-size: 14px; }
 #roofs button[aria-pressed="true"] { background: #153a40; outline: 2px solid #ffaf43; }

@@ -36,6 +36,7 @@ export function saveReference(plan, id, source, placement) {
   if (plan.shape) point.shape = plan.shape;
   else delete point.shape;
   if (source) {
+    delete point.roofOrigin;
     const { latitude, longitude, elevationM } = plan;
     Object.assign(point, { latitude, longitude, elevationM, manual: true, source });
     if (saved.options.editing === id) Object.assign(saved, { latitude, longitude, elevationM });
@@ -166,6 +167,7 @@ if (form) {
       const single = structuredClone(currentPlan);
       const pointOption = single.options.points.find(p => p.id === option.id);
       delete pointOption.shape;
+      delete pointOption.roofOrigin;
       Object.assign(single, { latitude, longitude, elevationM });
       Object.assign(pointOption, { latitude, longitude, elevationM, manual: true, source: "저장한 형상" });
       if (saveOptions(single)) location.reload();
