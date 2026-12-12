@@ -1033,6 +1033,7 @@ class MapTests(unittest.TestCase):
             plan.shape = {...plan.shape, vertices: [a, [b[0], b[1], 12], [a[0], a[1], null]],
                           rule: 'fixed', index: 2};
             delete plan.shape.vertexData;
+            plan.options.points.find(p => p.active).shape = plan.shape;
             localStorage.shootingPlan = JSON.stringify(plan);
         }""")
         self.page.reload()
