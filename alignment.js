@@ -510,16 +510,16 @@ export function moonLight(moon, sun, phase) {
   };
 }
 
-function horizontal(body, site, date) {
+export function bodyPosition(body, site, date) {
   const eq = Astronomy.Equator(body, date, site.observer, true, true);
   const { azimuth, altitude } = Astronomy.Horizon(date, site.observer, eq.ra, eq.dec);
   return { azimuth, altitude, dist: eq.dist };
 }
 
 export function skyPosition(plan, site, date) {
-  if (plan.target !== "moon") return horizontal(Astronomy.Body.Star1, site, date);
-  const moon = horizontal(Astronomy.Body.Moon, site, date);
-  moon.light = moonLight(moon, horizontal(Astronomy.Body.Sun, site, date), Astronomy.MoonPhase(date));
+  if (plan.target !== "moon") return bodyPosition(Astronomy.Body.Star1, site, date);
+  const moon = bodyPosition(Astronomy.Body.Moon, site, date);
+  moon.light = moonLight(moon, bodyPosition(Astronomy.Body.Sun, site, date), Astronomy.MoonPhase(date));
   return moon;
 }
 
