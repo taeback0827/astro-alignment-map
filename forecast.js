@@ -1,4 +1,5 @@
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
+import { alignment, sampleAt, surveyGrid, terrain } from "./alignment.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -66,6 +67,30 @@ export function showForecast(plan) {
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
+  let survey;
+  const markers = [];
+  const tolerance = plan.contactToleranceDeg;
+  const terrainPlan = {
+    ...plan,
+    moonCriterion: ["disk","lower"].includes(plan.moonCriterion) ? plan.moonCriterion : "center",
+    contactToleranceDeg: Number.isFinite(tolerance) && tolerance >= 0 && tolerance <= 0.2 ? tolerance : 0.02,
+  };
+  const criterion = {
+    center: "달 중심 허용 범위",
+    disk: "달 원반 안에 전경점 포함",
+    lower: `달 아래 가장자리 접촉 ±${terrainPlan.contactToleranceDeg}°`,
+  };
+  el("surveyRule").textContent = "지형 검사 · 지면 + 1.6 m · " +
+    (plan.target==="moon" ? criterion[terrainPlan.moonCriterion] : "M31 중심");
+  const form = el("survey");
+  const info = el("sampleInfo");
+  const estimate = el("estimate");
+  const toggle = el("terrain");
+  estimate.setAttribute("aria-pressed",true);
+  toggle.setAttribute("aria-pressed",false);
+  toggle.hidden = plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
+    plan.longitude<138.4 || plan.longitude>139.1;
+  form.hidden = true;
   const offline = "좌표 지도 · 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.";
   el("tileNote").textContent = offline;
   el("tiles").setAttribute("aria-pressed",false);
@@ -80,6 +105,7 @@ export function showForecast(plan) {
   }
   function close() {
     pause();
+    survey = null;
     map?.remove();
     el("forecast").hidden = true;
     el("editor").hidden = false;
@@ -90,6 +116,7 @@ export function showForecast(plan) {
     L.control.scale({imperial:false}).addTo(map);
     const grid = L.layerGroup().addTo(map);
     const view = L.layerGroup().addTo(map);
+    const samples = L.layerGroup().addTo(map);
     const refresh = () => { if (!tiles) drawGrid(L,map,grid); };
     map.on("moveend",refresh);
     map.on("resize",() => { if (tracking()) near(); else refresh(); });
@@ -153,6 +180,108 @@ export function showForecast(plan) {
     function dot(ll,color,radius,fill,weight=2) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
     }
+    function drawSamples() {
+      if (form.hidden || !survey?.sites || map.getZoom()<14) {
+        samples.clearLayers();
+        markers.length = 0;
+      }
+      if (form.hidden) return;
+      const {label,time} = rows[index()];
+      info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
+      if (!survey) return;
+      if (survey.failed) {
+        info.textContent = `${label} · 미검사 · 표고를 읽지 못했습니다. 구역 검사를 다시 시도하세요.`;
+        return;
+      }
+      if (!survey.sites) {
+        info.textContent = `${label} · 표고를 읽는 중 · 미검사`;
+        return;
+      }
+      const zoomedOut = map.getZoom()<14;
+      let detail = `${label} · ${pin ? "고정 위치" : "표본 사이와 구역 밖은"} 미검사`;
+      let count = 0, missing = 0;
+      survey.sites.forEach((site,i) => {
+        const ll = [site.lat,site.lon];
+        const selected = pin?.[0]===site.lat && pin[1]===site.lon;
+        const result = alignment(terrainPlan,site,time);
+        if (result.error != null) count++;
+        if (result.state==="자료 부족") missing++;
+        const [symbol,style,state] = result.error != null ? ["✓","passed","통과"] :
+          result.state.includes("가림") ? ["×","blocked",result.state] :
+          result.state==="자료 부족" ? ["?","missing",result.state] :
+          result.state==="반경 밖" ? ["○","unchecked","미검사 · 반경 밖"] : ["−","outside","구도 밖"];
+        const heights = Number.isFinite(site.eye)
+          ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
+          : "지면·눈높이 해발 미확인";
+        const title = `${label} · ${coords(ll)} · ${state} · ${heights} · 접근 미확인`;
+        if (selected) detail = title;
+        if (zoomedOut) return;
+        if (!markers[i]) {
+          const icon = L.divIcon({className:"sample",iconSize:[18,18]});
+          const marker = L.marker(ll,{icon}).on("click",() => pick(ll)).addTo(samples);
+          markers[i] = marker.getElement();
+          markers[i].addEventListener("keydown",event => {
+            if (event.key!=="Enter" && event.key!==" ") return;
+            event.preventDefault();
+            event.stopPropagation();
+            pick(ll);
+          });
+        }
+        const node = markers[i];
+        node.title = title;
+        node.textContent = symbol;
+        node.dataset.state = style;
+        node.setAttribute("aria-label",title);
+        node.setAttribute("aria-pressed",selected);
+      });
+      info.textContent = `지형 통과 ${count}/${survey.sites.length}` +
+        (missing ? ` · 자료 부족 ${missing}곳` : "") + " · " + detail.replaceAll(" m","\u00a0m") +
+        (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
+    }
+    map.on("zoomend",drawSamples);
+    function clearSurvey() {
+      survey = undefined;
+      drawSamples();
+    }
+    async function checkArea() {
+      pause();
+      clearSurvey();
+      if (!form.reportValidity()) return;
+      const lat = form.elements.lat.valueAsNumber;
+      const lon = form.elements.lon.valueAsNumber;
+      const pending = {};
+      survey = pending;
+      follow(false);
+      map.setView([lat,lon],14);
+      drawSamples();
+      let height;
+      try {
+        height = await terrain(lat,lon);
+      } catch {
+        if (survey!==pending) return;
+        survey.failed = true;
+        drawSamples();
+        return;
+      }
+      if (survey!==pending) return;
+      survey.sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south),250);
+      drawSamples();
+    }
+    form.oninput = clearSurvey;
+    form.onsubmit = event => {
+      event.preventDefault();
+      checkArea();
+    };
+    toggle.onclick = () => {
+      form.hidden = !form.hidden;
+      toggle.setAttribute("aria-pressed",!form.hidden);
+      if (!form.hidden && !survey) checkArea();
+      else drawSamples();
+    };
+    estimate.onclick = () => {
+      estimate.setAttribute("aria-pressed",estimate.getAttribute("aria-pressed")!=="true");
+      draw(index());
+    };
     function draw(i) {
       clock.value = i;
       const {label,sky,c,time} = rows[i];
@@ -177,13 +306,17 @@ export function showForecast(plan) {
         else near();
       };
       view.clearLayers();
+      const estimated = estimate.getAttribute("aria-pressed")==="true";
+      for (const item of el("key").querySelectorAll("span:nth-child(-n+2)")) item.hidden = !estimated;
       ring = c ? model.region(sky,c).map(display) : [];
       if (c) {
         const point = display(c.ll);
-        L.polyline([anchor,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
-        if (ring.length) L.polygon(ring,{color:"#006862",weight:2,fillColor:"url(#estimated)",
-          fillOpacity:1,interactive:false,smoothFactor:0}).addTo(view);
-        dot(point,"#92390c",8,"#ff9b34",3);
+        if (estimated) {
+          L.polyline([anchor,point],{color:"#244957",dashArray:"5 5",weight:2,interactive:false}).addTo(view);
+          if (ring.length) L.polygon(ring,{color:"#006862",weight:2,fillColor:"url(#estimated)",
+            fillOpacity:1,interactive:false,smoothFactor:0}).addTo(view);
+          dot(point,"#92390c",8,"#ff9b34",3);
+        }
         if (tracking()) map.panTo(point,{animate:false});
         el("candidate").textContent = `예상 촬영지  ${coords(c.ll)} · ${name}까지 ${Math.round(c.metres).toLocaleString("ko")} m · 방위각 ${c.bearing.toFixed(2)}°`+
           (ring.length ? "" : " · 오차 0°로 지점만 표시") + " · 접근 미확인";
@@ -191,12 +324,13 @@ export function showForecast(plan) {
         el("candidate").textContent = "이 시각에는 탐색 반경 안에 예상 후보가 없습니다.";
       }
       dot(anchor,"white",7,"#183d50").bindTooltip(name,{permanent:true,direction:"top",offset:[0,-8]});
+      drawSamples();
       if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
         const hit = model.matches(sky,pin);
-        el("pinText").textContent = `고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
+        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 ${coords(pin)} · ${hit ? "현재 구도 일치" : "현재 구도 밖"} · 일치 시간대`;
       } else {
-        el("pinText").textContent = "하루 중 후보가 있는 시간대 · 지도에서 한 곳을 누르면 그 자리의 시간을 확인합니다.";
+        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
     }
 

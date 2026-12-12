@@ -1,15 +1,16 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { createSearch } from "../alignment.mjs";
-import { buildings, latLon, obstruction, skyObstruction, roofSight } from "../roof.js";
+import { buildings, delftGrid, latLon, obstruction, skyObstruction, roofSight } from "../roof.js";
 
 globalThis.Astronomy = Astronomy;
 
 test("100 m 지붕 단면에서 지면과 삼각대 높이를 한 번만 더한다", () => {
   const target = [100, 0, 11];
   const section = (ground, hill, datum = "NAP") => ({
-    datum, at: x => x === 0 ? ground : x === 50 ? hill : 0,
+    datum, at: x => x === 0 ? ground : x >= 50 && x < 50.5 ? hill : 0,
   });
   const view = (terrain, mode = "ground", height = 1.6) =>
     roofSight([0, 0], target, terrain, mode, height);
@@ -28,6 +29,26 @@ test("100 m 지붕 단면에서 지면과 삼각대 높이를 한 번만 더한�
   assert.match(view(section(2, 7), "direct").terrain, /지형 가림/);
   assert.equal(view(null, "flat").eye, 1.65);
   assert.match(view(null, "ground").terrain, /미확인/);
+});
+
+test("대각선 시선이 모서리만 지나는 셀의 가림과 결측도 검사한다", () => {
+  for (const [z, expected] of [[8, "지형 가림"], [null, "자료 부족 · 지형 미확인"], [0, "지형 통과"]]) {
+    const grid = { datum: "NAP", at: (x, y) => x >= 0.5 && x < 1 && y < 0.5 ? z : 0 };
+    const sight = roofSight([0.05, 0.02], [2.05, 2.02, 11], grid, "ground", 1.6);
+    assert.equal(sight.terrain, expected);
+  }
+});
+
+test("델프트 실표고의 범위와 결측, NAP 높이를 확인한다", () => {
+  const data = readFileSync(new URL("../examples/delft-dtm.bin", import.meta.url));
+  const grid = delftGrid(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  assert.equal(grid.at(-118.39, -56.52), 0.1785);
+  assert.equal(grid.at(-104, -73), 0.0918);
+  assert.equal(grid.at(-20, 100), null);
+  assert.equal(grid.at(100, 0), null);
+  assert.equal(grid.at(NaN, 0), null);
+  assert.equal(delftGrid(new ArrayBuffer(4)), null);
+  assert.match(roofSight([-118.39, -56.52], buildings[0].ring[0], grid, "ground", 1.6).terrain, /미확인/);
 });
 
 const wall = { id: "경사", ring: [[4, -1, 3], [5, -1, 3], [5, 1, 7], [4, 1, 7]] };

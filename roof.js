@@ -38,12 +38,14 @@ export function latLon([x, y]) {
 
 // AHN DTM 발췌본: 북서쪽 모서리부터 행 우선, NAP 0.1 mm 단위.
 export function delftGrid(buffer) {
-  if (buffer.byteLength !== 4 + 460 * 420 * 2 ||
+  if (buffer?.byteLength !== 4 + 460 * 420 * 2 ||
       new TextDecoder().decode(new Uint8Array(buffer, 0, 4)) !== "NAP1") return null;
   const cells = new DataView(buffer, 4);
   return {
     datum: "NAP",
+    contains: (x, y) => x >= -130 && x < 100 && y > -100 && y <= 110,
     at(x, y) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
       const col = Math.floor((x + 130) * 2), row = Math.floor((110 - y) * 2);
       if (col < 0 || col >= 460 || row < 0 || row >= 420) return null;
       const value = cells.getInt16((row * 460 + col) * 2, true);
@@ -52,22 +54,61 @@ export function delftGrid(buffer) {
   };
 }
 
+export async function loadDelftGrid() {
+  try {
+    const response = await fetch("./examples/delft-dtm.bin", { signal: AbortSignal.timeout(15000) });
+    return response.ok ? delftGrid(await response.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function roofSettings() {
+  try {
+    const mode = sessionStorage.getItem("roofMode");
+    const height = Number.parseFloat(sessionStorage.getItem("roofTripod"));
+    return { mode: ["direct", "flat"].includes(mode) ? mode : "ground",
+      tripod: Number.isFinite(height) && height >= 0 ? height : 1.6 };
+  } catch {
+    return { mode: "ground", tripod: 1.6 };
+  }
+}
+
+export function saveRoofSettings(mode, tripod) {
+  try {
+    sessionStorage.setItem("roofMode", mode);
+    if (Number.isFinite(tripod) && tripod >= 0) sessionStorage.setItem("roofTripod", String(tripod));
+  } catch { /* 탭 저장소 접근 제한 */ }
+}
+
 export function roofSight([x, y], [tx, ty, top], grid, mode, height) {
   if (mode === "flat") return { eye: 1.65, terrain: "평지 가정" };
   const ground = grid?.datum === "NAP" ? grid.at(x, y) : null;
   const eye = mode === "direct" ? height : Number.isFinite(ground) ? ground + height : null;
   const unknown = { ground, eye, terrain: "자료 부족 · 지형 미확인" };
   if (grid?.datum !== "NAP" || !Number.isFinite(eye) || !Number.isFinite(top)) return unknown;
-  // 양 끝 제외, 중점을 포함해 0.25 m 이하 간격으로 직선 단면을 검사한다.
+  if (grid.contains && (!grid.contains(x, y) || !grid.contains(tx, ty))) return unknown;
   const dx = tx - x, dy = ty - y;
-  const steps = 2 * Math.ceil(Math.hypot(dx, dy) / 0.5);
-  if (!steps) return unknown;
+  if (![x, y, tx, ty].every(Number.isFinite) || (!dx && !dy)) return unknown;
+  // 각 0.5 m 셀 안에서 시선이 가장 낮은 쪽을 검사한다.
+  function firstEdge(start, delta) {
+    if (!delta) return Infinity;
+    const edge = delta > 0 ? Math.floor(start * 2) + 1 : Math.ceil(start * 2) - 1;
+    return (edge / 2 - start) / delta;
+  }
+  let nextX = firstEdge(x, dx), nextY = firstEdge(y, dy);
+  const stepX = 0.5 / Math.abs(dx), stepY = 0.5 / Math.abs(dy);
   let missing = false;
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
+  for (let start = 0; start < 1;) {
+    const end = Math.min(nextX, nextY, 1);
+    const t = (start + end) / 2;
     const z = grid.at(x + t * dx, y + t * dy);
+    const low = eye + (top >= eye ? start : end) * (top - eye);
     if (!Number.isFinite(z)) missing = true;
-    else if (z >= eye + t * (top - eye)) return { ground, eye, terrain: "지형 가림" };
+    else if (z > low || (z === low && (start > 0 || top <= eye))) return { ground, eye, terrain: "지형 가림" };
+    if (nextX <= end + 1e-12) nextX += stepX;
+    if (nextY <= end + 1e-12) nextY += stepY;
+    start = end > 1 - 1e-12 ? 1 : end;
   }
   return missing ? unknown : { ground, eye, terrain: "지형 통과" };
 }

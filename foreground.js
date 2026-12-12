@@ -51,10 +51,14 @@ export function profile(plan, camera, height, blocks = buildings) {
     const target = blocks.flatMap(b => b.ring).find(([x, y]) => Math.hypot(x - xy[0], y - xy[1]) < 0.001);
     const [x, y] = target ?? xy;
     const roofPoint = [x, y, elevationM];
-    const result = obstruction(origin, site.eye, roofPoint, blocks, 0.001);
-    const state = text => text.startsWith("건물") ? "가림" : text.startsWith("자료") ? "자료 부족" : "통과";
-    site.foreground = state(result);
-    site.trace = { state: site.foreground, reason: result, lastM: site.distance };
+    const wall = obstruction(origin, site.eye, roofPoint, blocks, 0.001);
+    const terrain = height.roofSight?.(origin, roofPoint, site.eye);
+    const reasons = [wall, terrain].filter(Boolean);
+    const state = text => text.includes("가림") ? "가림" : text.startsWith("자료") ? "자료 부족" : "통과";
+    const reason = reasons.filter(r => state(r) === "가림").join(" · ") ||
+      reasons.find(r => state(r) === "자료 부족") || reasons.join(" · ");
+    site.foreground = state(reason);
+    site.trace = { state: site.foreground, reason, lastM: site.distance };
     site.uncertain = shape.errorM > 0;
     site.buildingTrace = (az, alt, limit, contact) => {
       const reason = skyObstruction(origin, site.eye, az, alt, blocks, limit, contact ? roofPoint : undefined);

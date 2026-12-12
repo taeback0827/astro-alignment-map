@@ -1,6 +1,6 @@
 import { currentPlan } from "./plan.js";
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { buildings, delftGrid, latLon, obstruction, roofSight, skyObstruction } from "./roof.js";
+import { buildings, latLon, loadDelftGrid, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
 const form = $("#plan");
@@ -32,13 +32,12 @@ function choose(point) {
 }
 
 function setup() {
-  try {
-    const saved = sessionStorage.getItem("roofMode");
-    if (["ground", "direct", "flat"].includes(saved)) mode.value = saved;
-  } catch { /* 저장소 접근 제한 */ }
+  const saved = roofSettings();
+  mode.value = saved.mode;
+  tripod.value = saved.tripod;
   function setMode(value) {
     mode.value = value;
-    try { sessionStorage.setItem("roofMode", value); } catch { /* 저장소 접근 제한 */ }
+    saveRoofSettings(value, tripod.valueAsNumber);
   }
   mode.onchange = () => {
     setMode(mode.value);
@@ -47,11 +46,14 @@ function setup() {
   fields.cameraM.addEventListener("input", () => {
     if (!panel.hidden) setMode("direct");
   });
-  tripod.oninput = update;
-  fetch("./examples/delft-dtm.bin").then(response => response.ok ? response.arrayBuffer() : null)
-    .then(buffer => { grid = buffer && delftGrid(buffer); })
-    .catch(() => { grid = null; })
-    .then(update);
+  tripod.oninput = () => {
+    saveRoofSettings(mode.value, tripod.valueAsNumber);
+    update();
+  };
+  loadDelftGrid().then(value => {
+    grid = value;
+    if (mode.value !== "flat") update();
+  });
   map = L.map("roofMap", { scrollWheelZoom: false, zoomAnimation: false, maxZoom: 21 });
   $("#zoomAll").onclick = () => map.fitBounds([...cameras, ...buildings.flatMap(b => b.ring)].map(latLon),
     { padding: [18, 18] });
@@ -176,6 +178,10 @@ function draw(plan, target) {
       });
   }
   $("#coverage").textContent = `선택점 주변 1 m 간격 · 121곳 중 구도 후보 ${count}곳 · 자료 부족 ${missing}곳`;
+  if (mode.value !== "flat") {
+    if (!grid) $("#coverage").textContent += grid === null ? " · AHN 파일을 읽지 못했습니다." : " · AHN 지면을 읽는 중";
+    else if (missing && !count) $("#coverage").textContent += " · 지면 또는 건물 높이가 빠진 곳은 후보에서 제외했습니다.";
+  }
   for (const [i, point] of cameras.entries()) {
     const { ll, status, unknown, color } = check(point);
     const dot = L.circleMarker(ll, { radius: 5, fillColor: color, fillOpacity: 1,
