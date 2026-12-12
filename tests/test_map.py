@@ -747,6 +747,42 @@ class MapTests(unittest.TestCase):
             expect(line).to_contain_text("최초 미확인")
         expect(view).not_to_contain_text("첫 가림")
 
+    def test_second_saddle_stays_fixed_when_view_changes(self):
+        tile = ",".join(["858.99"] * 65536)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.shape = {type:"line", source:"manual", index:0, rule:"fixed", percent:50, tie:"left",
+                errorM:0, vertices:[[35.356,138.73,3600],[35.357,138.73,3300],[35.358,138.73,3700],
+                [35.359,138.73,3700],[35.36,138.73,3300],[35.36,138.732,3750],[35.362,138.732,3500]]};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.goto(self.root + "fuji.html?lat=35.36&lon=138.85")
+        expect(self.q("#minute")).to_be_enabled(timeout=20000)
+        rows = self.q("#suggestions > div")
+        original = rows.all_text_contents()
+        self.assertEqual(sum("동점" in text for text in original), 2)
+        self.assertFalse(any("윤곽" in text for text in original))
+        rows.nth(2).locator("button").click()
+        self.q(".leaflet-control-zoom-in").click()
+        self.q(".leaflet-control-zoom-out").click()
+        self.q("#suggest").click()
+        self.assertEqual(rows.all_text_contents(), original)
+        saved = "JSON.parse(localStorage.shootingPlan).shape"
+        fixed = self.page.evaluate(saved)
+        self.assertEqual(fixed["vertices"][fixed["index"]], [35.36, 138.73, 3300])
+        self.q("#grid button").nth(76).click()
+        expect(self.q("#pinState")).to_contain_text("통과")
+        self.q("#grid button").nth(38).click()
+        expect(self.q("#pinState")).to_contain_text("가림")
+        expect(self.q("#suggestions")).to_contain_text("윤곽 높은 곳")
+        self.assertEqual(self.page.evaluate(saved), fixed)
+        rows.nth(4).locator("button").click()
+        self.assertEqual(self.page.evaluate(saved)["index"], 1)
+
     def test_sections_use_fixed_ridge_and_clear_on_missing_height(self):
         tile = ",".join(["858.99"] * 65536)
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",

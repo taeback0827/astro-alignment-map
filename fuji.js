@@ -118,6 +118,7 @@ async function load() {
   function describePlan() {
     const shape = plan.shape;
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
+      : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
     summary.textContent = `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
@@ -665,7 +666,7 @@ async function load() {
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
       (unknown ? ` · 미확인 ${unknown}곳` : "");
-    drawMap(frame, selected);
+    drawMap(frame, selected, profiles?.[selected]);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
     inspection.hidden = roof || !site?.observer;

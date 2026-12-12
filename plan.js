@@ -78,11 +78,11 @@ if (form) {
     const roof = saved.foreground === "building";
     const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
     const count = shape.vertices?.length ?? 0;
-    const fixed = shape.rule === "fixed" && shape.vertices?.[shape.index];
+    const fixed = shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
     const describe = ([lat, lon, z]) => `${lat}°, ${lon}° · 해발 ${z} m`;
     const hasPoint = Array.isArray(fixed) && fixed.length === 3 && fixed.every(Number.isFinite);
     const rule = {
-      fixed: `${shape.index + 1}번 꼭짓점 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
+      fixed: `${shape.index === -1 ? "채택점" : `${shape.index + 1}번 꼭짓점`} 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
       highest: `보이는 최고점 · 동점이면 ${shape.tie === "right" ? "오른쪽" : "왼쪽"}`,
       position: `보이는 윤곽의 왼쪽에서 ${shape.percent}%`,
       any: "구간 안 어디든",

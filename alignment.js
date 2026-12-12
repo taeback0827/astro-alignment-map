@@ -19,7 +19,7 @@ export function refineRow(evaluate) {
 }
 
 // 국토지리원 표고 타일: Z11, 북서쪽부터 256행, 단위 m.
-function pixel(lat, lon) {
+export function pixel(lat, lon) {
   return [
     Math.floor((lon + 180) / 360 * 524288),
     Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * 262144),
