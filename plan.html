@@ -395,6 +395,26 @@
       </details>
       <p id="coverageDates" role="status"></p>
       <div class="tools" id="ranges"></div>
+      <details id="journey">
+        <summary>출발 마감과 촬영 여유 비교</summary>
+        <p class="hint">시간 막대가 목표 시각입니다. 이동 시간은 직선거리로 추정하지 않습니다. 같은 좌표에서 구도가 이어지는 마지막 분까지 계산합니다(기하 추정).</p>
+        <div class="dateFields">
+          <label>현지 출발 시각<input id="departure" type="time"></label>
+          <label id="repeatDeparture" hidden>중복 시각<select><option>첫 번째</option><option>두 번째</option></select></label>
+          <label>장비 설치(분)<input id="setupMinutes" type="number" min="0" max="1440" value="8"></label>
+        </div>
+        <div id="destinations"></div>
+        <template id="destination">
+          <section>
+            <strong></strong>
+            <div class="dateFields">
+              <label>이동(분)<input type="number" min="0" max="1440" placeholder="미확인"></label>
+              <label>이동 시간 근거<input type="text" placeholder="직접 예상"></label>
+            </div>
+            <div role="status"></div>
+          </section>
+        </template>
+      </details>
       <section id="m31Sky" hidden></section>
       <section id="pinCompare" hidden aria-label="전경별 기하 추정 비교">
         <div class="tools">
