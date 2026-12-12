@@ -370,7 +370,8 @@ async function loadMap() {
   function timing(place, minute, range) {
     const input = travel.get(place);
     const move = input?.validity.valid ? input.valueAsNumber : NaN;
-    const ready = departure.valueAsNumber / 60000 + move + setup.valueAsNumber;
+    const [hour, minuteOfHour] = departure.value.split(":").map(Number);
+    const ready = hour * 60 + minuteOfHour + move + setup.valueAsNumber;
     if (!Number.isFinite(ready) || !setup.validity.valid || !departure.validity.valid) {
       return { text: `${Number.isFinite(move) ? "출발·준비 시간 확인 필요" : "이동 시간 미확인"} · 시간 여유 미확인` };
     }

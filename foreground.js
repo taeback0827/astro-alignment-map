@@ -100,9 +100,17 @@ export function profile(plan, camera, height, blocks = buildings) {
     const fixed = column?.sites.find(s => s.point?.index === shape.index);
     const blocker = fixed?.foreground === "통과" && column.sites.filter(s =>
       s.distance < fixed.distance - 0.01 && s.alt >= fixed.alt).sort((a, b) => a.distance - b.distance)[0];
-    anchors = [blocker ? { ...fixed, foreground: "가림",
-      trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance,
-        shapeBlock: { m: blocker.distance, height: blocker.point.z } } } : fixed ?? missing];
+    if (blocker) {
+      anchors = [{ ...fixed, foreground: "가림",
+        trace: { state: "가림", reason: "같은 형상의 앞쪽 표본", lastM: blocker.distance,
+          shapeBlock: { m: blocker.distance, height: blocker.point.z } } }];
+    } else if (fixed?.foreground === "통과" && column.sites.some(s =>
+      s.point.depth < fixed.point.depth - 0.01 && !Number.isFinite(s.point.z))) {
+      // 높이가 없어도 같은 화면 열에서 고정점 앞인지 판별할 수 있다.
+      anchors = [{ ...missing, point: fixed.point }];
+    } else {
+      anchors = [fixed ?? missing];
+    }
   } else if (shape.rule === "any") {
     anchors = visible;
   } else if (shape.rule === "highest") {

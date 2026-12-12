@@ -190,7 +190,9 @@ async function load() {
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
   const metresPerDegree = 111195 * Math.cos(lat * Math.PI / 180);
-  const sample = (east, south) => viewpoint(plan, lat - south / 111195,
+  // 기본 표본은 단일 지점 기준이다. DEM 셀 제외는 profile의 윤곽 표본에만 적용한다.
+  const pointPlan = { ...plan, shape: undefined };
+  const sample = (east, south) => viewpoint(pointPlan, lat - south / 111195,
     lon + east / metresPerDegree, height, tripodM.valueAsNumber, errorM.valueAsNumber);
   const survey = () => Array.from({ length: 77 }, (_, i) =>
     sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));

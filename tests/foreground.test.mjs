@@ -113,6 +113,19 @@ test("DEM에 없는 수동 능선의 앞쪽 표본도 단면에 표시한다", (
   assert.equal(sky.shapeBlock, undefined);
 });
 
+test("고정점보다 앞에 있는 능선 높이가 빠지면 통과로 단정하지 않는다", () => {
+  const vertices = [[905 * m, -50 * m, null], [905 * m, 50 * m, 100], [1200 * m, 0, 110]];
+  const shape = { type: "area", vertices, rule: "fixed", index: 2, percent: 50, source: "manual" };
+  const fixed = () => profile({ ...plan, shape }, south, () => 0).anchors[0];
+  assert.equal(fixed().point.index, 2);
+  assert.equal(fixed().foreground, "자료 부족");
+  vertices[0][2] = 10;
+  assert.equal(fixed().foreground, "통과");
+  vertices[0][2] = null;
+  vertices[2][0] = 800 * m;
+  assert.equal(fixed().foreground, "통과");
+});
+
 test("앞쪽 평탄부가 뒷봉우리를 가려도 고정점을 바꾸지 않는다", () => {
   const vertices = [[900 * m, -50 * m, 100], [900 * m, 50 * m, 100], [1200 * m, 0, 110]];
   const height = lat => Math.abs(lat / m - 900) < 10 ? 100 : 0;
