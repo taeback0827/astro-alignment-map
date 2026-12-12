@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment, sightSections } from "../alignment.js";
-import { match, profile } from "../foreground.js";
+import { match, profile, segmentPoint } from "../foreground.js";
 import { outlineSuggestions, terrainSuggestions } from "../ridge.js";
 import { buildings, latLon } from "../roof.js";
 import { boundaryError } from "../shape-map.js";
@@ -30,6 +30,41 @@ test("경계 오류는 문제 번호를 가리키고 같은 위치의 서로 다
   assert.equal(check(vertical), "");
   assert.deepEqual(vertical.slice(1, 3), [[0, 1, 11], [0, 1, 15]]);
   assert.equal(boundaryError({ type: "line", vertices: [a, c, b, d] }), "");
+});
+
+test("실제 처마 중점은 화면 중앙과 다르고 옆자리와 가림에서도 고정된다", () => {
+  const vertices = [[100 * m, -50 * m, 10], [200 * m, 50 * m, 20]];
+  const shape = { type: "line", source: "manual", vertices, rule: "position", percent: 50 };
+  const view = (camera, height = () => 0) =>
+    profile({ ...plan, shape: JSON.parse(JSON.stringify(shape)) }, camera, height).anchors[0];
+  const xyz = ({ point }) => [point.longitude / m, point.latitude / m, point.z].map(n => +n.toFixed(2));
+  const side = { lat: 0, lon: 40 * m };
+  assert.deepEqual(xyz(view(south)), [-16.67, 133.33, 13.33]);
+  assert.notDeepEqual(xyz(view(side)), xyz(view(south)));
+  shape.rule = "segment";
+  shape.segment = segmentPoint(shape, 0, 1, 0.5);
+  assert.deepEqual(xyz(view(south)), [0, 150, 15]);
+  assert.deepEqual(xyz(view(side)), [0, 150, 15]);
+  const blocked = view(south, lat => lat > 20 * m ? 50 : 0);
+  assert.equal(blocked.foreground, "가림");
+  assert.deepEqual(xyz(blocked), [0, 150, 15]);
+  const a = segmentPoint(shape, 0, 1, 0.25);
+  const b = segmentPoint(shape, 1, 0, 0.75);
+  assert.deepEqual(a.point, b.point);
+  assert.equal(a.point[2], 12.5);
+});
+
+test("능선은 선택 좌표의 DEM만 쓰며 처마나 지면의 결측은 보간으로 메우지 않는다", () => {
+  const vertices = [[100 * m, -50 * m, 10], [200 * m, 50 * m, null]];
+  const shape = { type: "line", source: "manual", vertices, rule: "segment", percent: 50 };
+  const fixed = height => {
+    shape.segment = segmentPoint(shape, 0, 1, 0.5, height);
+    return profile({ ...plan, shape }, south, height).anchors[0];
+  };
+  assert.equal(fixed(() => 0).foreground, "자료 부족");
+  shape.source = "dem";
+  assert.equal(fixed((lat, lon) => Math.abs(lat / m - 150) < 0.01 && lon === 0 ? 37 : 0).point.z, 37);
+  assert.equal(fixed(() => NaN).foreground, "자료 부족");
 });
 
 test("높이 누락 너머를 잇지 않고 해발 동점과 평탄부를 그린 순서대로 남긴다", () => {
