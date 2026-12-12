@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>촬영 구도 설정 · 사진구도</title>
+  <link rel="stylesheet" href="map.css">
+  <link rel="stylesheet" href="plan.css">
+  <script type="module" src="plan.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>촬영 구도 설정</h1>
+      <a href="./">가상 호숫가 지도</a>
+    </header>
+    <p>후지산 부근의 연습용 값입니다. 이 브라우저에 자동 저장하며 가상 지도에는 적용하지 않습니다.</p>
+    <form id="plan" autocomplete="off">
+      <div>
+        <fieldset>
+          <legend>전경 기준점과 탐색 구역</legend>
+          <label>위도 (°)<input name="latitude" type="number" required min="-90" max="90" step="any" value="35.36"></label>
+          <label>경도 (°)<input name="longitude" type="number" required min="-180" max="180" step="any" value="138.73"></label>
+          <label>해발 높이 (m)<input name="elevationM" type="number" required step="any" value="3776"></label>
+          <label>기준점 반경 (km)<input name="radiusKm" type="number" required min="0.001" step="any" value="30"></label>
+          <label>현지 날짜<input name="date" type="date" required value="2026-12-20"></label>
+          <label>시간대 (IANA)<input name="timeZone" required value="Asia/Tokyo"></label>
+        </fieldset>
+        <fieldset>
+          <legend>카메라</legend>
+          <label>센서 가로 (mm)<input name="sensorWidthMm" type="number" required min="0.001" step="any" value="36"></label>
+          <label>센서 세로 (mm)<input name="sensorHeightMm" type="number" required min="0.001" step="any" value="24"></label>
+          <label>초점거리 (mm)<input name="focalLengthMm" type="number" required min="0.001" step="any" value="200"></label>
+          <label>천체<select name="target">
+            <option value="moon">달</option>
+            <option value="M31">M31 (안드로메다은하)</option>
+          </select></label>
+        </fieldset>
+      </div>
+      <section>
+        <h2>예상 사진</h2>
+        <div id="angles"></div>
+        <div id="frame" role="img" aria-label="가운데 전경 기준점과 천체 중심, 점선은 허용 오차">
+          <div id="tolerance"></div>
+          <div id="marker"></div>
+        </div>
+        <p>중앙 십자는 전경 기준점입니다. 사진을 누르거나 천체 중심을 끌어 보세요. 점선은 각 축의 허용 오차입니다.</p>
+        <fieldset>
+          <legend>천체 중심과 기준점의 간격</legend>
+          <label>좌우 (°) · 오른쪽 +<input name="offsetXDeg" type="number" required min="-90" max="90" step="any" value="0"></label>
+          <label>상하 (°) · 위쪽 +<input name="offsetYDeg" type="number" required min="-90" max="90" step="any" value="2"></label>
+          <label>허용 오차 (±°)<input name="toleranceDeg" type="number" required min="0" max="90" step="any" value="0.2"></label>
+          <label>포함 조건<select name="mode">
+            <option value="center">중심 정렬</option>
+            <option value="outline">전체 윤곽 포함</option>
+          </select></label>
+        </fieldset>
+        <p id="result" role="status"></p>
+      </section>
+    </form>
+  </main>
+</body>
+</html>
