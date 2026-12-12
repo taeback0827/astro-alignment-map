@@ -67,7 +67,7 @@ export function editPoints(form, saved, update) {
       button.setAttribute("aria-pressed", p === point);
       button.textContent = pointLabel(p);
       const detail = document.createElement("small");
-      detail.textContent = `${p.elevationM} m · ${p.source} · ${p.manual ? "직접 지정" : "미확정"}`;
+      detail.textContent = `${p.elevationM}\u00a0m · ${p.source} · ${p.manual ? "확정" : "미확정"}`;
       button.append(detail);
       button.onclick = () => {
         if (!validPoint()) return;

@@ -104,7 +104,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #pointList input { width: 20px; height: 20px; margin: 0; accent-color: #00645e; }
 #pointList button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; padding: 10px; }
 #pointList button[aria-pressed=false] { background: transparent; color: #153a40; }
-#pointList small { display: block; margin-top: 4px; font-weight: normal; }
+#pointList small { display: block; margin-top: 4px; font-weight: normal; word-break: keep-all; text-wrap: pretty; }
 #pointTools[hidden] { display: none; }
 #problem { color: #96330f; font-weight: 600; }
 .hint { font-size: 14px; line-height: 1.55; margin: 10px 0 16px; }
