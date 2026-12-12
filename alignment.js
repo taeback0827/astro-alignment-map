@@ -1,4 +1,5 @@
 import { buildingRay } from "./roof.js";
+import { foregroundAngles } from "./alignment.mjs";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -316,7 +317,7 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
     const first = gaps.length && gaps[0].m < entry?.m ? undefined : entry;
     return { az, limit, samples, blocks, gaps, first };
   }
-  const front = section(site.az, site.alt, site.distance, true);
+  const front = section(site.terrainAz ?? site.az, site.terrainAlt ?? site.alt, site.distance, true);
   if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
   if (site.trace?.shapeGap) {
     const gap = { m: site.trace.shapeGap, unknown: true };
@@ -338,8 +339,7 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
   const distance = arc * earth;
   const ground = height(lat, lon);
   const eye = height.cameraM ?? ground + tripodM;
-  const az = (Math.atan2(east, north) / rad + 360) % 360;
-  const alt = elevation(arc, plan.elevationM, eye);
+  const { bearing: az, altitude: alt } = foregroundAngles(plan, lat, lon, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
   // DEM 윤곽을 추정할 때만 해당 표고 셀을 전경 자체로 취급한다.
   const sampled = plan.shape?.source === "dem" && plan.shape.rule !== "fixed";
@@ -356,7 +356,12 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
       const state = terrain === "지형 가림" || front.hit ? "가림" :
         terrain.includes("미확인") ? "자료 부족" : front.state;
       site.trace = { state, reason: terrain, lastM: distance };
-    } else site.trace = sight(site, az, alt, distance, true);
+    } else {
+      // DEM 격자 순회는 구면 호를 따라 실제 전경 좌표에 도달해야 한다.
+      site.terrainAz = (Math.atan2(east, north) / rad + 360) % 360;
+      site.terrainAlt = elevation(arc, plan.elevationM, eye);
+      site.trace = sight(site, site.terrainAz, site.terrainAlt, distance, true);
+    }
     site.foreground = site.trace.state;
   }
   return site;
