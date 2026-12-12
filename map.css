@@ -58,6 +58,27 @@ text {
 #layers label { gap: 6px; min-height: 44px; font-size: 14px; cursor: pointer; }
 #layers input { width: 18px; height: 18px; }
 #layers svg { width: 32px; height: 6px; }
+#modes { margin-bottom: 10px; flex-wrap: wrap; }
+#modes a { color: #00655f; font-size: 14px; }
+#modes button[aria-pressed=false], #choices button { color: #153a40; background: #e5f5f2; }
+#focus-layer { display: block; font-size: 14px; color: #00655f; }
+#plans { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+#choices button:not([hidden]) {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  margin: 5px 0;
+  text-align: left;
+  border: 2px solid transparent;
+  font-weight: bold;
+}
+#choices button[aria-pressed=true] { border-color: #00655f; background: #c8ebe6; }
+#choices small, #preview small { display: block; font-size: 14px; font-weight: normal; line-height: 1.6; }
+#preview { margin: 4px 0; }
+#preview figcaption { font-weight: bold; margin-bottom: 6px; }
+#preview .photo { aspect-ratio: 2; border-radius: 8px; }
+#basis { text-align: left; border-bottom: 1px solid #dee7e6; padding-bottom: 12px; }
+#alternatives .focused { fill: #592980; }
 #verdicts { background: #153a40; color: white; padding: 12px 16px; font-size: 15px; }
 #verdicts span { white-space: nowrap; }
 .blocked::before { height: 12px; background: #73504a; }
@@ -157,6 +178,7 @@ p { text-align: center; word-break: keep-all; }
 #excluded { color: #943e20; font-size: 14px; line-height: 1.7; }
 
 @media (max-width: 600px) {
+  #plans { grid-template-columns: 1fr; gap: 4px; }
   #fixed, #access { padding: 10px; font-size: 14px; }
   #windows span { display: grid; gap: 2px; padding: 6px; }
   .legend, .controls { gap: 10px; padding: 14px 10px; }
