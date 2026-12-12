@@ -207,6 +207,7 @@
           <label>천체<select name="target">
             <option value="moon">달</option>
             <option value="M31">M31 (안드로메다은하)</option>
+            <option value="custom">적경·적위 직접 입력</option>
           </select></label>
           <label>위도 (°)<input name="latitude" type="number" required min="-90" max="90" step="any" value="35.36"></label>
           <label>경도 (°)<input name="longitude" type="number" required min="-180" max="180" step="any" value="138.73"></label>
@@ -217,6 +218,26 @@
           <label>첫 시각<input name="startTime" type="time" required value="01:12"></label>
           <label>현지 날짜<input name="date" type="date" required value="2026-12-20"></label>
           <label>시간대 (IANA)<input name="timeZone" required value="Asia/Tokyo"></label>
+        </fieldset>
+        <fieldset id="customTarget" hidden disabled>
+          <legend>별·성운·은하의 적도 좌표</legend>
+          <label>천체 이름<input name="targetName" maxlength="60" required></label>
+          <label>기준·분점<select name="frameEpoch">
+            <option value="J2000">J2000 (고정 방향)</option>
+            <option value="other">다른 기준 (미지원)</option>
+          </select></label>
+          <label>적경 단위<select name="raUnit">
+            <option value="hours">시 (0 이상 24 미만)</option>
+            <option value="degrees">도 (0 이상 360 미만)</option>
+          </select></label>
+          <label>적경<input name="ra" placeholder="00:42:44.330" required></label>
+          <label>적위 (±도)<input name="dec" placeholder="+41:16:07.50" required></label>
+          <p class="hint">소수 또는 시·도:분:초로 입력하세요. 남쪽은 −00:30처럼 앞에 −를 붙입니다. 고유운동과 개별 천체의 시차는 반영하지 않습니다.</p>
+          <label>장축 전체 각지름 (′)<input name="majorArcmin" type="number" step="any"></label>
+          <label>단축 전체 각지름 (′)<input name="minorArcmin" type="number" step="any"></label>
+          <label>위치각 (°) · 북에서 동으로<input name="paDeg" type="number" step="any"></label>
+          <p class="hint">세 칸을 비우면 점으로 계산합니다. 모두 입력하면 포함 조건에서 전체 윤곽을 선택할 수 있습니다.</p>
+          <div id="targetProblem" role="alert"></div>
         </fieldset>
         <p class="hint" id="heightHint"></p>
         <fieldset>

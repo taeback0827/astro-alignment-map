@@ -400,6 +400,56 @@ class MapTests(unittest.TestCase):
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
+    def test_custom_j2000_restore_and_search(self):
+        self.settings()
+        self.q("#overlap").click()
+
+        def field(name):
+            return self.q(f'[name="{name}"]')
+
+        field("target").select_option("custom")
+        field("targetName").fill("안드로메다")
+        field("ra").fill("00:42:44.330")
+        field("dec").fill("+41:16:07.50")
+        self.q("#library summary").click()
+        self.q("#planName").fill("은하")
+        self.q("#saveNew").click()
+        field("frameEpoch").select_option("other")
+        expect(self.q("#targetProblem")).to_contain_text("J2000")
+        field("frameEpoch").select_option("J2000")
+        field("targetName").fill("남쪽 별")
+        field("raUnit").select_option("degrees")
+        field("ra").fill("150")
+        field("dec").fill("−00:30")
+        field("majorArcmin").fill("10")
+        expect(self.q("#targetProblem")).to_contain_text("위치각")
+        field("minorArcmin").fill("5")
+        field("paDeg").fill("0")
+        field("mode").select_option("outline")
+        self.q("#planName").fill("별")
+        self.q("#saveNew").click()
+        expect(self.q("#savedPlans option")).to_have_count(2)
+        for index, name, dec, mode in [(0, "안드로메다", "+41:16:07.50", "center"),
+                                       (1, "남쪽 별", "−00:30", "outline"),
+                                       (0, "안드로메다", "+41:16:07.50", "center")]:
+            if not self.q("#savedPlans").is_visible():
+                self.q("#library summary").click()
+            self.q("#savedPlans").select_option(index=index)
+            self.page.once("dialog", lambda dialog: dialog.accept())
+            self.q("#openPlan").click()
+            expect(field("dec")).to_have_value(dec)
+            expect(field("raUnit")).to_have_value("degrees" if index else "hours")
+            expect(field("ra")).to_have_value("150" if index else "00:42:44.330")
+            expect(field("mode")).to_have_value(mode)
+            if mode == "outline":
+                expect(field("paDeg")).to_have_value("0")
+                field("mode").select_option("center")
+            else:
+                expect(field("majorArcmin")).to_have_value("")
+            self.q("#calculate").click()
+            expect(self.q("#summary")).to_contain_text(name)
+            self.q("#edit").click()
+
     def test_camera_roll(self):
         self.settings()
         self.q("[name=offsetYDeg]").fill("0")
@@ -457,6 +507,30 @@ class MapTests(unittest.TestCase):
         self.q("#calculate").click()
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
+
+    def test_stale_coordinate_edit_keeps_one_target(self):
+        self.settings()
+        self.q('[name="target"]').select_option("custom")
+        self.q('[name="targetName"]').fill("첫 별")
+        self.q('[name="ra"]').fill("10")
+        self.q('[name="dec"]').fill("−00:30")
+        other = self.context.new_page()
+        other.goto(self.page.url)
+        expect(other.locator('[name="dec"]')).to_have_value("−00:30")
+        self.q('[name="focalLengthMm"]').fill("300")
+        self.q('[name="targetName"]').fill("둘째 별")
+        self.q('[name="raUnit"]').select_option("degrees")
+        self.q('[name="ra"]').fill("150")
+        other.wait_for_function("JSON.parse(localStorage.shootingPlan).ra === '150'")
+        other.locator('[name="dec"]').fill("+12")
+        other.locator("#applyChanges").click()
+        expect(other.locator("#conflict")).to_be_hidden()
+        self.page.reload()
+        expect(self.q('[name="targetName"]')).to_have_value("첫 별")
+        expect(self.q('[name="raUnit"]')).to_have_value("hours")
+        expect(self.q('[name="ra"]')).to_have_value("10")
+        expect(self.q('[name="dec"]')).to_have_value("+12")
+        expect(self.q('[name="focalLengthMm"]')).to_have_value("300")
 
     def test_named_plans_preserve_alternatives_and_delft(self):
         self.settings()
@@ -625,6 +699,31 @@ class MapTests(unittest.TestCase):
                                 ("elevationM", "3774"), ("focalLengthMm", "300")):
                 expect(tab.locator(f'[name="{name}"]')).to_have_value(value)
             expect(tab.locator("#conflict")).to_be_hidden()
+
+    def test_custom_target_file_round_trip(self):
+        self.settings()
+        self.q("[name=target]").select_option("custom")
+        self.q("[name=raUnit]").select_option("degrees")
+        for key, value in (("targetName", "남쪽 별"), ("ra", "150"), ("dec", "−00:30"),
+                           ("majorArcmin", "10"), ("minorArcmin", "5"), ("paDeg", "0")):
+            self.q(f"[name={key}]").fill(value)
+        self.q("[name=mode]").select_option("outline")
+        self.q("#planFiles summary").click()
+        with self.page.expect_download(timeout=5000) as download:
+            self.q("#exportPlan").click()
+        self.q("[name=target]").select_option("moon")
+        self.page.reload()
+        expect(self.q("#angles")).to_contain_text("10.29°", timeout=READY_MS)
+        self.q("#planFiles summary").click()
+        self.q("#planFile").set_input_files(download.value.path())
+        expect(self.q("#fileChanges")).to_contain_text("−00:30")
+        self.q("#applyPlan").click()
+        expect(self.q("[name=targetName]")).to_have_value("남쪽 별")
+        expect(self.q("[name=raUnit]")).to_have_value("degrees")
+        expect(self.q("[name=ra]")).to_have_value("150")
+        expect(self.q("[name=dec]")).to_have_value("−00:30")
+        expect(self.q("[name=mode]")).to_have_value("outline")
+        expect(self.q("[name=paDeg]")).to_have_value("0")
 
     def test_plan_file_preview_copy_and_cancel(self):
         self.settings()

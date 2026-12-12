@@ -324,6 +324,18 @@ const m31 = { ...plan, target: "M31", latitude: 35.36, longitude: 138.73, elevat
   focalLengthMm: 150, toleranceDeg: 0.25 };
 const time = new Date("2026-12-18T16:17:00Z");
 
+const custom = { ...m31, target: "custom", targetName: "안드로메다", frameEpoch: "J2000",
+  raUnit: "hours", ra: "00:42:44.330", dec: "+41:16:07.50", mode: "outline" };
+const ellipse = { ...custom, majorArcmin: 190, minorArcmin: 60, paDeg: 38 };
+
+test("직접 입력한 점과 작은 타원은 M31 크기로 잘리지 않는다", () => {
+  const site = viewpoint(m31, 35.2958, 138.8255, () => 858.99);
+  const state = target => alignment({ ...target, focalLengthMm: 330 }, site, time).state;
+  assert.equal(state(custom), "일치");
+  assert.equal(state(ellipse), "윤곽 잘림");
+  assert.equal(state({ ...ellipse, majorArcmin: 10, minorArcmin: 5 }), "일치");
+});
+
 test("기울기는 M31과 수평선을 함께 돌리며 방위·고도와 지형 가림은 유지한다", () => {
   const site = viewpoint(m31, 35.2958, 138.8255, () => 858.99);
   const check = rollDeg => alignment({ ...m31, rollDeg, mode: "outline", focalLengthMm: 250 }, site, time);
@@ -380,6 +392,8 @@ test("M31 중심선 밖 능선과 표고 결측은 전체 윤곽 후보에서 �
       return north > 0.04 && west < north * Math.tan(50 * Math.PI / 180) ? height : 858.99;
     });
     assert.equal(alignment(m31, site, time).state, "일치");
+    assert.equal(alignment(custom, site, time).state, "일치");
+    assert.equal(alignment(ellipse, site, time).state, state);
     const full = alignment({ ...m31, mode: "outline" }, site, time);
     assert.equal(full.state, state);
     assert.equal(full.error, undefined);
