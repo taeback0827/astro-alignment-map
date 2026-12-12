@@ -58,12 +58,15 @@ export function profile(plan, camera, height, blocks = buildings) {
   });
   function sample(point) {
     const { latitude, longitude } = point;
-    const elevationM = shape.source === "dem" && !(segment && point === fixedPin) ? height(latitude, longitude) : point.z;
+    const correction = shape.vertexData?.[point.index]?.correction;
+    const elevationM = shape.source === "dem" && !correction && !(segment && point === fixedPin)
+      ? height(latitude, longitude) : point.z;
     if (!Number.isFinite(elevationM)) return { ...missing, point: { ...point, z: null } };
     const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM);
     site.point = { ...point, z: elevationM };
+    site.heightErrorM = correction?.errorM ?? shape.errorM;
     if (!site.observer || !roof || site.scene) {
-      if (shape.errorM > 0) site.uncertain = true;
+      if (site.heightErrorM > 0) site.uncertain = true;
       return site;
     }
     // 원래 RD 좌표에 스냅해서 위경도 반올림으로 생기는 자기 가림을 피한다.
@@ -79,7 +82,7 @@ export function profile(plan, camera, height, blocks = buildings) {
       reasons.find(r => state(r) === "자료 부족") || reasons.join(" · ");
     site.foreground = state(reason);
     site.trace = { state: site.foreground, reason, lastM: site.distance };
-    site.uncertain = shape.errorM > 0;
+    site.uncertain = site.heightErrorM > 0;
     site.buildingTrace = (az, alt, limit, contact) => {
       const reason = skyObstruction(origin, site.eye, az, alt, blocks, limit, contact ? roofPoint : undefined);
       return { state: state(reason), reason, lastM: limit };
