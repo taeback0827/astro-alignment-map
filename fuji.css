@@ -112,7 +112,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 }
 #comparison .placement p { margin: 0; }
 #comparison .placement .tools { margin: 0; width: 100%; font-size: inherit; align-items: end; }
-#comparison .placement label { display: grid; gap: 4px; min-width: 0; }
+#comparison .placement label:not([hidden]) { display: grid; gap: 4px; min-width: 0; }
 #comparison .placement :is(select, input) {
   width: 100%;
   min-width: 0;

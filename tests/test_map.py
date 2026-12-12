@@ -436,6 +436,50 @@ class MapTests(unittest.TestCase):
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
+    def test_center_tolerance_axes(self):
+        self.settings()
+        self.q("[name=offsetXDeg]").fill("0.7")
+        self.q("[name=offsetYDeg]").fill("-1")
+        self.page.reload()
+        axes = self.q("[data-axes]")
+        x = self.q("[name=toleranceDeg]")
+        y = self.q("[name=toleranceYDeg]")
+        axes.select_option("split")
+        expect(x).to_have_value("0.2")
+        expect(y).to_have_value("0.2")
+        y.fill("0.02")
+        self.page.reload()
+        expect(y).to_have_value("0.02")
+        expect(self.q("[name=offsetXDeg]")).to_have_value("0.7")
+        expect(self.q("[name=offsetYDeg]")).to_have_value("-1")
+        # 선 두께를 제외하고 SVG 경로가 실제 사진에서 차지하는 범위를 잰다.
+        def projected_bounds():
+            return self.q("#tolerance path").evaluate("""path => {
+                const box = path.getBBox(), scale = path.getScreenCTM();
+                return {width: box.width * scale.a, height: box.height * scale.d};
+            }""")
+
+        bounds = projected_bounds()
+        self.assertGreater(bounds["width"], 9 * bounds["height"])
+        x.fill("0")
+        line = projected_bounds()
+        self.assertEqual(line["width"], 0)
+        self.assertGreater(line["height"], 0)
+        y.fill("0")
+        # Firefox의 getBBox는 같은 좌표의 점에도 폭을 붙이므로 경로 길이와 위치를 확인한다.
+        length, px, py = self.q("#tolerance path").evaluate("""path => {
+            const point = path.getPointAtLength(0);
+            return [path.getTotalLength(), point.x, point.y];
+        }""")
+        self.assertEqual(length, 0)
+        self.assertAlmostEqual(px, 50 + 100 * 200 * math.tan(math.radians(0.7)) / 36, places=4)
+        self.assertAlmostEqual(py, 50 - 100 * 200 * math.tan(math.radians(-1)) / 24, places=4)
+        axes.select_option("both")
+        x.fill("0.3")
+        self.page.reload()
+        axes.select_option("split")
+        expect(y).to_have_value("0.3")
+
     def test_custom_j2000_restore_and_search(self):
         self.settings()
         self.q("#overlap").click()
@@ -543,6 +587,21 @@ class MapTests(unittest.TestCase):
         self.q("#calculate").click()
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
+
+    def test_stale_tolerance_edit_keeps_other_axis(self):
+        self.settings()
+        self.q("[data-axes]").select_option("split")
+        other = self.context.new_page()
+        other.goto(self.page.url)
+        self.q("[name=toleranceYDeg]").fill("0.02")
+        other.wait_for_function("JSON.parse(localStorage.shootingPlan).toleranceYDeg === 0.02")
+        other.locator("[name=toleranceDeg]").fill("0.4")
+        with other.expect_navigation():
+            other.locator("#applyChanges").click()
+        expect(other.locator("#angles")).to_contain_text("10.29°", timeout=READY_MS)
+        expect(other.locator("#conflict")).to_be_hidden()
+        expect(other.locator("[name=toleranceDeg]")).to_have_value("0.4")
+        expect(other.locator("[name=toleranceYDeg]")).to_have_value("0.02")
 
     def test_stale_coordinate_edit_keeps_one_target(self):
         self.settings()
@@ -763,6 +822,9 @@ class MapTests(unittest.TestCase):
 
     def test_plan_file_preview_copy_and_cancel(self):
         self.settings()
+        self.q("[data-axes]").select_option("split")
+        self.q("[name=toleranceDeg]").fill("0")
+        self.q("[name=toleranceYDeg]").fill("0.02")
         self.q("#searchMode").select_option("each")
         self.q("#addPoint").click()
         self.q("#addPoint").click()
@@ -873,6 +935,8 @@ class MapTests(unittest.TestCase):
 
         reject(b"{", "손상")
         reject(json.dumps(dict(data, version=999)).encode(), "버전")
+        for axis, invalid in (("toleranceXDeg", -1), ("toleranceYDeg", 91)):
+            reject(json.dumps(dict(data, plan=dict(data["plan"], **{axis: invalid}))).encode(), "허용 오차")
         reject(json.dumps(dict(data, plan=dict(data["plan"], frameX=101))).encode(), "전경 가로")
         point["shape"]["index"] = 3
         reject(json.dumps(data).encode(), "꼭짓점")
@@ -2619,6 +2683,10 @@ class MapTests(unittest.TestCase):
         self.assertGreater(float(self.q(".placement [name=x]").input_value()), 0)
         self.q(".placement [name=unit]").select_option("diameter")
         self.q(".placement [name=gap]").fill("0.25")
+        expect(self.q(".placement [name=toleranceYDeg]")).to_be_hidden()
+        self.q(".placement [data-axes]").select_option("split")
+        expect(self.q(".placement [name=toleranceYDeg]")).to_be_visible()
+        self.q(".placement [name=toleranceYDeg]").fill("0.02")
         self.q(".placement [type=submit]").click()
         saved = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
         self.assertEqual(saved["options"], json.loads(before)["options"])
@@ -2628,6 +2696,8 @@ class MapTests(unittest.TestCase):
         self.q("#open-compare").click()
         expect(self.q(".placement [name=unit]")).to_have_value("diameter")
         expect(self.q(".placement [name=gap]")).to_have_value("0.25")
+        expect(self.q(".placement [name=toleranceYDeg]")).to_have_value("0.02")
+        expect(self.q(".placement [name=center]")).to_have_value("0.2")
 
     def test_fuji_samples_on_forecast(self):
         flat = ["858.99"] * 65536
