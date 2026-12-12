@@ -14,7 +14,7 @@ export function depthPicker(plan, pause, confirm) {
   const buttons = { ground: $("pinGround"), left: $("pinLeft"), right: $("pinRight") };
 
   function mark(id, ray) {
-    const p = project(site, ray, focal);
+    const p = project(site, ray, focal, plan.rollDeg);
     const el = $(id);
     el.hidden = !p || Math.abs(p[0]) > width / 2 || Math.abs(p[1]) > height / 2;
     if (el.hidden) return " · 사진 화각 밖";
@@ -80,7 +80,7 @@ export function depthPicker(plan, pause, confirm) {
         el.setAttribute("aria-pressed", String(+el.dataset.depth === i));
       }
     }
-    const p = project(site, direction, focal);
+    const p = project(site, direction, focal, plan.rollDeg);
     const inside = p && Math.abs(p[0]) <= width / 2 && Math.abs(p[1]) <= height / 2;
     label.hidden = !inside || !hit;
     $("useDepth").disabled = !hit;
@@ -184,7 +184,7 @@ export function depthPicker(plan, pause, confirm) {
     if (!site) return;
     const box = photo.getBoundingClientRect();
     inspect(photoDirection(site, ((e.clientX - box.left) / box.width - 0.5) * width,
-      ((e.clientY - box.top) / box.height - 0.5) * height, focal));
+      ((e.clientY - box.top) / box.height - 0.5) * height, focal, plan.rollDeg));
   };
   $("centerRay").onclick = () => inspect(site);
   $("cancelDepth").onclick = () => reset("기존 전경을 유지했습니다.");

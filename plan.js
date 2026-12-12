@@ -1,4 +1,5 @@
 import { showForecast } from "./forecast.js";
+import { inPhoto, rollPhoto } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
 
@@ -360,17 +361,19 @@ if (form) {
     frame.style.width = `min(100%, ${52 * width / height}vh)`;
 
     // 기준점이 광축에 있을 때 각 축의 각도를 센서 위 백분율로 바꾼다.
-    const position = (offset, size) => {
-      const limit = angle(size / 2, focal);
-      if (offset <= -limit) return 0;
-      if (offset >= limit) return 100;
-      return 50 + 100 * focal * Math.tan(offset / degrees) / size;
-    };
-    const inside = Math.abs(x) <= halfX && Math.abs(y) <= halfY;
+    document.querySelector("#level").style.transform = `rotate(${-plan.rollDeg}deg)`;
+    for (const button of form.querySelectorAll("[data-roll]")) {
+      button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);
+    }
+    const diagonal = Math.hypot(width, height);
+    const limit = angle(diagonal / 2, focal);
+    const position = (offset, size) =>
+      50 + 100 * focal * Math.tan(Math.max(-limit, Math.min(limit, offset)) / degrees) / size;
+    const inside = inPhoto(plan, x, y);
     marker.hidden = !inside;
     marker.style.left = `${position(x, width)}%`;
     marker.style.top = `${position(-y, height)}%`;
-    box.hidden = tolerance === 0 || Math.abs(x) > halfX + tolerance || Math.abs(y) > halfY + tolerance;
+    box.hidden = tolerance === 0 || Math.abs(x) > limit + tolerance || Math.abs(y) > limit + tolerance;
     box.style.inset = [
       position(-y - tolerance, height), position(-x - tolerance, width),
       position(y - tolerance, height), position(x - tolerance, width),
@@ -395,8 +398,10 @@ if (form) {
     const { sensorWidthMm, sensorHeightMm, focalLengthMm } = form.elements;
     const horizontal = (event.clientX - rect.left) / rect.width - 0.5;
     const vertical = 0.5 - (event.clientY - rect.top) / rect.height;
-    form.elements.offsetXDeg.value = angle(horizontal * sensorWidthMm.valueAsNumber, focalLengthMm.valueAsNumber).toFixed(5);
-    form.elements.offsetYDeg.value = angle(vertical * sensorHeightMm.valueAsNumber, focalLengthMm.valueAsNumber).toFixed(5);
+    const [x, y] = rollPhoto(horizontal * sensorWidthMm.valueAsNumber,
+      -vertical * sensorHeightMm.valueAsNumber, -form.elements.rollDeg.valueAsNumber);
+    form.elements.offsetXDeg.value = angle(x, focalLengthMm.valueAsNumber).toFixed(5);
+    form.elements.offsetYDeg.value = angle(-y, focalLengthMm.valueAsNumber).toFixed(5);
     update();
   }
 
@@ -414,6 +419,12 @@ if (form) {
     update();
   }
   overlap.onclick = () => center(0);
+  for (const button of form.querySelectorAll("[data-roll]")) {
+    button.onclick = () => {
+      form.elements.rollDeg.value = button.dataset.roll;
+      update();
+    };
+  }
   vertical.onclick = () => {
     const {sensorHeightMm, focalLengthMm} = form.elements;
     const half = angle(sensorHeightMm.valueAsNumber / 2, focalLengthMm.valueAsNumber);

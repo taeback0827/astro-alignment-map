@@ -112,6 +112,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - `foreground`(`mountain` 또는 `building`), `latitude`, `longitude`(도), `elevationM`(기준점 해발 m), `cameraM`(카메라 해발 m), `radiusKm`(탐색 반경 km)
 - `target`(`moon` 또는 `M31`), `date`(현지 YYYY-MM-DD), `startTime`(현지 HH:mm), `startOccurrence`(서머타임 종료로 반복되는 두 번째 시각은 `"2"`, 기본은 빈 값), `timeZone`(예: `Asia/Tokyo`)
 - `sensorWidthMm`, `sensorHeightMm`, `focalLengthMm`(모두 mm)
+- `rollDeg`(카메라 기울기, −180°~180°, 기존 계획은 0°). 카메라 뒤에서 시계 방향으로 돌리면 양수이고 사진 속 장면은 반대로 돕니다. 세로 ±90°를 골라도 센서 가로·세로는 바꾸지 마세요. 간격과 허용 오차는 수평 구도의 오른쪽·위쪽을 양수로 유지합니다. 예상 사진이나 두 후보의 달 배치에서 누른 위치는 이 기준으로 되돌려 저장합니다.
 - `offsetXDeg`, `offsetYDeg`(중심 간격), `toleranceDeg`(각 축의 ±오차), `mode`(`center` 중심 정렬 또는 `outline` 전체 윤곽 포함)
 
 표식은 천체의 실제 크기를 나타내지 않습니다. 전체 윤곽 포함을 선택하면 [후지산 정렬 지도](fuji.html)에서 확인하세요. 설정 화면의 시간별 예상 촬영지는 중심 정렬만 지원합니다. 가상 호숫가의 후보 범위는 이 계획과 별개입니다.

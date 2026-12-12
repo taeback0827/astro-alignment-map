@@ -2,7 +2,7 @@ import { currentPlan, saveOptions } from "./plan.js";
 import { setupArea } from "./area-editor.js";
 import { highest, nearby, parts, projectRoof, roofReference, sample, source } from "./roof-pick.js";
 import { buildingCheck, buildingText } from "./alignment.js";
-import { createSearch, foregroundAngles, localMinutes, minuteIndex } from "./alignment.mjs";
+import { createSearch, foregroundAngles, localMinutes, minuteIndex, rollPhoto } from "./alignment.mjs";
 import { buildings, delftScene, latLon, loadDelftGrid, localPoint, north, obstruction, roofSettings, roofSight, saveRoofSettings, skyObstruction } from "./roof.js";
 
 const $ = selector => document.querySelector(selector);
@@ -262,7 +262,7 @@ function preview(plan, result) {
   ctx.fillRect(-1, -14, 2, 28);
   if (!(Math.abs(result.x) < 90 && Math.abs(result.y) < 90)) return false;
   const pixels = angle => Math.tan(angle * Math.PI / 180) * plan.focalLengthMm * scale;
-  const x = pixels(result.x), y = -pixels(result.y);
+  const [x, y] = rollPhoto(pixels(result.x), -pixels(result.y), plan.rollDeg);
   if (Math.abs(x) > width / 2 || Math.abs(y) > height / 2) return false;
   ctx.fillStyle = "#ffd177";
   ctx.beginPath();

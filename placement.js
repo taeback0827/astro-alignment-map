@@ -1,4 +1,5 @@
 import { moonTarget, terrainDepths } from "./alignment.js";
+import { rollPhoto } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
 
 const rad = Math.PI / 180;
@@ -62,8 +63,9 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
         return;
       }
       const goal = moonTarget(change(), result.radiusDeg);
-      const left = 50 + 100 * focal * Math.tan(goal.x * rad) / width;
-      const top = 50 - 100 * focal * Math.tan(goal.y * rad) / height;
+      const [u, v] = rollPhoto(focal * Math.tan(goal.x * rad), -focal * Math.tan(goal.y * rad), plan.rollDeg);
+      const left = 50 + 100 * u / width;
+      const top = 50 + 100 * v / height;
       target.style.left = `${left}%`;
       target.style.top = `${top}%`;
       target.style.width = `${200 * focal * Math.tan(result.radiusDeg * rad) / width}%`;
@@ -80,7 +82,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       if (result.contact) {
         note.textContent += ` · 실제 윤곽 간격 ${result.contact.gap.toFixed(4)}°`;
         for (const name of ["point", "edge"]) {
-          const p = project(anchor, result.contact[name], focal);
+          const p = project(anchor, result.contact[name], focal, plan.rollDeg);
           const mark = photo.querySelector(`.${name}`);
           mark.hidden = !p;
           if (!p) continue;
@@ -167,10 +169,11 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       const box = plane.getBoundingClientRect();
       const u = ((event.clientX - box.left) / box.width - 0.5) * width;
       const v = ((event.clientY - box.top) / box.height - 0.5) * height;
-      if (fields.action.selectedIndex) return pick(i, u, v);
+      const [right, down] = rollPhoto(u, v, -(plan.rollDeg ?? 0));
+      if (fields.action.selectedIndex) return pick(i, right, down);
       manual();
-      x.value = round(Math.atan(u / focal) / rad / scale());
-      y.value = round(-Math.atan(v / focal) / rad / scale());
+      x.value = round(Math.atan(right / focal) / rad / scale());
+      y.value = round(-Math.atan(down / focal) / rad / scale());
       draw();
     }
     photo.onpointerdown = event => {

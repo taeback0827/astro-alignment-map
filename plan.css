@@ -111,7 +111,10 @@ input, select {
   cursor: crosshair;
   touch-action: none;
 }
-#frame::before, #frame::after {
+#level { position: absolute; inset: 0; pointer-events: none; }
+#level span { position: absolute; color: white; font-size: 12px; left: 50%; bottom: calc(50% + 16px); translate: -50% 0; }
+#level span:last-child { left: calc(50% + 16px); bottom: 50%; translate: 0 50%; }
+#level::before, #level::after {
   content: "";
   position: absolute;
   inset: 50% auto auto 50%;
@@ -120,7 +123,7 @@ input, select {
   height: 2px;
   background: white;
 }
-#frame::after { width: 2px; height: 26px; }
+#level::after { width: 2px; height: 26px; }
 #marker, #tolerance { position: absolute; pointer-events: none; }
 #marker {
   width: 14px;

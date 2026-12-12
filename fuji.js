@@ -1,6 +1,6 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
-import { localMinutes } from "./alignment.mjs";
+import { localMinutes, rollPhoto } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
@@ -618,14 +618,15 @@ async function load() {
       });
     },
   };
+  const photoAxes = `기울기 ${plan.rollDeg ?? 0}° (카메라 시계 방향 +) · 좌우·상하는 수평 구도 기준(오른쪽·위 +) · 흰 점선은 고도 0°`;
   const compare = comparison(slider, pause, label,
     () => `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
-    `전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
+    `${photoAxes} · 전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
     (moon ? "달 원반은 겉보기 크기, 점은 가려져도 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
-    const point = project(site, { az: result.azimuth, alt: result.altitude }, focal);
+    const point = project(site, { az: result.azimuth, alt: result.altitude }, focal, plan.rollDeg);
     if (!point) return {};
     const x = 50 + 100 * point[0] / width;
     const y = 50 + 100 * point[1] / heightMm;
@@ -649,7 +650,7 @@ async function load() {
     const disk = new Path2D();
     paint(canvas, selected, first, showSequence, disk);
     const scale = 960 / Math.max(width, heightMm);
-    const pixel = direction => project(anchor, direction, focal * scale);
+    const pixel = direction => project(anchor, direction, focal * scale, plan.rollDeg);
     const ctx = canvas.getContext("2d");
     const paths = [];
     // 전경 구간에서 최적 기준점이 바뀌어도 첫 장의 광축을 유지한다.
@@ -714,7 +715,9 @@ async function load() {
   }
   function paint(canvas, i, r, refresh, disk = new Path2D()) {
     const a = r.anchor ?? sites[i];
-    canvas.closest(".photo").classList.toggle("obscured", a.foreground === "가림");
+    const photo = canvas.closest(".photo");
+    photo.classList.toggle("obscured", a.foreground === "가림");
+    photo.style.setProperty("--scene-angle", `${-(plan.rollDeg ?? 0)}deg`);
     canvas.hidden = !a.observer;
     if (canvas.hidden) return r.state === "반경 밖" ? "반경 밖 · 윤곽 미검사" : "카메라 또는 기준점 자료 부족 · 윤곽 미확인";
     const scale = 960 / Math.max(width, heightMm);
@@ -723,7 +726,7 @@ async function load() {
     const ctx = canvas.getContext("2d");
     const x0 = canvas.width / 2, y0 = canvas.height / 2;
     ctx.translate(x0, y0);
-    const pixel = direction => project(a, direction, focal * scale);
+    const pixel = direction => project(a, direction, focal * scale, plan.rollDeg);
     ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
     ctx.lineWidth = 2;
     let connected = false;
@@ -739,10 +742,22 @@ async function load() {
     else ctx.stroke(disk);
     let scene = layers.get(canvas);
     if (scene?.anchor !== a) {
-      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale) };
+      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale, plan.rollDeg) };
       layers.set(canvas, scene);
     }
     ctx.drawImage(scene.layer, -x0, -y0);
+    const horizon = focal * scale * Math.tan(a.alt * Math.PI / 180);
+    const diagonal = Math.hypot(x0, y0);
+    if (Math.abs(horizon) <= diagonal) {
+      ctx.save();
+      ctx.strokeStyle = "#ffffffaa";
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(...rollPhoto(-diagonal, horizon, plan.rollDeg));
+      ctx.lineTo(...rollPhoto(diagonal, horizon, plan.rollDeg));
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const { top } of profiles?.[i].columns ?? []) {
       if (top.foreground !== "통과") continue;
       const p = pixel(top);
@@ -1162,7 +1177,7 @@ async function load() {
     caption.hidden = !site;
     if (site) {
       const text = paint($("#preview"), selected, frame[selected], show);
-      caption.textContent = photo.hidden ? text : text +
+      caption.textContent = photo.hidden ? text : `${text} · ${photoAxes}` +
         " · 십자는 전경 기준점, 점선 원은 가림, 노란 점은 가려져도 표시하는 천체 중심입니다." +
         (plan.shape ? " 흰 점은 보이는 윤곽입니다." : "");
       const marker = photo.querySelector("i");

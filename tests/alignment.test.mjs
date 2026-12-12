@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
 import { alignment } from "../alignment.js";
+import { photoDirection, project } from "../silhouette.js";
 import { createSearch, localMinutes, minuteIndex, inDirection } from "../alignment.mjs";
 
 globalThis.Astronomy = Astronomy;
@@ -12,6 +13,26 @@ const plan = {
 };
 const times = localMinutes("2026-12-20","Asia/Tokyo");
 const sample = times[72].time;
+
+test("센서를 바꾸지 않고 세로 구도에서 오른쪽 4도 표식을 제외한다", () => {
+  const camera = { ...plan, offsetXDeg: 4 };
+  assert.doesNotThrow(() => createSearch(camera));
+  for (const rollDeg of [-90, 90]) {
+    assert.throws(() => createSearch({ ...camera, rollDeg }), /화각/);
+    assert.doesNotThrow(() => createSearch({ ...camera, rollDeg, offsetXDeg: 0, offsetYDeg: 4 }));
+  }
+});
+
+test("시계 방향으로 카메라를 돌리면 수평선은 반대로 돌고 역투영은 같은 하늘을 가리킨다", () => {
+  const site = { az: 120, alt: 0 };
+  const [x, y] = project(site, { az: 124, alt: 0 }, 200, 30);
+  assert.ok(Math.abs(Math.atan2(y, x) + Math.PI / 6) < 1e-12);
+  for (const roll of [0, 30, -90, 90, 173]) {
+    const p = project(site, { az: 119, alt: 2 }, 200, roll);
+    const sky = photoDirection(site, ...p, 200, roll);
+    assert.ok(Math.abs(sky.az - 119) < 1e-10 && Math.abs(sky.alt - 2) < 1e-10);
+  }
+});
 
 test("진북 양쪽 경계는 포함하고 촬영 방향과 천체 간격은 따로 판정한다", () => {
   const settings = {...plan,target:"M31",offsetXDeg:1};

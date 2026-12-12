@@ -9,6 +9,20 @@ const unit = p => p.map(v => v / Math.hypot(...p));
 const cross = ([x,y,z],[X,Y,Z]) => [y*Z-z*Y, z*X-x*Z, x*Y-y*X];
 const deg = v => v / rad;
 
+// 사진의 오른쪽·아래쪽 좌표. 뒤에서 카메라를 시계 방향으로 돌리면 장면은 반대로 돈다.
+export function rollPhoto(x, y, rollDeg = 0) {
+  if (!rollDeg) return [x, y];
+  const c = Math.cos(rollDeg * rad), s = Math.sin(rollDeg * rad);
+  return [c * x + s * y, c * y - s * x];
+}
+
+export function inPhoto(plan, x, y, rounding = 0) {
+  if (Math.max(Math.abs(x), Math.abs(y)) >= 90) return false;
+  const [u, v] = rollPhoto(Math.tan(x * rad), -Math.tan(y * rad), plan.rollDeg);
+  return deg(Math.atan(Math.abs(u))) <= deg(Math.atan(plan.sensorWidthMm / (2 * plan.focalLengthMm))) + rounding &&
+    deg(Math.atan(Math.abs(v))) <= deg(Math.atan(plan.sensorHeightMm / (2 * plan.focalLengthMm))) + rounding;
+}
+
 function basis(lat, lon) {
   const x = lat*rad, y = lon*rad;
   const up = [Math.cos(x)*Math.cos(y), Math.cos(x)*Math.sin(y), Math.sin(x)];
@@ -105,9 +119,7 @@ export function createSearch(plan) {
     throw new Error("경도, 허용 오차, 렌즈와 센서 크기를 확인하세요.");
   if (Math.abs(latitude)>83 || radiusKm>100 || radiusKm<=0)
     throw new Error("위도 ±83° 이내, 반경 100 km 이내의 구역을 선택하세요.");
-  const halfX = deg(Math.atan(sensorWidthMm/(2*focalLengthMm)));
-  const halfY = deg(Math.atan(sensorHeightMm/(2*focalLengthMm)));
-  if (Math.abs(x)>halfX || Math.abs(y)>halfY) throw new Error("천체 중심을 화각 안에 놓으세요.");
+  if (!inPhoto(plan,x,y)) throw new Error("천체 중심을 화각 안에 놓으세요.");
   if (plan.mode==="outline") throw new Error("전체 윤곽은 아직 판정할 수 없습니다. 중심 정렬로 바꿔 주세요.");
   const anchor = ecef(latitude,longitude,elevationM);
   const {up,east,north} = basis(latitude,longitude);
@@ -187,7 +199,15 @@ export function createSearch(plan) {
   function offset(s,i,n) {
     const a = 2*Math.PI*i/n, cx = Math.cos(a), cy = Math.sin(a);
     const r = Math.min(limit(s),tol/Math.max(Math.abs(cx),Math.abs(cy)));
-    return [clamp(x+r*cx,halfX),clamp(y+r*cy,halfY)];
+    const point = t => [x+t*cx,y+t*cy];
+    if (inPhoto(plan,...point(r))) return point(r);
+    // 회전한 센서 경계와 허용 범위가 만나는 지점까지 중심에서 이동한다.
+    let lo=0, hi=r;
+    for (let j=0;j<32;j++) {
+      const mid=(lo+hi)/2;
+      if (inPhoto(plan,...point(mid))) lo=mid; else hi=mid;
+    }
+    return point(lo);
   }
   function candidate(s) {
     const center = solve(s,x,y);
@@ -219,7 +239,7 @@ export function createSearch(plan) {
     return ring;
   }
   function accepted(s,p) {
-    if (!p || Math.abs(p.x)>halfX+epsilon || Math.abs(p.y)>halfY+epsilon) return null;
+    if (!p || !inPhoto(plan,p.x,p.y,epsilon)) return null;
     return Math.max(Math.abs(p.x-x),Math.abs(p.y-y))<=tol+epsilon && p.error<=limit(s)+epsilon ? p : null;
   }
   const matches = (s,ll) => accepted(s,project(s,ll));

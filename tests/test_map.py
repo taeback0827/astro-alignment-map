@@ -400,6 +400,26 @@ class MapTests(unittest.TestCase):
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
+    def test_camera_roll(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("0")
+        self.q("[name=offsetXDeg]").fill("4")
+        marker = self.q("#marker")
+        expect(marker).to_be_visible()
+        for roll in ("90", "-90"):
+            self.q(f'[data-roll="{roll}"]').click()
+            expect(marker).to_be_hidden()
+        self.q("[name=rollDeg]").fill("30")
+        self.page.reload()
+        expect(self.q("[name=rollDeg]")).to_have_value("30")
+        expect(self.q("[name=sensorWidthMm]")).to_have_value("36")
+        expect(self.q("[name=sensorHeightMm]")).to_have_value("24")
+        point = marker.bounding_box()
+        self.page.mouse.click(point["x"] + point["width"]/2, point["y"] + point["height"]/2)
+        self.q('[data-roll="0"]').click()
+        self.assertAlmostEqual(float(self.q("[name=offsetXDeg]").input_value()), 4, delta=0.03)
+        self.assertAlmostEqual(float(self.q("[name=offsetYDeg]").input_value()), 0, delta=0.03)
+
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
         lens = self.q('[name="focalLengthMm"]')

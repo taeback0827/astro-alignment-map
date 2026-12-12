@@ -79,6 +79,8 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #depth [data-depth] { background: white; color: #005452; border: 1px solid; }
 #depth [aria-pressed="true"] { background: #97380a; color: white; z-index: 2; }
 .photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.photo { background: linear-gradient(calc(180deg + var(--scene-angle, 0deg)), #102c40, #426977); }
+.photo::after, .photo .plane::after { transform: translate(-50%, -50%) rotate(var(--scene-angle, 0deg)); }
 .photo i { width: 6px; height: 6px; box-shadow: 0 0 0 1px #152f38; }
 .photo.obscured::after { border: 2px dashed #ff9271; border-radius: 50%; }
 .editable { touch-action: none; cursor: crosshair; }

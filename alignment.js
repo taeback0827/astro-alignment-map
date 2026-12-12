@@ -1,4 +1,4 @@
-import { foregroundAngles, inDirection } from "./alignment.mjs";
+import { foregroundAngles, inDirection, rollPhoto } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -462,8 +462,8 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
     const horizontal = depth * Math.cos(h) - up * Math.sin(h);
     const vertical = depth * Math.sin(h) + up * Math.cos(h);
     const ahead = horizontal * Math.cos(da) - right * Math.sin(da);
-    return [horizontal * Math.sin(da) + right * Math.cos(da),
-      vertical * Math.cos(f) - ahead * Math.sin(f),
+    return [...rollPhoto(horizontal * Math.sin(da) + right * Math.cos(da),
+      ahead * Math.sin(f) - vertical * Math.cos(f), plan.rollDeg),
       vertical * Math.sin(f) + ahead * Math.cos(f)];
   }
   const center = camera(0, 0, 1);
@@ -627,8 +627,9 @@ export function alignment(plan, site, date, position, columns = []) {
     const slope = size / (2 * plan.focalLengthMm);
     return (slope * forward - Math.abs(axis)) / Math.hypot(1, slope);
   }
-  if (margin(plan.sensorWidthMm, right) < edge ||
-      margin(plan.sensorHeightMm, up) < edge) return result;
+  const [u, v] = rollPhoto(right, -up, plan.rollDeg);
+  if (margin(plan.sensorWidthMm, u) < edge ||
+      margin(plan.sensorHeightMm, v) < edge) return result;
   const overlap = moon && result.overlap;
   const limit = skyLimit(site);
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
