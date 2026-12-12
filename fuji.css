@@ -102,15 +102,34 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .target { aspect-ratio: 1; box-sizing: border-box; border: 2px dashed white; background: #72efdc66; box-shadow: 0 0 0 1px #153a40; }
 .plane b { width: 7px; height: 7px; background: #fc6; border: 1px solid #102c40; }
 .plane .point { background: #6ff; width: 11px; height: 11px; }
-#comparison .placement { background: #eef7f6; padding: 10px; border-radius: 10px; margin-top: 8px; }
+#comparison .placement {
+  background: #eef7f6;
+  padding: 12px;
+  border-radius: 10px;
+  margin-top: 16px;
+  gap: 16px;
+  font-size: 1rem;
+}
 #comparison .placement p { margin: 0; }
-#comparison .placement .tools { margin: 0; width: 100%; }
-#comparison .placement label { gap: 4px; }
-#comparison .placement select { max-width: 100%; margin: 0; }
-#comparison .placement .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; width: 100%; }
-#comparison .axes input { width: 100%; box-sizing: border-box; min-height: 42px; font-size: 16px; }
-#comparison .placement button { min-width: 44px; min-height: 44px; }
-#comparison [name=cancel], #comparison [data-axis] { background: white; color: #00534e; border: 1px solid #769f9b; }
+#comparison .placement .tools { margin: 0; width: 100%; font-size: inherit; align-items: end; }
+#comparison .placement label { display: grid; gap: 4px; min-width: 0; }
+#comparison .placement :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  min-height: max(44px, 1.8em);
+  box-sizing: border-box;
+  margin: 0;
+  border-color: #486964;
+  background: white;
+}
+#comparison .placement .axes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr));
+  gap: 8px;
+  width: 100%;
+}
+#comparison .placement button { min-width: 44px; white-space: normal; }
+#comparison [name=cancel], #comparison [data-axis] { background: white; color: #00534e; border: 1px solid #486964; }
 #grid .uncertain { background-image: repeating-linear-gradient(135deg, transparent 0 5px, #465f6244 5px 7px) !important; }
 #sampling, #clearance { font-size: 14px; line-height: 1.6; text-align: left; }
 #clearance { white-space: pre-line; font-weight: bold; word-break: keep-all; }
