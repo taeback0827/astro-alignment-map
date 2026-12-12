@@ -400,6 +400,25 @@ class MapTests(unittest.TestCase):
             self.q("#availability button").click()
             expect(self.q("#minute")).to_have_value("16")
 
+    def test_frame_placement_keeps_gap_and_restores(self):
+        self.settings()
+        self.q("[name=offsetYDeg]").fill("4")
+        expect(self.q("#marker")).to_be_hidden()
+        self.q("#placeFront").click()
+        frame = self.q("#frame")
+        size = frame.bounding_box()
+        frame.click(position={"x": size["width"] / 3, "y": size["height"] * 2 / 3})
+        expect(self.q("#marker")).to_be_visible()
+        self.assertAlmostEqual(float(self.q("[name=frameX]").input_value()), 100 / 3, delta=0.5)
+        self.q("[name=frameY]").fill("66.6667")
+        self.page.reload()
+        expect(self.q("[name=frameY]")).to_have_value("66.6667")
+        expect(self.q("#marker")).to_be_visible()
+        self.q("#resetFront").click()
+        expect(self.q("#marker")).to_be_hidden()
+        expect(self.q("[name=offsetXDeg]")).to_have_value("0")
+        expect(self.q("[name=offsetYDeg]")).to_have_value("4")
+
     def test_lens_storage_and_invalid_plan(self):
         self.settings()
         lens = self.q('[name="focalLengthMm"]')
@@ -586,6 +605,110 @@ class MapTests(unittest.TestCase):
                                 ("elevationM", "3774"), ("focalLengthMm", "300")):
                 expect(tab.locator(f'[name="{name}"]')).to_have_value(value)
             expect(tab.locator("#conflict")).to_be_hidden()
+
+    def test_plan_file_preview_copy_and_cancel(self):
+        self.settings()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("#addPoint").click()
+        self.q("#pointList input").nth(2).check()
+        self.q("#pointName").fill("동쪽")
+        self.q("[name=latitude]").fill("35.38")
+        self.q("[name=elevationM]").fill("3501")
+        self.q("[name=focalLengthMm]").fill("85")
+        self.q("[name=startTime]").fill("20:15")
+        self.q("[name=timeZone]").fill("Asia/Seoul")
+        self.page.evaluate("""() => {
+          const plan = JSON.parse(localStorage.shootingPlan);
+          plan.options.points[2].direction = {az:358, width:5};
+          localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        expect(self.q("#selection")).to_contain_text("③ 동쪽", timeout=READY_MS)
+        saved = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+        self.q("#planFiles summary").click()
+        with self.page.expect_download() as download:
+            self.q("#exportPlan").click()
+        path = download.value.path()
+        data = json.loads(path.read_bytes())
+        self.assertEqual(data["version"], 1)
+        self.assertEqual(data["units"]["lens"], "mm")
+
+        device = self.browser.new_context()
+        self.addCleanup(device.close)
+        device.route("**/*", self.intercept)
+        page = device.new_page()
+        page.goto(self.root + "plan.html")
+        q = page.locator
+        expect(q("#options")).to_be_visible(timeout=READY_MS)
+        q("#removePoint").click()
+        original = page.evaluate("localStorage.shootingPlan")
+        q("#planFiles summary").click()
+        q("#planFile").set_input_files(path)
+        expect(q("#fileChanges")).to_contain_text("③ 동쪽")
+        expect(q("#fileChanges")).to_contain_text("358° ±5°")
+        expect(q("#fileChanges")).to_contain_text("200 → 85")
+        expect(q("#fileNotice")).to_contain_text("메모")
+        self.assertEqual(page.evaluate("localStorage.shootingPlan"), original)
+        q("#applyPlan").click()
+        expect(q("#selection")).to_contain_text("① 전경 · ③ 동쪽")
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.shootingPlan)"), saved)
+        q("#planFiles summary").click()
+        q("#planFile").set_input_files(path)
+        expect(q("#fileStatus")).to_contain_text("식별자")
+        expect(q("#fileStatus")).to_contain_text("사본 1")
+        q("#cancelPlan").click()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.shootingPlan)"), saved)
+        expect(q("#savedPlans option")).to_have_count(2)
+        q("#planFile").set_input_files(path)
+        q("#applyPlan").click()
+        expect(q("#savedPlans option")).to_have_count(3)
+        q("#library summary").click()
+        q("#savedPlans").select_option(index=0)
+        page.once("dialog", lambda dialog: dialog.accept())
+        q("#openPlan").click()
+        expect(q("#pointList input")).to_have_count(0)
+        self.assertEqual(page.evaluate("localStorage.shootingPlan"), original)
+
+    def test_plan_file_private_fields_and_invalid_references(self):
+        self.settings()
+        self.page.evaluate("""() => {
+          const plan = JSON.parse(localStorage.shootingPlan);
+          const p = plan.options.points[0];
+          p.deviceId = p.token = 'private';
+          p.shape = {type:'line', source:'manual', rule:'fixed', index:1, tie:'left',
+            percent:50, errorM:0, vertices:[[35,138,10],[35,139,12]], vertexData:[
+              {id:1,source:'manual',originalM:10},
+              {id:2,source:'manual',originalM:11,correction:{kind:'absolute',memo:'private',elevationM:12}}
+            ]};
+          localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.reload()
+        expect(self.q("#shapeStatus")).to_contain_text("2번 꼭짓점", timeout=READY_MS)
+        original = self.page.evaluate("localStorage.shootingPlan")
+        self.q("#planFiles summary").click()
+        with self.page.expect_download() as download:
+            self.q("#exportPlan").click()
+        raw = download.value.path().read_bytes()
+        self.assertNotIn(b"private", raw)
+        data = json.loads(raw)
+        point = data["plan"]["options"]["points"][0]
+        self.assertEqual(point["shape"]["vertices"][1][2], 12)
+
+        def reject(content, reason):
+            self.q("#planFile").set_input_files(
+                {"name": "plan.json", "mimeType": "application/json", "buffer": content})
+            expect(self.q("#fileStatus")).to_contain_text(reason)
+            expect(self.q("#filePreview")).to_be_hidden()
+            self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), original)
+
+        reject(b"{", "손상")
+        reject(json.dumps(dict(data, version=999)).encode(), "버전")
+        point["shape"]["index"] = 3
+        reject(json.dumps(data).encode(), "꼭짓점")
+        point["shape"]["index"] = 1
+        point["latitude"] = 91
+        reject(json.dumps(data).encode(), "좌표")
 
     def test_single_point_lens_edit_keeps_last_valid_plan(self):
         self.settings()
