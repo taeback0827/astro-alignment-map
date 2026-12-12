@@ -1,7 +1,7 @@
 import { createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
 import { dateSearch } from "./dates.js";
-import { alignment, buildingText, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
+import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
 const el = id => document.getElementById(id);
@@ -397,7 +397,7 @@ export function showForecast(settings) {
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
       if (survey.failed) {
-        info.textContent = `${label} · 선택 구역 미검사 · 표고: ${survey.notice || "요청 실패"} · 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label} · 선택 구역 미검사 · 표고: ${survey.dem?.notice || "요청 실패"} · 구역 검사를 다시 시도하세요.`;
         return;
       }
       if (!survey.sites) {
@@ -422,7 +422,8 @@ export function showForecast(settings) {
           ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · 접근 미확인 · ` +
-          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result);
+          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result) +
+          coverage(site.trace) + coverage(result.trace);
         if (selected) {
           sampleDetail = description;
           if (detail.terrain) detail.terrain.textContent = state;
@@ -450,9 +451,15 @@ export function showForecast(settings) {
       info.textContent = `${label} · 선택 구역 ${delft ? "구도·가림 검사" : "지형"} 통과 ${counts.passed}/${survey.sites.length}` +
         ` · 구도 밖 ${counts.outside}곳 · 가림 ${counts.blocked}곳 · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
         " · 표본 사이와 구역 밖은 미검사" + sampleDetail.replaceAll(" m","\u00a0m") +
-        (survey.notice ? ` · 표고: ${survey.notice}` : "") +
-        (survey.retry ? " · 구역 검사를 다시 시도하세요." : "") +
+        (survey.dem?.notice ? ` · 표고: ${survey.dem.notice}` : "") +
+        (survey.dem?.retry ? " · 구역 검사를 다시 시도하세요." : "") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
+      const current = survey;
+      survey.dem?.load()?.then(() => {
+        if (survey !== current) return;
+        if (fixed) pick(pin);
+        else drawSamples();
+      });
     }
     map.on("zoomend",drawSamples);
     function previewArea(focus) {
@@ -505,11 +512,16 @@ export function showForecast(settings) {
         return;
       }
       if (survey!==pending) return;
-      survey.notice = height.notice;
-      survey.retry = height.retry;
       survey.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
       if (delft) survey.height = height;
-      const sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south,survey.tripod),delft ? 10 : 250);
+      else survey.dem = height;
+      const sample = () => surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south,survey.tripod),delft ? 10 : 250);
+      let sites = sample();
+      if (await height.load?.()) {
+        if (survey!==pending) return;
+        sites = sample();
+      }
+      if (survey!==pending) return;
       // 일본 표고 타일의 결측값(NaN)과 타일 요청 실패(undefined)를 구분한다.
       if (!delft && sites.every(site => site.ground===undefined)) survey.failed = true;
       else survey.sites = sites;

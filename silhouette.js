@@ -1,4 +1,4 @@
-import { ridge, sightSections } from "./alignment.js";
+import { coverage, ridge, sightSections } from "./alignment.js";
 import { localPoint, roofBlocker, roofEdges } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -53,11 +53,11 @@ export function centerSight(site, result, contact) {
   if (site.buildingTrace) return roofBlocker(site, result.azimuth, result.altitude);
   const [, sky] = sightSections(site, result, contact);
   const entry = sky.blocks[0]?.entry;
-  if (!entry) return sky.gaps.length ? "표고 미확인" : "통과";
+  if (!entry) return sky.gaps.length ? "표고 미확인" + coverage(sky.trace) : "통과";
   const { m } = entry;
   const where = Math.abs(m - site.distance) <= 30 ? "전경 부근" :
     m < site.distance ? "중간 지형" : "전경 뒤 지형";
-  return (sky.first ? "" : "최초 위치 미확인 · ") + `${where} 가림 · ${Math.round(m)} m`;
+  return (sky.first ? "" : "최초 위치 미확인 · ") + `${where} 가림 · ${Math.round(m)} m` + coverage(sky.trace);
 }
 
 // 기울어진 사진에서는 같은 방위도 행마다 x가 다르다. 각 화소를 역투영해

@@ -2,7 +2,7 @@ import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { localMinutes } from "./alignment.mjs";
 import { dateSearch } from "./dates.js";
-import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections } from "./alignment.js";
+import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows } from "./timeline.js";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
@@ -51,7 +51,7 @@ function drawSections(panel, sections, elevationM, name) {
       : gaps.length ? "미확인" : "가림 없음";
     row(`${title} · ${result}`, "strong");
     row(`방위 ${az.toFixed(2)}° · 검사 한계 ${distance(limit)}` +
-      (i ? "" : ` · 선택점 해발 ${distance(elevationM)}`));
+      (i ? "" : ` · 선택점 해발 ${distance(elevationM)}`) + coverage(sections[i].trace));
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 480 152");
     svg.setAttribute("role", "img");
@@ -249,6 +249,7 @@ async function load() {
     tripodM.valueAsNumber, errorM.valueAsNumber);
   const survey = () => surveyGrid(sample, spacing);
   let sites = survey();
+  if (await height.load?.()) sites = survey();
   function heights(site) {
     if (direct) return `카메라 해발 ${plan.cameraM} m 직접 입력 · 지상 높이 미합산`;
     if (roof && basis.value === "ground" && Number.isFinite(site.eye)) {
@@ -355,9 +356,20 @@ async function load() {
           const results = [];
           let lastYield = performance.now();
           for (let x = 0; x <= 250; x += 10) {
-            const site = sample((col - 5) * spacing + x, (row - 3) * spacing + y);
-            const time = day[minute].time;
-            const result = profiles ? match(searchPlan, cameraProfile(site), time) : alignment(searchPlan, site, time);
+            const evaluate = () => {
+              const site = sample((col - 5) * spacing + x, (row - 3) * spacing + y);
+              const time = day[minute].time;
+              const result = profiles ? match(searchPlan, cameraProfile(site), time) : alignment(searchPlan, site, time);
+              return { site, result };
+            };
+            let { site, result } = evaluate();
+            while (height.load) {
+              const loading = height.load();
+              if (!loading) break;
+              await loading;
+              if (pendingCell !== rows) return;
+              ({ site, result } = evaluate());
+            }
             results.push({ state: result.state, error: result.error,
               uncertain: heightUncertain(site, result), location: coordinates(site) });
             if (performance.now() - lastYield > 40) {
@@ -464,7 +476,14 @@ async function load() {
     let lastPaint = performance.now();
     try {
       for (let s = first; s < until; s++) {
-        const result = resultAt(selected, new Date(midnight + s * 1000));
+        const time = new Date(midnight + s * 1000);
+        let result = resultAt(selected, time);
+        const loading = height.load?.();
+        if (loading) {
+          await loading;
+          if (pendingScan !== batch) return;
+          result = resultAt(selected, time);
+        }
         batch.push(result.state === "자료 부족" ? undefined : result.error ?? null);
         if (performance.now() - lastPaint > 32) {
           scan.textContent = `탐색 중 ${Math.floor(100 * batch.length / (until - first))}% · 취소`;
@@ -556,7 +575,7 @@ async function load() {
     const y = 50 + 100 * point[1] / heightMm;
     return x >= 0 && x <= 100 && y >= 0 && y <= 100 ? { x, y } : {};
   }
-  function paint(canvas, i, minute) {
+  function paint(canvas, i, minute, refresh) {
     const r = frames.get(minute)[i];
     const a = r.anchor ?? sites[i];
     canvas.closest(".photo").classList.toggle("obscured", a.foreground === "가림");
@@ -608,7 +627,17 @@ async function load() {
     const sampling = roof ? "" : ` · 원본 격자 약 ${resolution} m · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.foreground;
-    return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front} · ${target} 중심 시선 ${centerSight(a, r, moon && plan.moonCriterion === "lower")}`;
+    const center = centerSight(a, r, moon && plan.moonCriterion === "lower");
+    const loading = height.load?.();
+    if (loading) {
+      loading.then(() => {
+        if (!canvas.isConnected || layers.get(canvas) !== scene || slider.disabled) return;
+        layers.delete(canvas);
+        refresh();
+      }).catch(reportError);
+      return "시선 방향 표고를 읽는 중";
+    }
+    return `${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
   function errors(r) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
@@ -701,7 +730,7 @@ async function load() {
         key: i, name: coordinates(site), aspect: width / heightMm,
         access: "접근·야간 개방 미확인 · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
-        paint: (canvas, m) => paint(canvas, i, m),
+        paint: (canvas, m, refresh) => paint(canvas, i, m, refresh),
         view(m) {
           const r = frames.get(m)[i];
           const site = r.anchor ?? sites[i];
@@ -795,7 +824,14 @@ async function load() {
         const stampAt = n => minutes[Math.floor(n * step / 60)].label.replace(/^(..:..)/,
           time => moon ? `${time}:${String(n % 60).padStart(2, "0")}` : time);
         for (let i = 0; i < count; i++) {
-          const r = resultAt(selected, new Date(midnight + i * step * 1000));
+          const time = new Date(midnight + i * step * 1000);
+          let r = resultAt(selected, time);
+          const loading = height.load?.();
+          if (loading) {
+            await loading;
+            if (pendingDates !== job) return;
+            r = resultAt(selected, time);
+          }
           const unknown = r.state === "자료 부족" || r.state === "반경 밖";
           if (unknown || r.state.includes("가림")) states.add(r.state === "반경 밖" ? "미검사 · 반경 밖" : r.state);
           samples.push(unknown ? undefined : r.error ?? null);
@@ -925,6 +961,15 @@ async function load() {
       }
       next.set(m, row);
     }
+    const loading = height.load?.();
+    if (loading) {
+      slider.disabled = $("#play").disabled = true;
+      status.textContent = "시선 방향 표고를 읽는 중";
+      await loading;
+      if (job !== generation) return;
+      sites = survey();
+      return calculate(minute);
+    }
     frames = next;
     checkDates.disabled = false;
     $("#drawing").inert = false;
@@ -981,7 +1026,7 @@ async function load() {
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {
-      const text = paint($("#preview"), selected, m);
+      const text = paint($("#preview"), selected, m, show);
       caption.textContent = photo.hidden ? text : text +
         " · 십자는 전경 기준점, 점선 원은 가림, 노란 점은 가려져도 표시하는 천체 중심입니다." +
         (plan.shape ? " 흰 점은 보이는 윤곽입니다." : "");
@@ -1014,6 +1059,7 @@ async function load() {
       const direction = r.trace ? "천체" : "전경";
       if (!roof) $("#detail").textContent += ` · ${direction} 방향 ${trace.reason ?? "마지막 검사"} ${Math.round(trace.lastM)} m`;
       if (trace.state === "자료 부족") $("#detail").textContent += " (미확인)";
+      $("#detail").textContent += coverage(trace);
     }
     const ranges = rangesBetween(+slider.min, +slider.max, minute => {
       const results = frames.get(minute);
@@ -1075,6 +1121,7 @@ async function load() {
       retry.disabled = true;
       try {
         height = await terrain(lat, lon);
+        height.onLoad = showTerrain;
         clearDates();
         sites = survey();
         resetScan();
@@ -1087,6 +1134,7 @@ async function load() {
         retry.disabled = false;
       }
     };
+    height.onLoad = showTerrain;
     showTerrain();
   }
   await calculate();

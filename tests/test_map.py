@@ -392,6 +392,45 @@ class MapTests(unittest.TestCase):
         expect(self.q("#problem")).to_contain_text("카메라보다")
         expect(self.q("#forecast")).to_be_hidden()
 
+    def test_stale_lens_edit_keeps_latest_foreground(self):
+        self.settings()
+        other = self.context.new_page()
+        other.goto(self.page.url)
+        self.q('[name="latitude"]').fill("35.360738")
+        self.q('[name="longitude"]').fill("138.727373")
+        expect(self.q("#conflict")).to_be_hidden()
+        lens = other.locator('[name="focalLengthMm"]')
+        other.wait_for_function("JSON.parse(localStorage.shootingPlan).longitude === 138.727373")
+        lens.fill("300")
+        saved = "JSON.parse(localStorage.shootingPlan)"
+        self.assertEqual(self.page.evaluate(saved + ".latitude"), 35.360738)
+        conflict = other.locator("#conflict")
+        for value in ("35.360738", "138.727373", "300"):
+            expect(conflict).to_contain_text(value)
+        expect(lens).to_have_value("300")
+        other.locator("#loadLatest").click()
+        expect(lens).to_have_value("200")
+        expect(other.locator('[name="latitude"]')).to_have_value("35.360738")
+
+        self.q('[name="elevationM"]').fill("3775")
+        other.wait_for_function(saved + ".elevationM === 3775")
+        lens.fill("")
+        self.assertEqual(self.page.evaluate(saved + ".elevationM"), 3775)
+        lens.fill("300")
+        self.q('[name="elevationM"]').fill("3774")
+        other.wait_for_function(saved + ".elevationM === 3774")
+        other.locator("#applyChanges").click()
+        expect(conflict).to_contain_text("3774")
+        self.assertEqual(self.page.evaluate(saved + ".focalLengthMm"), 200)
+        other.locator("#applyChanges").click()
+        expect(conflict).to_be_hidden()
+        for tab in (self.page, other):
+            tab.reload()
+            for name, value in (("latitude", "35.360738"), ("longitude", "138.727373"),
+                                ("elevationM", "3774"), ("focalLengthMm", "300")):
+                expect(tab.locator(f'[name="{name}"]')).to_have_value(value)
+            expect(tab.locator("#conflict")).to_be_hidden()
+
     def test_single_point_lens_edit_keeps_last_valid_plan(self):
         self.settings()
         latitude = self.q("[name=latitude]")
@@ -743,6 +782,9 @@ class MapTests(unittest.TestCase):
         self.q("#cameras button").nth(5).click()
         self.q("#roofMinute").fill("900")
         self.q("#pinRoof").click()
+        self.q("[name=focalLengthMm]").fill("300")
+        expect(self.q("#conflict")).to_be_hidden()
+        self.assertEqual(self.page.evaluate("JSON.parse(localStorage.shootingPlan).focalLengthMm"), 300)
         self.q("#cameras button").first.click()
         expect(self.q("#sightline")).to_contain_text("1번")
         self.q("#openArea").click()
