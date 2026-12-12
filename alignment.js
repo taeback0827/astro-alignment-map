@@ -44,11 +44,13 @@ function elevation(angle, height, eye) {
 }
 
 // 전경 자체는 제외하되 마지막 30 m 미만 구간도 검사한다.
-function sight(site, az, alt, limit, checkTargetCell) {
+export function sight(site, az, alt, limit, checkTargetCell, errorM = site.errorM, previous) {
   const phi = site.lat * rad;
   const bearing = az * rad;
   const end = limit - 0.01;
   const steps = Math.ceil(end / 30);
+  const trace = previous ?? { state: "통과", lastM: end, clearanceM: Infinity, sameCellM: Infinity };
+  const slope = Math.tan(alt * rad);
   for (let i = 1; i <= steps; i++) {
     const m = Math.min(30 * i, end);
     const a = m / earth;
@@ -57,19 +59,35 @@ function sight(site, az, alt, limit, checkTargetCell) {
     const lon = site.lon + Math.atan2(Math.sin(bearing) * Math.sin(a) * Math.cos(phi),
       Math.cos(a) - Math.sin(phi) * Math.sin(lat)) / rad;
     const h = site.height(lat / rad, lon);
-    if (!Number.isFinite(h)) return { state: "자료 부족", lastM: m, reason: "표고 누락" };
-    if (elevation(a, h, site.eye) >= alt) {
-      // 같은 표고 셀에서는 전경과 앞쪽 장애물을 식별할 수 없다.
-      if (checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell) {
-        return { state: "자료 부족", lastM: m, reason: "전경과 같은 표고 셀" };
+    if (!Number.isFinite(h)) {
+      trace.missing = true;
+      if (trace.state === "통과") Object.assign(trace, { state: "자료 부족", lastM: m, reason: "표고 누락" });
+      break;
+    }
+    // 시선과 표본의 지구 중심 방향 직선이 만나는 해발에서 지형 해발을 뺀다.
+    const scale = Math.cos(a) - slope * Math.sin(a);
+    if (scale <= 0) break;
+    const gap = (earth + site.eye) / scale - earth - h;
+    const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
+    if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
+    else trace.clearanceM = Math.min(trace.clearanceM, gap);
+    if (gap <= 0 && trace.state !== "가림") {
+      if (!same) Object.assign(trace, { state: "가림", lastM: m, reason: "첫 가림 표본" });
+      else if (trace.state === "통과") {
+        Object.assign(trace, { state: "자료 부족", lastM: m, reason: "전경과 같은 표고 셀" });
+        trace.missing = true;
       }
-      return { state: "가림", lastM: m, reason: "첫 가림 표본" };
     }
   }
-  return { state: "통과", lastM: end };
+  if (Number.isFinite(errorM)) {
+    trace.range = trace.clearanceM <= -errorM ? "가림"
+      : trace.missing || trace.sameCellM <= -errorM ? "미확인"
+      : trace.clearanceM <= errorM ? "경계" : trace.sameCellM <= errorM ? "미확인" : "통과";
+  }
+  return trace;
 }
 
-export function viewpoint(plan, lat, lon, height) {
+export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
   const from = lat * rad;
   const to = plan.latitude * rad;
   const delta = (plan.longitude - lon) * rad;
@@ -78,11 +96,12 @@ export function viewpoint(plan, lat, lon, height) {
   const arc = Math.atan2(Math.hypot(east, north),
     Math.sin(from) * Math.sin(to) + Math.cos(from) * Math.cos(to) * Math.cos(delta));
   const distance = arc * earth;
-  const eye = height(lat, lon) + 1.6;
+  const ground = height(lat, lon);
+  const eye = ground + tripodM;
   const az = (Math.atan2(east, north) / rad + 360) % 360;
   const alt = elevation(arc, plan.elevationM, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
-  const site = { lat, lon, height, eye, distance, az, alt, targetCell };
+  const site = { lat, lon, height, ground, tripodM, eye, errorM, distance, az, alt, targetCell };
   if (distance > plan.radiusKm * 1000) site.foreground = "반경 밖";
   else if (![eye, distance, az, alt].every(Number.isFinite) || distance < 1 ||
       (targetCell != null && height.cellAt(lat, lon) === targetCell)) site.foreground = "자료 부족";
@@ -128,9 +147,7 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
     }
   }
   // 중심선과 타원 경계 모두 검사한다. 각간격을 거리로 환산한 표본 간격이다.
-  const centerLine = sight(site, azimuth, h / rad, limit, false);
-  if (centerLine.state === "가림") return { state: "천체 가림", trace: centerLine };
-  let missing = centerLine.state === "자료 부족" ? centerLine : null;
+  const trace = sight(site, azimuth, h / rad, limit, false);
   const steps = Math.ceil(2 * Math.PI * a * limit / 30);
   for (let i = 0; i < steps; i++) {
     const t = 2 * Math.PI * i / steps;
@@ -140,11 +157,9 @@ function m31Outline(plan, site, azimuth, h, da, f, limit) {
     const vertical = Math.sin(h) + up * Math.cos(h);
     const bearing = azimuth + Math.atan2(right, horizontal) / rad;
     const alt = Math.atan2(vertical, Math.hypot(horizontal, right)) / rad;
-    const trace = sight(site, bearing, alt, limit, false);
-    if (trace.state === "가림") return { state: "천체 가림", trace };
-    if (trace.state === "자료 부족") missing ??= trace;
+    sight(site, bearing, alt, limit, false, site.errorM, trace);
   }
-  if (missing) return { state: "자료 부족", trace: missing };
+  return { trace };
 }
 
 export function alignment(plan, site, date) {
@@ -208,23 +223,17 @@ export function alignment(plan, site, date) {
   // M31 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
-  if (!outline || moon) {
-    const center = sight(site, azimuth, altitude, limit, overlap || contact);
-    if (center.state !== "통과") {
-      return { ...result, state: center.state === "가림" ? "천체 가림" : center.state, trace: center };
-    }
-  }
+  const sky = !moon && outline ? m31Outline(plan, site, azimuth, h, da, f, limit)
+    : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
+  if (sky.state) return { ...result, ...sky };
+  const { trace } = sky;
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
     const alt = altitude - radius * Math.sqrt(1 - t * t);
-    const line = sight(site, az, alt, limit, overlap || contact);
-    if (line.state !== "통과") {
-      return { ...result, state: line.state === "가림" ? "천체 가림" : line.state, trace: line };
-    }
+    sight(site, az, alt, limit, overlap || contact, site.errorM, trace);
   }
-  if (!moon && outline) {
-    const failure = m31Outline(plan, site, azimuth, h, da, f, limit);
-    if (failure) return { ...result, ...failure };
+  if (trace.state !== "통과") {
+    return { ...result, state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
   }
-  return { ...result, state: contact ? "아래 접촉" : overlap ? "전경 겹침" : "일치", error };
+  return { ...result, skyTrace: trace, state: contact ? "아래 접촉" : overlap ? "전경 겹침" : "일치", error };
 }
