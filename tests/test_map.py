@@ -657,6 +657,60 @@ class MapTests(unittest.TestCase):
         self.q("#delftTime").click()
         expect(self.q("#coverage")).to_contain_text("구도 후보 2곳")
 
+    def test_northeast_roof_in_calculation_and_storage(self):
+        # 화면이나 저장값에서 추정하지 않고 실제로 inspect까지 간 계산의 입력을 기록한다.
+        self.page.route("**/alignment.mjs", lambda route: route.fulfill(
+            content_type="text/javascript", body="""
+            export * from "./alignment.mjs?original";
+            import { createSearch as original } from "./alignment.mjs?original";
+            window.roofInputs = [];
+            export function createSearch(plan) {
+              const search = original(plan);
+              const { latitude, longitude, elevationM } = plan;
+              return { ...search, inspect(sky, ll) {
+                const result = search.inspect(sky, ll);
+                window.roofInputs.push({ ll, bearing: result?.bearing,
+                  point: [latitude, longitude, elevationM] });
+                return result;
+              }};
+            }
+            """))
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners").get_by_text("북동 끝", exact=True).click()
+        self.q("#delftTime").click()
+
+        def check(stage, camera, time, status):
+            expect(self.q("#sightline"), f"{stage} · 2026-12-20 {time} Europe/Amsterdam").to_contain_text(
+                f"{camera}번 ·")
+            sight = self.q("#sightline").inner_text()
+            context = f"{stage} · 2026-12-20 {time} Europe/Amsterdam · {sight}"
+            self.assertIn(status, sight, context)
+            self.assertEqual(self.q("#corners [aria-pressed=true]").all_text_contents(),
+                             ["북동 끝"], context)
+            self.assertIn("33689", self.q("#precision").inner_text(), context)
+            plan = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+            expected = [51.99818360, 4.36777553, 10.771]
+            self.assertEqual([plan[k] for k in ("latitude", "longitude", "elevationM")],
+                             expected, f"저장 · {context}")
+            self.assertEqual(self.q("#roofTime").inner_text(),
+                             f"2026-12-20 {time} · Europe/Amsterdam", context)
+            inputs = self.page.evaluate("window.roofInputs.splice(0)")
+            self.assertTrue(inputs, f"계산 입력 없음 · {context}")
+            for row in inputs:
+                self.assertEqual(row["point"], expected,
+                                 f"계산 · {context} · 촬영점 {row['ll']} 방위 {row['bearing']}°")
+
+        check("선택", 1, "14:40", "건물 가림 · 33689")
+        self.q("#cameras button").nth(4).click()
+        check("다른 건물에 가림", 5, "14:40", "건물 가림 · 33690")
+        self.q("#cameras button").last.click()
+        check("높이 누락", 6, "14:40", "자료 부족 · 26270")
+        self.q("#roofMinute").fill("900")
+        check("시각 변경", 6, "15:00", "자료 부족 · 26270")
+        self.page.reload()
+        check("복원", 1, "15:00", "건물 가림 · 33689")
+
     def test_roof_plan_and_visibility(self):
         self.settings()
         self.q('[name="foreground"]').select_option("building")
