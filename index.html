@@ -15,8 +15,15 @@
       <a class="find" href="plan.html">산·건물 촬영지 찾기 →</a>
     </header>
     <p class="example-note">아래는 가상 호숫가 예제입니다. 실제 좌표와 달·M31로 계산하려면 촬영지 찾기를 여세요.</p>
+    <fieldset id="layers">
+      <legend>달을 맞출 전경</legend>
+      <label><input type="checkbox" id="all-layers">전체</label>
+    </fieldset>
     <svg id="map" role="group" aria-label="가상 호숫가의 보행로와 촬영 지점, 선택한 시각의 후보 범위">
       <defs>
+        <pattern id="uncertain" width="12" height="12" patternUnits="userSpaceOnUse">
+          <path d="M0 12L12 0" stroke="#475f66" stroke-width="4"/>
+        </pattern>
         <path id="hill" d="M-10 132 Q130 10 320 86 T640 76 T1010 106 V-10 H-10Z"/>
         <path id="roads" d="M-10 262 Q170 218 314 266 T636 245 T1010 255
           M185 249 L212 160 162 90 M465 284 L436 136 M440 192 L690 165 855 245
@@ -53,6 +60,7 @@
         <use href="#shore" y="24" opacity=".3"/>
       </g>
       <polygon id="area" fill="#00ceb9" fill-opacity=".36" stroke="#007d75" stroke-width="3"/>
+      <g id="alternatives" pointer-events="none"></g>
       <polyline id="walk" stroke="#475f66" stroke-width="5" stroke-dasharray="11 7" fill="none"/>
       <polyline id="segment" stroke="#00534e" stroke-width="12" clip-path="url(#overlap)" fill="none"/>
       <g id="places"></g>
@@ -66,10 +74,13 @@
         <path d="M0 9 L-13 46 0 39 13 46Z" fill="#183a40"/>
       </g>
     </svg>
+    <div id="verdicts" role="status" aria-label="고정 위치의 전경별 판정"></div>
     <div class="legend">
       <span id="status" role="status">자료 불러오는 중</span>
+      <span class="blocked">가림</span>
+      <span class="uncertain">미확인</span>
       <span class="walk">보행로</span>
-      <span class="segment">겹치는 구간</span>
+      <span class="segment">① 보행로 겹침</span>
       <span class="deck">고정 위치</span>
     </div>
     <div class="controls">
@@ -85,11 +96,23 @@
         <strong id="location">지도를 눌러 위치를 고정하세요.</strong>
         <button id="clear" disabled>고정 해제</button>
       </div>
+      <strong>① 앞턱 기준 시간·촬영지 비교</strong>
       <div id="availability" role="status"></div>
       <div id="windows"></div>
     </section>
     <section id="access" aria-label="촬영지 접근 정보">
-      <h2>촬영 후보</h2>
+      <h2>① 앞턱 촬영 후보</h2>
+      <div id="trip">
+        <label>예제 시간대
+          <select id="period">
+            <option value="1215">저녁 20:10–20:20</option>
+            <option value="360">아침 05:55–06:05</option>
+          </select>
+        </label>
+        <label>당일 출발<input id="departure" type="time"></label>
+        <label>장비 준비(분)<input id="setup" type="number" min="0" max="1440" placeholder="미입력"></label>
+      </div>
+      <small>시간 막대에서 목표 시각을 고르세요. 이동 시간은 직접 예상한 값이며 빈칸은 미확인입니다.</small>
       <button id="path-info" hidden>보행로 · 지도에 표시된 경로 · 야간 개방 미확인</button>
       <ol id="candidates"></ol>
       <div id="excluded"></div>
