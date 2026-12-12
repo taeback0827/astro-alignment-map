@@ -2,6 +2,7 @@ import { showForecast } from "./forecast.js";
 import { targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
+import { planFiles } from "./plan-file.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -56,9 +57,9 @@ export function saveReference(plan, id, source, placement) {
   return storePlan(withSelectedShape(saved));
 }
 
-function readStored() {
+function readStored(candidate) {
   try {
-    const plan = JSON.parse(localStorage.getItem(key));
+    const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
       || targetError(plan) || !(plan.focalLengthMm > 0)) return null;
     const validDirection = d => d == null || (Number.isFinite(d.az) && d.az >= 0 && d.az < 360 &&
@@ -183,11 +184,12 @@ function setupLibrary() {
   }
   const items = load();
   if (items) render(items, 0);
+  return { key, load };
 }
 
 const form = document.querySelector("#plan");
 if (form) {
-  setupLibrary();
+  const library = setupLibrary();
   const fields = [...form.querySelectorAll("input, select")];
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
@@ -572,4 +574,5 @@ if (form) {
     if (event.persisted && currentPlan && stored && !same(readStored(), expected)) location.reload();
   });
   update();
+  planFiles(form, key, readStored, saveOptions, () => stored && currentPlan, library);
 }
