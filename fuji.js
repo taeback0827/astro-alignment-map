@@ -7,6 +7,7 @@ import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
 import { latLon, loadDelftGrid, localPoint, roofSettings, roofSight, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
+import { depthPicker } from "./depth.js";
 
 const $ = selector => document.querySelector(selector);
 const plan = readPlan();
@@ -440,6 +441,23 @@ async function load() {
   };
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
+  const updateDepth = !roof && depthPicker(plan, pause, point => {
+    if (!form.reportValidity()) return;
+    const next = structuredClone(plan);
+    delete next.shape;
+    Object.assign(next, point);
+    if (next.options) {
+      const options = next.options;
+      const active = options.points.find(p => p.active) ?? options.points.find(p => p.id === options.editing);
+      if (active) {
+        for (const p of options.points) p.active = p === active;
+        Object.assign(active, point, { manual: true, foreground: "mountain", source: "국토지리원 DEM 단면" });
+        options.editing = active.id;
+      } else delete next.options;
+    }
+    if (storePlan(next)) form.requestSubmit();
+    else $("#depthInfo").textContent = "저장하지 못해 기존 전경을 유지했습니다.";
+  });
   const { sensorWidthMm: width, sensorHeightMm: heightMm, focalLengthMm: focal } = plan;
   const compare = comparison(slider, pause, label,
     `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
@@ -680,6 +698,7 @@ async function load() {
     $("#clear").disabled = !site;
     const photo = $("#fixedPhoto"), caption = $("#fixedCaption");
     photo.hidden = !site?.observer;
+    if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {
       const text = paint($("#preview"), selected, m);

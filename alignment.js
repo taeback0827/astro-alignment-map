@@ -94,7 +94,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
     if (scale <= 0) break;
     const gap = (earth + site.eye) / scale - earth - h;
     const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat / rad, lon) === site.targetCell;
-    samples?.push({ m, height: h, line: h + gap, unknown: same && gap <= 0,
+    samples?.push({ m, lat: lat / rad, lon, height: h, line: h + gap, unknown: same && gap <= 0,
       estimated: same && site.sampled });
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
@@ -130,6 +130,36 @@ export function surveyGrid(sample, spacing) {
 }
 
 const skyLimit = site => Math.max(15000, site.distance + 2000);
+
+// 표본 사이의 진입과 이탈을 모두 남긴다. 지도에서 지정한 실제 지점은
+// 30 m 격자에 맞추지 않고 그 거리에서 시선과 만나는 표본으로 넣는다.
+export function terrainDepths(site, { az, alt }, point) {
+  const samples = [{ m: 0, lat: site.lat, lon: site.lon, height: site.ground, line: site.eye }];
+  sight(site, az, alt, Math.max(skyLimit(site), (point?.m ?? 0) + 30), false, undefined, undefined, samples);
+  if (point) {
+    const i = samples.findIndex(s => s.m >= point.m - 1e-6);
+    samples.splice(i, Math.abs(samples[i].m - point.m) < 1e-6 ? 1 : 0, { ...point, line: point.height });
+  }
+  const hits = [];
+  let missing = false, blocked = false;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (b.unknown) {
+      missing = true;
+      continue;
+    }
+    const start = a.line - a.height, end = b.line - b.height;
+    if ((end === 0 && start !== 0) || start * end < 0 || b.m === point?.m) {
+      const t = end === 0 ? 1 : start / (start - end);
+      const at = key => t === 1 ? b[key] : a[key] + t * (b[key] - a[key]);
+      hits.push({ m: at("m"), lat: at("lat"), lon: at("lon"), height: at("height"),
+        state: blocked ? "가림" : missing ? "가림 미확인" : "보임", missing });
+      blocked = true;
+    }
+    if (end < 0) blocked = true;
+  }
+  return { samples, hits, missing };
+}
 
 // 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
 export function ridge(site, az) {

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { alignment, refineRow, sight, sightSections, viewpoint } from "../alignment.js";
+import { alignment, refineRow, sight, sightSections, terrainDepths, viewpoint } from "../alignment.js";
+import { photoDirection, project } from "../silhouette.js";
 import { moonWindows } from "../timeline.js";
 
 globalThis.Astronomy = Astronomy;
@@ -13,6 +14,30 @@ const plan = {
   offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center"
 };
 const sample = new Date("2026-12-19T15:41:00Z");
+
+test("기울어진 사진의 시선과 두 둔덕의 진입·이탈을 거리순으로 복원한다", () => {
+  const height = lat => [300, 900].includes(Math.round(lat / metre)) ? 20 : 0;
+  const site = viewpoint(plan, 0, 0, height);
+  const direction = photoDirection(site, ...project(site, { az: 0, alt: 0 }, 200), 200);
+  const { hits } = terrainDepths(site, direction);
+  // 930 m에서 곡률로 시선이 약 6.8 cm 높아져 마지막 이탈은 927.49 m 부근이다.
+  assert.deepEqual(hits.map(p => Math.round(p.m)), [272, 328, 872, 927]);
+  assert.deepEqual(hits.map(p => p.state), ["보임", "가림", "가림", "가림"]);
+  assert.ok(Math.abs(hits[2].lat / metre - 872.5) < 0.1);
+  assert.ok(Math.abs(hits[2].height - 1.66) < 0.01);
+  const edge = photoDirection({ az: 10, alt: 0 }, 18, 0, 18);
+  assert.ok(Math.abs(edge.az - 55) < 1e-8);
+});
+
+test("결측을 가로질러 교차점을 만들지 않고 지도에서 찍은 거리를 유지한다", () => {
+  const height = lat => lat / metre < 200 ? 0 : lat / metre < 600 ? NaN : 100;
+  const site = viewpoint(plan, 0, 0, height);
+  const ray = { az: 0, alt: 0 };
+  assert.equal(terrainDepths(site, ray).hits.length, 0);
+  const point = { m: 567, lat: 567 * metre, lon: 0, height: 1.625 };
+  const { hits } = terrainDepths(site, ray, point);
+  assert.deepEqual(hits[0], { ...point, missing: true, state: "가림 미확인" });
+});
 
 test("분지의 앞턱과 먼 능선이 서로 다른 시선을 가린다", () => {
   const height = lat => ({ 300: 20, 900: 80 }[Math.round(lat / metre)] ?? 0);

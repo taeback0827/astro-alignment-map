@@ -3,6 +3,14 @@ import { localPoint, roofBlocker, roofEdges } from "./roof.js";
 
 const rad = Math.PI / 180;
 
+// 센서 중심에서 오른쪽·아래쪽으로 잰 좌표를 촬영지의 방위와 고도로 되돌린다.
+export function photoDirection(site, x, y, focal) {
+  const sin = Math.sin(site.alt * rad), cos = Math.cos(site.alt * rad);
+  const forward = focal * cos + y * sin;
+  return { az: site.az + Math.atan2(x, forward) / rad,
+    alt: Math.atan2(focal * sin - y * cos, Math.hypot(x, forward)) / rad };
+}
+
 // 광축은 선택한 전경점, +x는 오른쪽, +y는 사진 아래쪽이다.
 export function project(site, { az, alt }, focal) {
   const d = (az - site.az) * rad, h = alt * rad, f = site.alt * rad;

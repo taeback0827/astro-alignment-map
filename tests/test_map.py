@@ -1,5 +1,6 @@
 """로컬 정적 서버만 사용하는 지도 회귀 검사."""
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -1239,6 +1240,66 @@ class MapTests(unittest.TestCase):
         expect(corner).to_have_attribute("aria-pressed", "true")
         expect(minute).to_have_value("41")
         self.assertEqual(self.page.evaluate(saved), before)
+
+    def test_fuji_hidden_depth(self):
+        # 정북 300 m와 900 m 부근의 두 둔덕을 수평 시선으로 관통한다.
+        def dem(route):
+            tile = int(route.request.url.rsplit("/", 1)[1].split(".")[0])
+            rows = []
+            for i in range(256):
+                y = (tile * 256 + i + 0.5) / 524288
+                lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
+                north = (lat - 35.345) * 111195
+                high = any(abs(north - m) < 90 for m in (300, 900))
+                rows.append(",".join(["20" if high else "0"] * 256))
+            route.fulfill(body="\n".join(rows), content_type="text/plain",
+                          headers={"Access-Control-Allow-Origin": "*"})
+
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
+        self.settings()
+        original = self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            const point = {latitude: 35.356, longitude: 138.85, elevationM: 1.72};
+            Object.assign(plan, point);
+            Object.assign(plan.options.points.find(p => p.active), point);
+            return localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#location")).to_contain_text("고정하세요")
+        pin = self.q("#grid button").nth(38)
+        pin.click()
+        self.q("#fixedPhoto").click()
+        hits = self.q("#depthList button")
+        expect(hits).to_have_count(4)
+        expect(hits.first).to_contain_text("보임")
+        self.q('#depthPlot [data-depth="2"]').click()
+        expect(self.q("#depthLabel")).to_have_text("③ 가림")
+        for view in ("depthMap", "depthPlot", "depthList"):
+            expect(self.q(f'#{view} [aria-pressed="true"]')).to_have_attribute("data-depth", "2")
+        self.q("#cancelDepth").click()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), original)
+        expect(self.q("#depthLabel")).to_be_hidden()
+        self.q("#depthMap").click(position={"x": 90, "y": 150})
+        # 폭 740 px 지도 중심에서 서쪽 280 px, 확대 단계 14의 경도 차이.
+        west = 138.85 - 280 * 360 / (256 * 2**14)
+        expect(self.q("#depthInfo")).to_contain_text("사진 화각 밖")
+        coords = self.q("#depthInfo").inner_text().split("°")
+        self.assertAlmostEqual(float(coords[1].split(",")[1]), west, delta=0.00009)
+        self.q("#centerRay").click()
+        hits.nth(2).click()
+        expect(self.q("#depthInfo")).to_contain_text("782.")
+        self.q("#useDepth").click()
+        expect(self.q("#summary")).to_contain_text("35.35203")
+        pin.click()
+        expect(self.q("#location")).to_contain_text("전경 가림")
+        self.q("#inspection summary").click()
+        expect(self.q("#inspection")).to_contain_text("검사 한계 782.")
+        saved = self.page.evaluate("JSON.parse(localStorage.shootingPlan)")
+        active = next(p for p in saved["options"]["points"] if p["active"])
+        for key in ("latitude", "longitude", "elevationM"):
+            self.assertEqual(active[key], saved[key])
+        self.assertAlmostEqual((saved["latitude"] - 35.345) * 111195, 782.5, delta=0.1)
+        self.assertAlmostEqual(saved["elevationM"], 1.65, delta=0.01)
 
     def test_fuji_grid_and_missing_terrain(self):
         tile = "\n".join([",".join(["858.99"] * 256)] * 256)

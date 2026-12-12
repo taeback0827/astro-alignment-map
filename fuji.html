@@ -131,8 +131,27 @@
         <div id="fixedPhoto" class="photo" hidden>
           <canvas id="preview" aria-label="고정 촬영지의 눈높이 윤곽"></canvas>
           <i hidden></i>
+          <strong id="depthLabel" hidden></strong>
         </div>
         <p id="fixedCaption" hidden></p>
+        <section id="depth" hidden aria-label="전경 깊이 선택">
+          <h3>같은 방향의 전경 고르기</h3>
+          <p>예상 사진을 누르면 가까운 표면부터 표시합니다. 지도에서는 지면을, 단면에서는 지형선의 표본이나 교차 번호를 누르세요.</p>
+          <div class="tools">
+            <button id="centerRay">사진 중심 보기</button>
+            <button id="depthBase" aria-pressed="false">배경 지도</button>
+          </div>
+          <div id="depthMap" aria-label="촬영지와 전경 교차점 지도"></div>
+          <div id="depthPlot" hidden>
+            <canvas width="960" height="280" aria-label="촬영지부터의 거리와 해발, 주황색 시선"></canvas>
+          </div>
+          <p id="depthInfo" role="status"></p>
+          <div id="depthList"></div>
+          <div class="tools">
+            <button id="useDepth" disabled>단일 전경으로 확정하고 탐색</button>
+            <button id="cancelDepth">취소</button>
+          </div>
+        </section>
         <div id="availability" role="status"></div>
         <div id="windows"></div>
         <button id="scan" hidden>선택 시간대 달 정밀 탐색 (1초 간격)</button>
