@@ -44,7 +44,7 @@ export function profile(plan, camera, height, blocks = buildings) {
     if (!Number.isFinite(elevationM)) return { ...missing, point: { ...point, z: null } };
     const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM);
     site.point = { ...point, z: elevationM };
-    if (!site.observer || !roof) {
+    if (!site.observer || !roof || site.scene) {
       if (shape.errorM > 0) site.uncertain = true;
       return site;
     }
