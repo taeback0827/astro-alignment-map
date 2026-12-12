@@ -1,6 +1,23 @@
 const rad = Math.PI / 180;
 const earth = 6371000;
 
+// 한 셀의 동서 단면. 판정이 확정된 이웃 표본 사이에서만 경계를 좁힌다.
+export function refineRow(evaluate) {
+  const points = [], matches = [], unchecked = [], boundaries = [];
+  let previous;
+  for (let east = 0; east <= 250; east += 10) {
+    const { state, error, uncertain, location } = evaluate(east);
+    const unknown = state === "자료 부족" || state === "반경 밖";
+    const match = error !== undefined;
+    points.push({ east, state, match, unknown, uncertain, location });
+    if (unknown) unchecked.push(east);
+    if (match) matches.push(east);
+    if (!unknown && previous !== undefined && previous !== match) boundaries.push([east - 10, east]);
+    previous = unknown ? undefined : match;
+  }
+  return { points, matches, unchecked, boundaries };
+}
+
 // 국토지리원 표고 타일: Z11, 북서쪽부터 256행, 단위 m.
 function pixel(lat, lon) {
   return [
@@ -99,11 +116,14 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   return trace;
 }
 
-export function surveyGrid(plan, lat, lon, height, spacing, tripodM, errorM) {
-  return Array.from({ length: 77 }, (_, i) => viewpoint(plan,
-    lat + (3 - Math.floor(i / 11)) * spacing / 111195,
-    lon + (i % 11 - 5) * spacing / (111195 * Math.cos(lat * rad)),
-    height, tripodM, errorM));
+export function sampleAt(plan, lat, lon, height, east, south, tripodM, errorM) {
+  return viewpoint(plan, lat - south / 111195,
+    lon + east / (111195 * Math.cos(lat * Math.PI / 180)), height, tripodM, errorM);
+}
+
+export function surveyGrid(sample, spacing) {
+  return Array.from({ length: 77 }, (_, i) =>
+    sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
 }
 
 export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {

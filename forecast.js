@@ -1,5 +1,5 @@
 import { createSearch, localMinutes, minuteIndex } from "./alignment.mjs";
-import { alignment, surveyGrid, terrain } from "./alignment.js";
+import { alignment, sampleAt, surveyGrid, terrain } from "./alignment.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -217,7 +217,7 @@ export function showForecast(plan) {
       drawSamples();
       const height = await terrain(lat,lon);
       if (survey!==pending) return;
-      survey.sites = surveyGrid(plan,lat,lon,height,250);
+      survey.sites = surveyGrid((east,south) => sampleAt(plan,lat,lon,height,east,south),250);
       drawSamples();
     }
     form.oninput = clearSurvey;

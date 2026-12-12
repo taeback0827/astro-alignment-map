@@ -45,7 +45,22 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #scan { width: auto; padding: 8px 14px; margin-top: 12px; word-break: keep-all; }
 #precision { line-height: 1.7; font-variant-numeric: tabular-nums; }
 #precision:not(:empty) { margin-top: 8px; }
+#grid [data-corner] { box-shadow: inset 0 0 0 2px #00655f; }
+#cell { margin-top: 12px; padding: 16px; border-radius: 14px; background: white; line-height: 1.7; word-break: keep-all; }
+#refine { width: auto; margin: 8px 0; padding: 8px 14px; max-width: 100%; }
+#fine:not([hidden]) { display: grid; grid-template-columns: minmax(270px, 42%) 1fr; gap: 16px; margin-top: 12px; }
+#fine p { text-align: left; }
+#plot { align-self: start; background: #f2f6f5; }
+#plot div { display: grid; grid-template-columns: repeat(26, 1fr); }
+#plot .current { outline: 2px solid #b84b16; }
+#plot i { aspect-ratio: 1; margin: 2px; border-radius: 50%; background: #98aaa8; }
+#plot .match { background: #00786e; }
+#plot .uncertain { box-shadow: 0 0 0 1px #9b5e00; }
+#south { max-width: 100%; }
+#plot .unknown { border-radius: 0; background: repeating-linear-gradient(135deg, white 0 2px, #475f66 2px 4px); }
+#section { white-space: pre-line; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) {
+  #fine:not([hidden]) { grid-template-columns: 1fr; }
   .scale { font-size: 12px; }
   form input { width: 5.5em; }
   header { flex-wrap: wrap; gap: 0; }
