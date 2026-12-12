@@ -19,6 +19,13 @@
       <legend>달을 맞출 전경</legend>
       <label><input type="checkbox" id="all-layers">전체</label>
     </fieldset>
+    <div class="selection" id="modes">
+      <div>
+        <button id="spot-mode" aria-pressed="true">촬영지 고정</button>
+        <button id="time-mode" aria-pressed="false">시각 고정</button>
+      </div>
+      <a href="?scene=wait">18시 비교 예제</a>
+    </div>
     <svg id="map" role="group" aria-label="가상 호숫가의 보행로와 촬영 지점, 선택한 시각의 후보 범위">
       <defs>
         <pattern id="uncertain" width="12" height="12" patternUnits="userSpaceOnUse">
@@ -64,6 +71,10 @@
       <polyline id="walk" stroke="#475f66" stroke-width="5" stroke-dasharray="11 7" fill="none"/>
       <polyline id="segment" stroke="#00534e" stroke-width="12" clip-path="url(#overlap)" fill="none"/>
       <g id="places"></g>
+      <g id="move" pointer-events="none" visibility="hidden">
+        <line stroke="#663595" stroke-width="6" stroke-dasharray="10 5"/>
+        <circle r="16" fill="white" stroke="#663595" stroke-width="6"/>
+      </g>
       <g id="pin" visibility="hidden" pointer-events="none">
         <circle r="14" fill="white" stroke="#c34c0f" stroke-width="5"/>
         <circle r="7" fill="#c34c0f"/>
@@ -84,7 +95,7 @@
       <span class="deck">고정 위치</span>
     </div>
     <div class="controls">
-      <output for="minute">20:10</output>
+      <div><strong id="focus-layer"></strong><output for="minute">20:10</output></div>
       <button id="play" disabled>재생</button>
       <div class="timeline">
         <input id="minute" aria-label="시각" type="range" min="10" max="20" step="1" value="10" disabled>
@@ -96,6 +107,15 @@
         <strong id="location">지도를 눌러 위치를 고정하세요.</strong>
         <button id="clear" disabled>고정 해제</button>
       </div>
+      <div id="plans">
+        <div id="choices"></div>
+        <figure id="preview">
+          <figcaption></figcaption>
+          <div class="photo" aria-hidden="true"><i hidden></i></div>
+          <small></small>
+        </figure>
+      </div>
+      <p id="basis"></p>
       <strong>① 앞턱 기준 시간·촬영지 비교</strong>
       <div id="availability" role="status"></div>
       <div id="windows"></div>
