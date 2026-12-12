@@ -159,6 +159,12 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
   }
   const front = section(site.az, site.alt, site.distance, true);
   if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
+  if (site.trace?.shapeGap) {
+    const gap = { m: site.trace.shapeGap, unknown: true };
+    front.gaps.push(gap);
+    front.samples.push(gap);
+    front.samples.sort((a, b) => a.m - b.m);
+  }
   return [front, section(target.azimuth, target.altitude, limitM, target.overlap || contact)];
 }
 

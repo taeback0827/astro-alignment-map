@@ -216,7 +216,9 @@ async function load() {
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
   const zone = new Astronomy.Observer(lat, lon, 0);
-  const sample = (east, south) => sampleAt(plan, lat, lon, height, east, south,
+  // 기본 표본은 단일 지점 기준이다. DEM 셀 제외는 profile의 윤곽 표본에만 적용한다.
+  const pointPlan = { ...plan, shape: undefined };
+  const sample = (east, south) => sampleAt(pointPlan, lat, lon, height, east, south,
     tripodM.valueAsNumber, errorM.valueAsNumber);
   const survey = () => surveyGrid(sample, spacing);
   let sites = survey();

@@ -146,6 +146,19 @@ class MapTests(unittest.TestCase):
         expect(deck).to_contain_text("시간 여유 미확인")
         expect(deck).not_to_contain_text("1분 부족")
 
+    def test_departure_without_numeric_time(self):
+        self.lake()
+        self.minute(15)
+        departure = self.q("#departure")
+        departure.evaluate("el => Object.defineProperty(el, 'valueAsNumber', {value: NaN})")
+        departure.fill("19:57")
+        self.q("#setup").fill("8")
+        self.q("#travel-deck").fill("10")
+        deck = self.q('#candidates button[value="deck"]')
+        expect(deck).to_contain_text("목표 20:15까지 0분 여유")
+        departure.fill("")
+        expect(deck).to_contain_text("시간 여유 미확인")
+
     def test_early_input_and_morning_layers(self):
         def serve(route):
             self.page.evaluate("""() => {
@@ -905,6 +918,7 @@ class MapTests(unittest.TestCase):
         area = self.q("#shapeMap")
         for x in (250, 500):
             area.click(position={"x": x, "y": 120})
+            expect(self.q("#drawing")).to_have_js_property("inert", False)
         self.q("#vertex").select_option("1")
         self.q("#z").fill("3500")
         self.q("#z").press("Tab")
@@ -919,6 +933,29 @@ class MapTests(unittest.TestCase):
         self.assertEqual(self.page.evaluate(shape), before)
         self.q("#geometry").select_option("point")
         self.assertIsNone(self.page.evaluate(shape))
+
+    def test_point_after_saved_dem_outline(self):
+        cells = ["858.99"] * 65536
+        cells[179 * 256 + 56] = "3776"  # 기본 전경점이 속한 Z11 셀
+        tile = ",".join(cells)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda route: route.fulfill(body=tile, content_type="text/plain",
+                                                   headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.shape = {type:"line", source:"dem", index:0, rule:"highest", percent:50,
+                          tie:"left", errorM:0, vertices:[[35.36,138.73,3776],[35.361,138.73,858.99]]};
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.page.goto(self.root + "fuji.html")
+        expect(self.q("#minute")).to_be_enabled(timeout=20000)
+        self.q("#geometry").select_option("point")
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        expect(self.q("#location")).to_contain_text("자료 부족")
+        expect(self.q("#windows button")).to_have_count(0)
+        expect(self.q("#detail")).to_contain_text("전경과 같은 표고 셀")
 
     def test_fuji_moon_between_minutes(self):
         tile = ",".join(["858.99"] * 65536)
