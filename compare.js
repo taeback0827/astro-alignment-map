@@ -92,7 +92,7 @@ export function comparison(slider, pause, label, equipment, edit) {
       const canvas = document.createElement("canvas");
       if (site.paint) photo.prepend(canvas);
       return minute => {
-        const caption = site.paint?.(canvas, minute);
+        const caption = site.paint?.(canvas, minute, show);
         const { state, direction, error, x, y } = site.view(minute);
         const range = ranges.find(r => r.start <= minute && minute <= r.end);
         access.textContent = site.access + (range && site.timing ? ` · ${site.timing(minute, range)}` : "");

@@ -1,6 +1,6 @@
 import { createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
-import { alignment, buildingText, sampleAt, surveyGrid, terrain, viewpoint } from "./alignment.js";
+import { alignment, buildingText, coverage, sampleAt, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
 const el = id => document.getElementById(id);
@@ -289,7 +289,8 @@ export function showForecast(settings) {
           ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · 접근 미확인 · ` +
-          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result);
+          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result) +
+          coverage(site.trace) + coverage(result.trace);
         if (selected) detail = description;
         if (zoomedOut) return;
         if (!markers[i]) {
@@ -316,6 +317,12 @@ export function showForecast(settings) {
         " · 표본 사이와 구역 밖은 미검사" + detail.replaceAll(" m","\u00a0m") +
         (survey.partial ? " · 일부 표고 요청 실패 · 구역 검사를 다시 시도하세요." : "") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
+      const current = survey;
+      survey.dem?.load()?.then(() => {
+        if (survey !== current) return;
+        if (fixed) pick(pin);
+        else drawSamples();
+      });
     }
     map.on("zoomend",drawSamples);
     function clearSurvey() {
@@ -348,7 +355,14 @@ export function showForecast(settings) {
       if (survey!==pending) return;
       survey.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
       if (delft) survey.height = height;
-      const sites = surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south,survey.tripod),delft ? 10 : 250);
+      else survey.dem = height;
+      const sample = () => surveyGrid((east,south) => sampleAt(terrainPlan,lat,lon,height,east,south,survey.tripod),delft ? 10 : 250);
+      let sites = sample();
+      if (await height.load?.()) {
+        if (survey!==pending) return;
+        sites = sample();
+      }
+      if (survey!==pending) return;
       // 일본 표고 타일의 결측값(NaN)과 타일 요청 실패(undefined)를 구분한다.
       if (!delft && sites.every(site => site.ground===undefined)) survey.failed = true;
       else {

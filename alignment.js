@@ -31,8 +31,9 @@ export function pixel(lat, lon) {
 export async function terrain(lat, lon) {
   const [x, y] = pixel(lat, lon).map(v => Math.floor(v / 256));
   const tiles = new Map();
-  await Promise.all(Array.from({ length: 9 }, async (_, i) => {
-    const key = `${x + i % 3 - 1}/${y + Math.floor(i / 3) - 1}`;
+  const needed = new Set();
+  const loading = new Map();
+  async function load(key) {
     try {
       const response = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/dem/11/${key}.txt`,
         { signal: AbortSignal.timeout(15000) });
@@ -43,17 +44,33 @@ export async function terrain(lat, lon) {
       }
     } catch (error) {
       if (!(error instanceof TypeError) && error.name !== "TimeoutError") throw error;
+    } finally {
+      loading.delete(key);
+      if (!tiles.has(key)) tiles.set(key, null);
     }
-  }));
-  const height = (latitude, longitude) => {
+  }
+  const height = (latitude, longitude, alongRay = false) => {
     const [u, v] = pixel(latitude, longitude);
-    const tile = tiles.get(`${Math.floor(u / 256)}/${Math.floor(v / 256)}`);
+    const key = `${Math.floor(u / 256)}/${Math.floor(v / 256)}`;
+    if (alongRay && !tiles.has(key)) needed.add(key);
+    const tile = tiles.get(key);
     return tile?.[v % 256 * 256 + u % 256];
   };
   height.cellAt = (latitude, longitude) => {
     const [u, v] = pixel(latitude, longitude);
     return v * 524288 + u;
   };
+  // 같은 구역 검사에서 요청한 타일만 한 번씩 읽고, 실패는 다음 구역 검사에서 재시도한다.
+  height.load = () => {
+    if (!needed.size) return;
+    for (const key of needed) {
+      if (!tiles.has(key) && !loading.has(key)) loading.set(key, load(key));
+    }
+    needed.clear();
+    if (loading.size) return Promise.all(loading.values());
+  };
+  for (let i = 0; i < 9; i++) needed.add(`${x + i % 3 - 1}/${y + Math.floor(i / 3) - 1}`);
+  await height.load();
   return height;
 }
 
@@ -142,6 +159,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   const end = limit - (site.height.cellAt ? 1e-6 : 0.01);
   const trace = previous ?? { state: "통과", lastM: end, clearanceM: Infinity, sameCellM: Infinity };
   const slope = Math.tan(alt * rad);
+  let checkedM = 0;
   const lowest = -earth * Math.atan(slope);
   function position(b) {
     const lat = Math.asin(Math.sin(phi) * Math.cos(b) +
@@ -154,14 +172,16 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   for (const [m, inside] of points) {
     const a = m / earth;
     const { lat, lon } = position(inside / earth);
-    const h = site.height(lat, lon);
+    const h = site.height(lat, lon, true);
     if (!Number.isFinite(h)) {
       samples?.push({ m, unknown: true });
+      if (!trace.partial || m < trace.partial.start) trace.partial = { checkedM, start: m, limit };
       trace.missing = true;
       if (trace.state === "통과") Object.assign(trace, { state: "자료 부족", lastM: m, reason: "표고 누락" });
       // 뒤쪽의 확실한 가림은 앞의 결측과 별도로 판정한다.
       continue;
     }
+    checkedM = m;
     // 시선과 표본의 지구 중심 방향 직선이 만나는 해발에서 지형 해발을 뺀다.
     const scale = Math.cos(a) - slope * Math.sin(a);
     if (scale <= 0) break;
@@ -190,6 +210,12 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
       : trace.clearanceM <= errorM ? "경계" : trace.sameCellM <= errorM ? "미확인" : "통과";
   }
   return trace;
+}
+
+export function coverage(trace) {
+  if (!trace?.partial) return "";
+  const { checkedM, start, limit } = trace.partial;
+  return ` · ${Math.round(checkedM)} m까지 연속 검사 · ${Math.round(start)}~${Math.round(limit)} m 구간에 표고 누락`;
 }
 
 export function sampleAt(plan, lat, lon, height, east, south, tripodM, errorM) {
@@ -255,7 +281,7 @@ export function ridge(site, az) {
 export function sightSections(site, target, contact = false, limitM = skyLimit(site)) {
   function section(az, alt, limit, checkTargetCell) {
     const samples = [{ m: 0, height: site.ground, line: site.eye }];
-    sight({ ...site }, az, alt, limit, checkTargetCell, undefined, undefined, samples);
+    const trace = sight({ ...site }, az, alt, limit, checkTargetCell, undefined, undefined, samples);
     const blocks = [];
     const gaps = [];
     let active;
@@ -275,7 +301,7 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
     }
     const entry = blocks[0]?.entry;
     const first = gaps.length && gaps[0].m < entry?.m ? undefined : entry;
-    return { az, limit, samples, blocks, gaps, first };
+    return { az, limit, samples, blocks, gaps, first, trace };
   }
   const front = section(site.az, site.alt, site.distance, true);
   if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
