@@ -58,21 +58,34 @@ export function skyPanel(panel, jump) {
   panel.hidden = true;
   panel.innerHTML = `
     <h3>촬영지의 M31 하늘 조건</h3>
-    <p id="skyNow"></p>
-    <div class="tools">
-      <label>태양 고도 상한 (°) <input type="number" min="-90" max="90" step="any" required value="-18" name="sun"></label>
-      <label>달 밝은 면적 상한 (%) <input type="number" min="0" max="100" step="any" required value="30" name="illuminated"></label>
-      <label>달과 M31 최소 각거리 (°) <input type="number" min="0" max="180" step="any" required value="40" name="separation"></label>
-      <button type="button" aria-pressed="false">하늘 조건 적용</button>
+    <div id="skyNow">
+      <strong id="skyTime"></strong>
+      <div>
+        <span>태양 고도 <b id="skySun"></b></span>
+        <label><span>태양 고도 </span>상한 (°) <input type="number" min="-90" max="90" step="any" required value="-18" name="sun"></label>
+      </div>
+      <div>
+        <span>달 고도 <b id="skyMoon"></b></span>
+        <span id="skyMask"></span>
+      </div>
+      <div>
+        <span>달 밝은 면적 <b id="skyLight"></b></span>
+        <label><span>달 밝은 면적 </span>상한 (%) <input type="number" min="0" max="100" step="any" required value="30" name="illuminated"></label>
+      </div>
+      <div>
+        <span>M31 중심과 각거리 <b id="skyAngle"></b></span>
+        <label><span>달과 M31 각거리 </span>하한 (°) <input type="number" min="0" max="180" step="any" required value="40" name="separation"></label>
+      </div>
     </div>
     <p>달 고도 0° 이상이면 지형에 가려져도 산란광이 남을 수 있어 달 조건을 적용합니다. 통과해도 실제 검출을 보장하지 않습니다.</p>
-    <div id="skyPass" class="tools" role="status"></div>
-    <p id="skyExcluded"></p>`;
+    <button type="button" aria-pressed="false">하늘 조건 적용</button>
+    <div id="skyPass" role="status"></div>
+    <ul id="skyExcluded"></ul>`;
   const inputs = [...panel.querySelectorAll("input")];
   const toggle = panel.querySelector("button");
   const passed = panel.querySelector("#skyPass");
   const excluded = panel.querySelector("#skyExcluded");
-  let site, minutes, ranges, enabled = false;
+  let site, minutes, ranges, index, enabled = false;
   const samples = new Map();
   function sample(i) {
     if (!samples.has(i)) samples.set(i, skyConditions(site, minutes[i].time));
@@ -81,17 +94,40 @@ export function skyPanel(panel, jump) {
   function filter() {
     passed.replaceChildren();
     excluded.textContent = "";
-    if (enabled && inputs.some(input => !input.validity.valid)) {
-      passed.textContent = "조건 미확인 · 상한과 최소 각거리를 범위 안에서 입력하세요.";
+    const invalid = inputs.filter(input => !input.validity.valid);
+    for (const input of inputs) {
+      const row = input.closest("div");
+      const hint = row.querySelector("small");
+      if (!invalid.includes(input)) {
+        hint?.remove();
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+        continue;
+      }
+      const error = hint || document.createElement("small");
+      const unit = input.name === "illuminated" ? "%" : "°";
+      error.id = `sky-error-${input.name}`;
+      error.textContent = `입력 오류: ${input.value ? input.value + unit : "숫자 필요"} · ${input.min}${unit} 이상 ${input.max}${unit} 이하로 입력하세요.`;
+      if (!hint) row.append(error);
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", error.id);
+    }
+    if (enabled && invalid.length) {
+      passed.textContent = `하늘 조건 미확인 · 입력 오류 ${invalid.length}개`;
       return;
     }
     const limits = enabled ? Object.fromEntries(inputs.map(input => [input.name, input.valueAsNumber])) : null;
-    const rejected = [];
-    passed.textContent = enabled ? "조건 통과" : "전체 정렬";
+    passed.textContent = enabled ? "기하 정렬 중 하늘 조건 통과" : "전체 기하 정렬 · 하늘 조건 미적용";
     for (const { start, end, reason } of skyRanges(ranges, sample, limits)) {
       const span = minutes[start].label + (end === start ? "" : "–" + minutes[end].label);
       if (reason && reason !== "통과") {
-        rejected.push(`${span} ${reason === "미확인" ? reason : "제외: " + reason}`);
+        const row = document.createElement("li");
+        for (const text of [span, "기하 정렬", reason === "미확인" ? "하늘 미확인" : "하늘 제외: " + reason]) {
+          const cell = document.createElement("span");
+          cell.textContent = text;
+          row.append(cell);
+        }
+        excluded.append(row);
       } else {
         const button = document.createElement("button");
         button.type = "button";
@@ -103,7 +139,7 @@ export function skyPanel(panel, jump) {
     if (!site.observer) passed.textContent = "촬영지 자료 미확인";
     else if (!ranges.length) passed.textContent = "정렬 구간 없음";
     else if (!passed.childElementCount) passed.append(" 없음");
-    excluded.textContent = rejected.join(" / ");
+    if (enabled && site.observer) passed.prepend("현재 하늘: " + verdict(sample(index), limits) + " · ");
   }
   toggle.onclick = () => {
     enabled = !enabled;
@@ -119,13 +155,20 @@ export function skyPanel(panel, jump) {
     site = current;
     minutes = day;
     ranges = windows;
+    index = i;
     const { sun, moon, illuminated, separation, terrain } = sample(i);
     const value = (n, unit = "°") => Number.isFinite(n) ? n.toFixed(2) + unit : "미확인";
-    const mask = moon < 0 ? "지평선 아래" : terrain === "가림" ? "지형·건물 가림" :
+    const mask = terrain === "가림" ? "지형·건물 가림" :
       terrain === "통과" ? "검사 범위 내 가림 없음" : "지형 미확인";
-    panel.querySelector("#skyNow").textContent =
-      `${minutes[i].label} · ${site.height ? "촬영지" : "촬영지(입력 해발)"} 기준 재계산 · 태양 고도 ${value(sun)} · ` +
-      `달 고도 ${value(moon)} (${mask}) · 밝은 면적 ${value(illuminated, "%")} · M31 중심과 각거리 ${value(separation)}`;
+    const aligned = ranges.some(({ start, end }) => start <= i && i <= end);
+    panel.querySelector("#skyTime").textContent =
+      `${minutes[i].label} · ${site.height ? "촬영지" : "촬영지(입력 해발)"} 기준 · ${!site.observer ? "기하 미확인" : aligned ? "기하 정렬" : "기하 미정렬"}`;
+    panel.querySelector("#skySun").textContent = value(sun);
+    panel.querySelector("#skyMoon").textContent = value(moon);
+    panel.querySelector("#skyMask").textContent = !Number.isFinite(moon) ? "달 조건 미확인" :
+      moon < 0 ? "0° 미만 · 지평선 아래로 달 조건 생략" : `0° 이상 · ${mask}`;
+    panel.querySelector("#skyLight").textContent = value(illuminated, "%");
+    panel.querySelector("#skyAngle").textContent = value(separation);
     filter();
   };
 }

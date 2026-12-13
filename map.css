@@ -367,3 +367,72 @@ p { text-align: center; word-break: keep-all; }
               linear-gradient(white, white) center / 100% 2px no-repeat;
 }
 .photo i { width: 13px; height: 13px; border-radius: 50%; background: #ffca6b; box-shadow: 0 0 0 2px #152f38; }
+
+#m31Sky {
+  margin-block: 24px;
+  color: #153a40;
+  font-size: 1rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#m31Sky h3 { margin: 0 0 16px; font-size: 1.125em; }
+#skyNow { container-type: inline-size; }
+#skyTime { display: block; padding: 8px; background: #e5f5f2; }
+#skyNow > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: center;
+  padding-block: 10px;
+  border-bottom: 1px solid #b4cac8;
+}
+@container (width < 21em) {
+  #skyNow > div { grid-template-columns: minmax(0, 1fr); }
+}
+#skyNow b { display: inline-block; }
+#skyNow label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 16em;
+  font-size: inherit;
+}
+/* 행의 항목명은 화면 낭독기와 현장 카드의 입력 이름에도 포함한다. */
+#skyNow label > span { position: absolute; clip-path: inset(50%); }
+#m31Sky input, #m31Sky button {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #476765;
+  border-radius: 6px;
+  background: white;
+  color: #153a40;
+  font: inherit;
+}
+#m31Sky input { width: 6em; min-width: 0; cursor: text; padding-inline: 6px; }
+#m31Sky button { font-weight: 600; }
+#m31Sky button:hover { background: #e5f5f2; }
+#m31Sky button[aria-pressed=true] { color: white; background: #00645e; border-color: #00645e; }
+#m31Sky :focus-visible { outline: 3px solid #973b12; outline-offset: 3px; }
+#m31Sky input[aria-invalid=true] { border: 2px solid #982e10; }
+#skyNow small { grid-column: 1 / -1; color: #982e10; font-weight: 600; }
+#skyNow small, #skyMask, #m31Sky p { font-size: .875em; }
+#m31Sky p { color: #36555b; text-align: left; margin: 16px 0; }
+#skyPass, #skyExcluded li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+#skyPass { margin-top: 16px; font-weight: 600; }
+#skyExcluded { margin: 0; padding: 0; list-style: none; }
+#skyExcluded li { padding-block: 12px; border-bottom: 1px solid #b4cac8; }
+#skyExcluded li span:last-child { color: #843711; }
