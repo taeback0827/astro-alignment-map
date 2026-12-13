@@ -1,4 +1,4 @@
-#dates, #coverageDates, #dateWindows { margin: 12px 0; overflow-wrap: anywhere; }
+#coverageDates, #dateWindows { margin: 12px 0; overflow-wrap: anywhere; }
 #dates summary, #forecast summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .dateFields, .dayRow { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin: 10px 0; }
 .dateFields label { display: grid; gap: 4px; min-width: 0; }
@@ -6,4 +6,38 @@
 .dayRow { width: 100%; border-top: 1px solid #a7bbba; padding-top: 10px; align-items: center; }
 .dayRow strong { width: 100%; }
 .dayRow button, .dateFields button, #checkDates { width: auto; max-width: 100%; font-size: 14px; padding: 7px 10px; }
-#dayMap button[aria-pressed="false"] { background: #e5f5f2; color: #153a40; }
+#dayMap button[aria-pressed="false"] { background: #e5f5f2; color: #153a40; border: 1px solid #00655f; }
+
+#dates { font-size: 1rem; line-height: 1.5; margin-block: 16px; overflow-wrap: anywhere; word-break: keep-all; }
+#dates summary { padding: 10px 0; min-height: 44px; box-sizing: border-box; }
+#dates form.dateFields { margin-block: 16px; }
+#dates div.dateFields { margin: 0; }
+#dates form p:not([role]) { margin-top: 8px; }
+#dates p { flex-basis: 100%; margin: 0; font-size: 1rem; text-align: left; color: #153a40; }
+#dates [role="status"] { margin-bottom: 8px; font-weight: 600; }
+#dates #dateError { color: #942c12; font-weight: 600; }
+#dates #dateError:empty { display: none; }
+#dates label { max-width: 100%; font-size: 1rem; }
+#dates input, #dates button {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+  height: auto;
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: normal;
+}
+#dates input { width: 10.5em; color: #153a40; background: white; border: 1px solid #536e71; }
+#dates input::placeholder { color: #536e71; opacity: 1; }
+#dates input[aria-invalid] { border: 2px solid #942c12; }
+#dates div.dateFields button, #dates button[value="add"] {
+  color: #00534e;
+  background: #e5f5f2;
+  border: 1px solid #00655f;
+}
+#dates div.dateFields button:enabled:hover, #dates button[value="add"]:hover { background: #c8ebe6; }
+#dates .dateFields button:disabled { opacity: 1; color: #44585b; background: #edf0ef; border-color: #536e71; }
+#dates :focus-visible { outline: 3px solid #153a40; outline-offset: 2px; }
+#dayMap:not(:empty) { margin-block: 16px; gap: 8px; }
+#dayMap button { min-height: 44px; font-size: 1rem; max-width: 100%; white-space: normal; }
+#dayMap button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }

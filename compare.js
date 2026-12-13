@@ -4,8 +4,9 @@ export function comparison(slider, pause, label, equipment, edit) {
   const bar = document.createElement("div");
   bar.id = "compare";
   bar.innerHTML = `
-    <button id="add-site" disabled>고정 위치 추가</button>
+    <button id="add-site" aria-describedby="site-hint" disabled>고정 위치 추가</button>
     <button id="open-compare" disabled>눈높이 비교</button>
+    <span id="site-hint" role="status"></span>
     <div id="saved-sites" aria-label="비교할 위치"></div>`;
   document.querySelector("#fixed").append(bar);
   const dialog = document.createElement("dialog");
@@ -13,15 +14,19 @@ export function comparison(slider, pause, label, equipment, edit) {
   dialog.id = "comparison";
   dialog.innerHTML = `
     <header><h2 id="compare-title">눈높이 비교</h2><button autofocus>지도로 돌아가기</button></header>
-    <p></p>
+    <strong id="compare-sites"></strong>
     <label>비교 시각 <output for="compare-minute"></output>
       <input id="compare-minute" type="range" step="1"></label>
-    <strong id="common"></strong>
-    <div id="views"></div>`;
+    <div class="comparison-details">
+      <strong id="common"></strong>
+      <p></p>
+      <div id="views"></div>
+    </div>`;
   document.body.append(dialog);
   const add = bar.querySelector("#add-site");
   const open = bar.querySelector("#open-compare");
   const saved = bar.querySelector("#saved-sites");
+  const hint = bar.querySelector("#site-hint");
   const clock = dialog.querySelector("input");
   const views = dialog.querySelector("#views");
   const common = dialog.querySelector("#common");
@@ -30,7 +35,10 @@ export function comparison(slider, pause, label, equipment, edit) {
   let current;
 
   function update() {
-    add.disabled = !current || sites.has(current.key) || sites.size === 2;
+    hint.textContent = sites.size === 2 ? "두 곳을 모두 추가했습니다. 바꾸려면 위치 이름 옆 ×를 누르세요." :
+      !current ? "지도에서 촬영 가능한 위치를 먼저 고정하세요." :
+      sites.has(current.key) ? "이미 추가한 위치입니다. 지도에서 다른 위치를 고정하세요." : "";
+    add.disabled = Boolean(hint.textContent);
     open.disabled = !sites.size;
     open.textContent = `눈높이 비교 (${sites.size}/2)`;
     saved.replaceChildren();
@@ -55,6 +63,7 @@ export function comparison(slider, pause, label, equipment, edit) {
   const span = ({ start, end }) => start === end ? label(start) : `${label(start)}–${label(end)}`;
   function display(entries, minute) {
     pause();
+    dialog.querySelector("#compare-sites").textContent = entries.map(site => site.name).join(" / ");
     dialog.querySelector("p").textContent = typeof equipment === "function" ? equipment() : equipment;
     clock.min = slider.min;
     clock.max = slider.max;
@@ -120,10 +129,15 @@ export function comparison(slider, pause, label, equipment, edit) {
     clock.oninput = show;
     show();
     if (!dialog.open) dialog.showModal();
-    dialog.scrollTop = 0;
+    dialog.querySelector(".comparison-details").scrollTop = 0;
   }
-  open.onclick = () => display([...sites.values()], slider.value);
-  if (edit) edit.single.onclick = () => display([current], slider.value);
+  function launch(event) {
+    const opener = event.currentTarget;
+    opener.focus();
+    display(opener === open ? [...sites.values()] : [current], slider.value);
+  }
+  open.onclick = launch;
+  if (edit) edit.single.onclick = launch;
   return site => {
     current = site;
     update();

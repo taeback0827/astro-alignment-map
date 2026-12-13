@@ -14,11 +14,16 @@
 </head>
 <body>
   <main>
-    <header>
+    <header class="site-header">
+      <nav aria-label="주요 화면">
+        <a href="plan.html">촬영 계획</a>
+        <a href="fuji.html" aria-current="page">후지산 정렬 지도</a>
+        <a href="./">호숫가 예제</a>
+      </nav>
       <h1>후지산 정렬 지도</h1>
-      <span><a href="./">가상 호숫가</a> · <a href="plan.html">촬영 구도 설정</a></span>
     </header>
     <p id="summary" role="status">저장한 촬영 구도를 읽는 중입니다.</p>
+    <a class="find" href="plan.html#optionsTitle" hidden>전경 선택하기</a>
     <p id="lastCard" role="status" hidden></p>
     <section id="survey" hidden>
       <form>
@@ -179,7 +184,7 @@
         <p id="storage" role="status"></p>
       </section>
       <p id="sampling"></p>
-      <details>
+      <details id="accessEvidence">
         <summary>지상 촬영지 출입 근거</summary>
         <label>현장 근거 JSON <input type="file" id="accessFile" accept=".json"></label>
         <button type="button" id="clearAccess">근거 지우기</button>
@@ -187,6 +192,15 @@
       </details>
       <div class="scale"><span id="spacing">↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
       <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>
+      <div id="samplePicker" hidden>
+        <div class="tools">
+          <label>북쪽부터 <select id="sampleRow"></select></label>
+          <label>서쪽부터 <select id="sampleCol"></select></label>
+          <button id="pinSample">이 지점 고정</button>
+        </div>
+        <p id="sampleInfo" role="status"></p>
+        <p>격자에서 방향키로 이동하고 Enter 또는 Space로 고정하세요.</p>
+      </div>
       <div class="legend">
         <span id="status" role="status">지형 불러오는 중</span>
         <span class="blocked">가림</span><span class="unknown">미확인</span>
@@ -208,16 +222,26 @@
         <button id="refine">이 구역 다시 탐색 (10 m 간격)</button>
         <div id="counts" role="status"></div>
         <div id="fine" hidden>
-          <div id="plot" role="img" aria-label="북쪽이 위인 재탐색 표본 지도"></div>
+          <div id="plot" role="img" aria-label="북쪽이 위인 재탐색 표본 지도" aria-describedby="finePoint"></div>
           <div>
-            <label>북서쪽 모서리에서 남쪽으로 <select id="south"></select></label>
+            <strong>북서쪽 모서리 기준</strong>
+            <label>남쪽으로 <select id="south"></select></label>
+            <label>동쪽으로 <select id="east"></select></label>
+            <p id="finePoint" role="status"></p>
             <div id="section" aria-live="polite"></div>
             <p>청록색은 기준 표고에서 일치, 사선은 미검사, 회색은 불일치·가림입니다. 황갈색 테두리는 높이가 불확실한 표본입니다. 점 사이는 검사하지 않았습니다.</p>
           </div>
         </div>
       </section>
       <section id="fixed" aria-label="고정 위치의 촬영 시간">
-        <div class="selection"><strong id="location"></strong><button id="clear" disabled>고정 해제</button></div>
+        <div id="verdict">
+          <div class="selection">
+            <strong id="localTime"></strong>
+            <button id="clear" disabled>고정 해제</button>
+          </div>
+          <div id="location"></div>
+          <div id="sight"></div>
+        </div>
         <div id="clearance"></div>
         <div id="detail"></div>
         <details id="low" class="section-view" hidden>
@@ -326,8 +350,8 @@
             <label>초<input id="start-second" type="number" min="0" max="59" value="0" required></label>
             <button>경로 보기</button>
           </form>
-          <p>순간 최적은 위의 최소 오차 시각입니다. 첫 장 시작은 1초 단위이며, 1초보다 짧은 변화는 놓칠 수 있습니다.</p>
           <div id="sequence" role="status"></div>
+          <p>순간 최적은 위의 최소 오차 시각입니다. 첫 장 시작은 1초 단위이며, 1초보다 짧은 변화는 놓칠 수 있습니다.</p>
         </section>
       </section>
       <p>후지산에서는 후보가 없어도 네 모서리 안쪽을 다시 탐색할 수 있습니다. 1분 간격 · 대기 굴절 제외 · 현장 접근 별도 판정, 밝기 및 날씨 미확인</p>
@@ -358,7 +382,11 @@
           <label>오른쪽 +X<input name="x" type="number" required step="any"></label>
           <label>위쪽 +Y<input name="y" type="number" required step="any"></label>
           <label>목표 간격<input name="gap" type="number" required step="any"></label>
+          <label>중심 허용 오차<select data-axes>
+            <option value="both">함께 설정</option><option value="split">좌우·상하 따로</option>
+          </select></label>
           <label>중심 ±°<input name="center" type="number" required min="0" max="90" step="any"></label>
+          <label hidden>상하 Y (±°)<input name="toleranceYDeg" type="number" required min="0" max="90" step="any" disabled></label>
           <label>접촉 ±°<input name="contact" type="number" required min="0" max="0.2" step="any"></label>
         </div>
         <div class="tools">

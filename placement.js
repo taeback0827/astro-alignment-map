@@ -1,9 +1,66 @@
 import { moonTarget, terrainDepths } from "./alignment.js";
-import { framing } from "./alignment.mjs";
+import { centerLimits, framing } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
 
 const rad = Math.PI / 180;
 const round = value => Number(value.toFixed(7));
+
+export function drawTolerance(box, plan, goal) {
+  const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal } = plan;
+  const { x, y } = goal;
+  const { x: tx, y: ty } = centerLimits(plan);
+  const lens = framing(plan);
+  // 전경이 중앙에서 벗어나면 허용 범위도 기울어진다. 외접 사각형으로 넓히지 않는다.
+  const tangent = angle => Math.tan(Math.max(-89.999999, Math.min(89.999999, angle)) * rad);
+  const corners = [[-1,-1], [1,-1], [1,1], [-1,1]].map(([i,j]) =>
+    lens.rotate(tangent(x + i * tx), tangent(y + j * ty), 1));
+  const points = [];
+  const add = ([u, v, z]) => points.push(`${50 + 100 * focal * u / (width * z)},${50 - 100 * focal * v / (height * z)}`);
+  // 카메라 뒤로 넘어간 변은 투영 전에 자르고 화면 밖은 SVG 뷰포트에서 자른다.
+  const near = 1e-6;
+  for (const [i, a] of corners.entries()) {
+    const b = corners[(i + 1) % corners.length];
+    if (a[2] >= near) add(a);
+    if ((a[2] >= near) !== (b[2] >= near)) {
+      const t = (near - a[2]) / (b[2] - a[2]);
+      add(a.map((v, k) => v + t * (b[k] - v)));
+    }
+  }
+  if (!box.firstChild) box.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>';
+  box.hidden = !points.length;
+  box.dataset.shape = tx && ty ? "area" : tx || ty ? "line" : "point";
+  box.querySelector("path").setAttribute("d", points.length ? `M${points.join(" L")}${tx && ty ? " Z" : ""}` : "");
+}
+
+export function toleranceEditor(form, plan) {
+  const mode = form.querySelector("[data-axes]");
+  const x = form.elements.toleranceDeg ?? form.elements.center;
+  const y = form.elements.toleranceYDeg;
+  const label = x.labels[0].firstChild;
+  const common = label.textContent;
+  if (plan) {
+    const limits = centerLimits(plan);
+    x.value = limits.x;
+    y.value = limits.y;
+    if (plan.toleranceXDeg !== undefined || plan.toleranceYDeg !== undefined) mode.value = "split";
+  }
+  function sync() {
+    const split = mode.value === "split";
+    label.textContent = split ? "좌우 X (±°)" : common;
+    if (split && !y.value) y.value = x.value;
+    y.labels[0].hidden = y.disabled = !split;
+  }
+  sync();
+  mode.oninput = () => {
+    y.value = x.value;
+    sync();
+  };
+  return () => ({
+    toleranceDeg: x.valueAsNumber,
+    toleranceXDeg: y.disabled ? undefined : x.valueAsNumber,
+    toleranceYDeg: y.disabled ? undefined : y.valueAsNumber,
+  });
+}
 
 export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   dialog.querySelector(".placement")?.remove();
@@ -16,7 +73,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   fields.date.value = plan.date;
   unit.value = initial.unit;
   rule.value = plan.moonCriterion;
-  fields.center.value = plan.toleranceDeg;
+  const tolerances = toleranceEditor(form, plan);
   fields.contact.value = plan.contactToleranceDeg;
   gap.value = initial.gap;
   x.value = initial.x;
@@ -31,9 +88,21 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   const coordinates = ([lat, lon, z]) => `${lat.toFixed(6)}, ${lon.toFixed(6)} · ${z.toFixed(2)} m`;
   const current = plan.shape ? `기존 형상 · ${document.querySelector("#rule").selectedOptions[0].text}` :
     coordinates([plan.latitude, plan.longitude, plan.elevationM]);
-  reference.add(new Option(current, ""));
+  reference.add(new Option("기존 기준점", ""));
+  const referenceDetail = document.createElement("p");
+  referenceDetail.id = "reference-detail";
+  reference.setAttribute("aria-describedby", referenceDetail.id);
+  reference.closest(".tools").after(referenceDetail);
+  const sitePicker = document.createElement("select");
+  if (entries.length > 1) {
+    const label = document.createElement("label");
+    entries.forEach((_, i) => sitePicker.add(new Option(`${i + 1}번 사진`)));
+    label.append("편집 기준", sitePicker);
+    reference.closest(".tools").prepend(label);
+    sitePicker.oninput = () => { active = sitePicker.selectedIndex; };
+  }
   const change = () => ({
-    moonCriterion: rule.value, toleranceDeg: fields.center.valueAsNumber,
+    moonCriterion: rule.value, ...tolerances(),
     contactToleranceDeg: fields.contact.valueAsNumber,
     placement: { x: x.valueAsNumber, y: y.valueAsNumber, gap: gap.valueAsNumber, unit: unit.value,
       segment: reference.value === "" ? initial.segment : candidates[reference.value].segment },
@@ -46,6 +115,9 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       return;
     }
     const fixed = rule.value === "lower";
+    sitePicker.selectedIndex = active;
+    referenceDetail.textContent = reference.value === "" ? current :
+      `${candidates[reference.value].name} · ${coordinates(candidates[reference.value].point)}`;
     if (fixed) {
       x.value = 0;
       y.value = round(radius() / scale() + gap.valueAsNumber);
@@ -55,15 +127,22 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       rule.value === "contour" ? "보이는 구간과 원반 사이: 분리 + / 접촉 0 / 겹침 −. 선·면이나 높이가 없으면 미확인입니다." :
       "중심 판정은 좌우와 상하를 따로 검사합니다.";
     photos.forEach((photo, i) => {
+      photo.classList.toggle("active", i === active);
+      photo.parentElement.querySelector("h3").textContent =
+        entries[i].name + (i === active ? " · 편집 기준" : "");
       const { result, anchor } = scene(i);
       const target = photo.querySelector(".target");
+      const bounds = photo.querySelector(".tolerance");
       const note = photo.nextElementSibling;
       target.hidden = !Number.isFinite(result.radiusDeg) || !form.checkValidity();
       if (target.hidden) {
+        bounds.hidden = true;
         note.textContent = "달 배치 미확인";
         return;
       }
-      const goal = moonTarget(change(), result.radiusDeg);
+      const draft = change();
+      const goal = moonTarget(draft, result.radiusDeg);
+      drawTolerance(bounds, { ...plan, ...draft }, goal);
       const p = lens.project(goal.x, goal.y);
       const left = p ? 50 + 100 * p[0] / width : -100;
       const top = p ? 50 + 100 * p[1] / height : -100;
@@ -76,7 +155,6 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
         photo.dataset.zoom = zoom.value;
         photo.style.setProperty("--origin", `${left}% ${top}%`);
       }
-      photo.classList.toggle("active", i === active);
       const delta = (v, t) => (v - t).toFixed(4);
       note.textContent = `목표 (${goal.x.toFixed(4)}°, ${goal.y.toFixed(4)}°) · 실제 − 목표 ` +
         `(${delta(result.x, goal.x)}°, ${delta(result.y, goal.y)}°)` +
@@ -151,8 +229,9 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       }
     }
     reference.length = 1;
-    candidates.forEach(({ point, name }, j) => reference.add(new Option(`${name} · ${coordinates(point)}`, j)));
-    hint.textContent = candidates.length ? "기준점 목록에서 좌표와 높이를 확인하고 직접 선택하세요. 적용하면 두 사진을 다시 투영합니다." :
+    candidates.forEach((_, j) => reference.add(new Option(`후보 ${j + 1}`, j)));
+    draw();
+    hint.textContent = candidates.length ? "기준점 후보를 선택하고 좌표와 높이를 확인하세요. 적용하면 사진을 다시 투영합니다." :
       "선택할 표본이 없습니다. 기존 기준점을 유지합니다.";
   }
   function manual() {
@@ -164,7 +243,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     const plane = document.createElement("div");
     plane.className = "plane";
     plane.append(...photo.childNodes);
-    plane.insertAdjacentHTML("beforeend", '<span class="target"></span><b class="point" hidden></b><b class="edge" hidden></b>');
+    plane.insertAdjacentHTML("beforeend", '<div class="tolerance"></div><span class="target"></span><b class="point" hidden></b><b class="edge" hidden></b>');
     photo.append(plane);
     photo.after(document.createElement("p"));
     function move(event) {
@@ -221,7 +300,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     draft.date = fields.date.value;
     const goal = moonTarget(draft, radius());
     if (Math.abs(goal.x) >= 90 || Math.abs(goal.y) >= 90 || (rule.value === "lower" && goal.y <= 0)) {
-      hint.textContent = "각 축을 ±90° 안에 두고 고정점 접촉에서는 달 중심을 기준점 위에 두세요.";
+      hint.textContent = "입력 오류: 각 축을 ±90° 안에 두고 고정점 접촉에서는 달 중심을 기준점 위에 두세요.";
       return;
     }
     draft.offsetXDeg = goal.x;

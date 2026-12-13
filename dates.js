@@ -9,58 +9,76 @@ export function dateSearch(panel, date, change) {
   panel.innerHTML = `
     <summary>여러 날짜와 촬영 방향</summary>
     <form class="dateFields">
-      <label>시작일<input name="from" type="date" required></label>
-      <label>종료일 · 하루면 비움<input name="until" type="date"></label>
+      <label>시작일<input name="from" type="date" required aria-describedby="dateError"></label>
+      <label>종료일 · 하루면 비움<input name="until" type="date" aria-describedby="dateError"></label>
+      <p id="dateError" role="alert"></p>
       <label>촬영지 → 전경 방위 (°)<input name="az" type="number" min="0" max="360" step="any" placeholder="제한 없음"></label>
       <label>방위 허용 (±°)<input name="width" type="number" min="0" max="180" step="any" value="1" required></label>
+      <p>선택 교체는 선택한 날짜 전체를 입력한 기간으로 바꿉니다. 날짜 추가는 기존 날짜를 유지합니다.</p>
       <button>선택 교체</button><button value="add">날짜 추가</button>
     </form>
-    <div class="dateFields"></div>
-    <p role="alert"></p>`;
+    <p role="status"></p>
+    <div class="dateFields"></div>`;
   const form = panel.querySelector("form");
   const { from, until, az, width } = form.elements;
-  const list = form.nextElementSibling;
-  const warning = list.nextElementSibling;
+  const warning = form.querySelector("#dateError");
+  const status = panel.querySelector('[role="status"]');
+  const list = panel.querySelector("div.dateFields");
   let dates = [date];
   from.value = date;
-  function render() {
+  function render(result) {
+    status.textContent = `${result} · ${dates.length}일 선택 (최대 31일)`;
+    if (dates.length === 1) status.textContent += " · 최소 1일은 남겨야 합니다.";
     list.replaceChildren();
-    for (const day of dates) {
+    for (const [index, day] of dates.entries()) {
       const remove = document.createElement("button");
-      remove.textContent = `${day} ×`;
-      remove.setAttribute("aria-label", `${day} 제외`);
       remove.disabled = dates.length === 1;
+      remove.textContent = remove.disabled ? day : `${day} ×`;
+      remove.setAttribute("aria-label", `${day} 제외`);
       remove.onclick = () => {
         dates = dates.filter(d => d !== day);
-        render();
-        apply();
+        apply(`${day} 제외`);
+        const adjacent = list.children[index] ?? list.lastElementChild;
+        (adjacent.disabled ? from : adjacent).focus();
       };
       list.append(remove);
     }
   }
-  function apply() {
+  function clearError() {
     warning.textContent = "";
+    until.removeAttribute("aria-invalid");
+  }
+  from.oninput = until.oninput = clearError;
+  function showError(message) {
+    warning.textContent = message;
+    until.setAttribute("aria-invalid", "true");
+    until.focus();
+  }
+  function apply(result) {
+    clearError();
+    render(result);
     const direction = az.value ? { az: az.valueAsNumber, width: width.valueAsNumber } : null;
     change(dates, direction);
   }
   form.onsubmit = event => {
     event.preventDefault();
-    const next = new Set(event.submitter?.value === "add" ? dates : []);
+    const adding = event.submitter?.value === "add";
+    const next = new Set(adding ? dates : []);
     const end = until.value ? until.valueAsNumber : from.valueAsNumber;
     if (end < from.valueAsNumber) {
-      warning.textContent = "종료일은 시작일보다 앞설 수 없습니다.";
+      showError("종료일은 시작일보다 앞설 수 없습니다.");
       return;
     }
     for (let t = from.valueAsNumber; t <= end; t += 86400000) {
       next.add(new Date(t).toISOString().slice(0, 10));
       if (next.size > 31) {
-        warning.textContent = "한 번에 최대 31일까지 선택하세요.";
+        showError("한 번에 최대 31일까지 선택하세요.");
         return;
       }
     }
+    const result = adding ? `${next.size - dates.length}일 추가` : "선택 교체 완료";
     dates = [...next].sort();
-    render();
-    apply();
+    apply(result);
   };
-  render();
+  render("현재 선택");
 }
