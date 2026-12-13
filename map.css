@@ -216,6 +216,7 @@ button:hover { background: #004d48; }
 .timeline { flex: 1 1 20rem; display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
 .timeline > div { flex: 1 1 9rem; min-width: 0; }
 .timeline button { width: auto; min-width: 44px; padding: 4px 8px; }
+.timeline button:hover { color: var(--panel); background: var(--accent); }
 .timeline button:disabled { opacity: 1; color: #54696d; background: #f7f9f8; border-style: dashed; }
 #minute { height: 44px; display: block; }
 .ticks { gap: 4px; flex-wrap: wrap; font-size: .875rem; }
