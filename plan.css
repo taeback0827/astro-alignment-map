@@ -231,9 +231,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #verdicts { list-style: none; padding: 8px; margin: 12px 0; background: white; color: #153a40; }
 #verdicts li { border-left: 4px solid var(--ink); padding: 4px 10px; margin: 4px 0; }
-#survey { font-size: 14px; color: #274951; word-break: keep-all; }
-#survey label { display: flex; align-items: center; gap: 6px; }
-#survey input { width: 8em; padding: 6px; }
+#survey { color: #274951; word-break: keep-all; }
+#survey label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#survey input, #coordinates input { width: 12em; padding: 6px; }
 #survey p { margin: 10px 0 5px; }
 #survey p, #sampleInfo { word-break: keep-all; line-height: 1.6; }
 #sampleInfo { font-weight: 600; }
@@ -266,13 +266,13 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   color: #3f6066;
   text-align: center;
   text-shadow: 0 0 3px white, 0 0 4px white;
-  font-size: 12px;
+  font-size: 14px;
   pointer-events: none;
 }
 #key, .scrub { background: white; padding: 12px 16px; }
 #key { gap: 8px 20px; font-size: 14px; }
 #key span { display: inline-flex; gap: 6px; align-items: center; }
-#key span::before { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #6a2ead; }
+#key span::before { content: ""; flex: none; width: 13px; height: 13px; border-radius: 50%; background: #6a2ead; }
 #key span:first-child::before {
   background: repeating-linear-gradient(135deg, #95dfd4 0 4px, #348d87 4px 5px);
   border: 1px solid #006862;
@@ -293,7 +293,68 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #pinCompare { margin-top: 14px; padding: 1px 16px; background: white; border-radius: 12px; }
 #compareRows > div { border-top: 1px solid #deebe8; padding-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; word-break: keep-all; }
 #compareRows strong { min-width: 7em; color: #274951; }
-#pinText { margin: 14px 0 4px; }
+#forecast #pinText {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-left: 4px solid #6a2ead;
+  background: white;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+#forecastStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#forecast #when { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+#forecast #candidate, #sampleInfo { font-size: 1rem; }
+#forecast :is(.hint, #summary, #key, label, #coverageDates, #areaHint, #survey p) { font-size: .875rem; }
+#forecast :is(button, input, summary) {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  font-size: .875rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#forecast :is(.tools button:not([aria-pressed=true]), #edit, #previous, #forward, input) {
+  border: 1px solid #476d70;
+}
+#forecast button:disabled { opacity: 1; background: #edf1f1; color: #455b60; border: 1px dashed #476d70; }
+#forecast :is(button, input, summary, a):focus-visible {
+  outline: 3px solid #172f37;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+#forecast .tools, #key, #geo, #samplePicker, #forecast #accessPanel { margin-top: 16px; }
+#forecast summary { line-height: 1.5; }
+#forecast #clock { accent-color: #00645e; }
+#geo .leaflet-control-zoom { display: flex; gap: 8px; border: 0; }
+#geo .leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  border: 1px solid #476d70;
+  border-radius: 6px;
+}
+#geo .leaflet-control-attribution, #geo .leaflet-control-scale-line { font-size: 14px; color: #274951; }
+#geo .leaflet-control-attribution a { color: #00524e; }
+#geo:has(.sample) .degree { visibility: hidden; }
+#sampleList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 19rem),1fr));
+  gap: 8px;
+  max-height: 45vh;
+  overflow: auto;
+  padding: 6px;
+}
+#sampleList button {
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  padding: 8px 12px;
+  border: 1px solid #476d70;
+}
+#sampleList button[aria-pressed=false] { background: white; color: #153a40; }
+#sampleList button[aria-pressed=false]:hover { background: #e1f2ef; }
+#sampleList button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 3px; }
 #forecast { overflow-wrap: anywhere; }
 #accessPanel { margin: 12px 0; line-height: 1.6; }
 #accessPanel summary { cursor: pointer; font-weight: 600; }
@@ -304,12 +365,10 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   fieldset { padding: 12px; gap: 10px; }
   label { font-size: 13px; }
   button { padding: 7px 10px; font-size: 14px; }
-  .hint, #summary, #pinText { font-size: 13px; }
+  .hint { font-size: 13px; }
   #clock { order: 1; flex-basis: 100%; }
   .scrub { justify-content: space-between; padding: 10px; }
-  #key { gap: 6px 12px; font-size: 12px; padding: 10px; }
-  #when { font-size: 24px; }
-  #candidate { font-size: 15px; }
+  #key { gap: 8px 12px; padding: 10px; }
 }
 @media (max-width: 360px) {
   fieldset { grid-template-columns: minmax(0, 1fr); }
