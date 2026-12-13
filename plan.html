@@ -26,8 +26,10 @@
       <h1>산·건물 촬영지 찾기</h1>
       <button type="button" class="night">야간 표시</button>
     </header>
+    <div class="planStorage">
     <details id="planFiles">
       <summary>촬영 계획 파일 · 내보내기와 가져오기</summary>
+      <p>파일을 가져오면 기기에 새 사본이 생깁니다. 기존 저장본은 그대로 남습니다.</p>
       <p class="hint">전경 이름과 좌표가 포함됩니다. 파일을 공유하기 전에 확인하세요.</p>
       <div class="tools">
         <button id="exportPlan" type="button">JSON 내보내기</button>
@@ -36,7 +38,7 @@
       </div>
       <p id="fileStatus" role="status"></p>
       <div id="filePreview" hidden>
-        <h2>변경 내용 미리보기</h2>
+        <h2 tabindex="-1">현재 계획 → 파일 사본</h2>
         <ul id="fileChanges"></ul>
         <p id="fileNotice"></p>
         <div class="tools">
@@ -47,42 +49,38 @@
     </details>
     <details id="library">
       <summary>기기에 저장한 촬영 계획</summary>
-      <p>편집 중인 계획은 자동 저장됩니다. 아래 목록은 직접 저장할 때만 바뀝니다.</p>
+      <p>편집 내용은 자동 저장됩니다. 새로 저장하면 목록에 별도 계획이 추가됩니다.</p>
       <div class="tools">
         <label>계획 이름<input id="planName" maxlength="60" autocomplete="off"></label>
         <button id="saveNew">현재 계획 새로 저장</button>
       </div>
-      <div class="tools" id="planActions" hidden>
-        <label>저장한 계획<select id="savedPlans"></select></label>
-        <button id="openPlan">열기</button>
-        <button id="copyPlan">복제</button>
-        <button id="renamePlan">이름 변경</button>
-        <button id="replacePlan">현재 내용으로 덮어쓰기</button>
+      <div id="planActions" hidden>
+        <div class="tools">
+          <label>저장한 계획<select id="savedPlans"></select></label>
+          <button id="openPlan">열기</button>
+          <button id="copyPlan">복제</button>
+          <button id="renamePlan">이름 변경</button>
+        </div>
+        <div class="tools replace">
+          <p id="replaceNotice"><strong id="replaceTarget"></strong><br>이 저장본의 내용을 현재 편집 내용으로 바꿉니다. 이전 내용은 사라집니다.</p>
+          <button id="replacePlan" aria-describedby="replaceNotice">현재 내용으로 덮어쓰기</button>
+        </div>
       </div>
       <p id="libraryStatus" role="status"></p>
     </details>
-    <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 아래에서 해당 지점의 좌표와 해발을 바꿀 수 있습니다. 이 브라우저에 자동 저장됩니다.</p>
+    </div>
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">
         <h2 id="optionsTitle" tabindex="-1">전경 선택</h2>
         <select id="searchMode" aria-label="전경 탐색 방식">
           <option value="single">한 곳만</option>
-          <option value="each">선택한 안 각각 계산</option>
+          <option value="each">선택별 계산</option>
         </select>
-        <button type="button" id="addPoint">전경 복제·추가</button>
-        <button type="button" id="undoPoint" disabled>되돌리기</button>
+        <a href="#calculate">예상 사진과 계산으로 이동</a>
       </div>
+      <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 해당 전경을 편집합니다. 변경 내용은 이 브라우저에 자동 저장됩니다.</p>
       <div id="pointList"></div>
       <p id="selection" class="hint" role="status"></p>
-      <div id="pointTools" class="tools">
-        <label><span id="editing"></span> 이름 <input id="pointName" maxlength="32"></label>
-        <button type="button" id="findPlace">지도에서 전경 찾기</button>
-        <button type="button" id="earlier">앞으로</button>
-        <button type="button" id="later">뒤로</button>
-        <button type="button" id="removePoint">삭제</button>
-        <button type="button" id="confirmPoint">이 지점 확정</button>
-        <button type="button" id="editShape">정렬 지도에서 선·면 편집</button>
-      </div>
     </section>
     <section id="shapeNotice" hidden aria-labelledby="shapeTitle">
       <h2 id="shapeTitle">저장한 전경</h2>
@@ -161,8 +159,10 @@
             <button type="button" id="clearRoof" hidden>저장한 촬영지 해제</button>
             <span id="roofPin" role="status"></span>
           </div>
-            <button type="button" id="zoomSample">선택한 표본 주변 확대</button>
-            <button type="button" id="zoomAll">전체 보기</button>
+            <div class="tools">
+              <button type="button" id="zoomSample">선택한 표본 주변 확대</button>
+              <button type="button" id="zoomAll">전체 보기</button>
+            </div>
             <p id="coverage"></p>
             <p id="sightline" role="status"></p>
             <div class="roofPhoto">
@@ -178,6 +178,7 @@
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 지붕과 외곽 발췌·좌표 변환</p>
     </section>
     <dialog id="areaEditor" aria-labelledby="areaTitle">
+      <div class="pickerBody">
       <header>
         <h2 id="areaTitle">3D로 전경 지정</h2>
         <select id="areaSource" aria-label="편집 구역">
@@ -190,21 +191,28 @@
         <canvas id="areaOrbit" width="800" height="480" aria-label="3D 선택 구역"></canvas>
       </div>
       <div class="tools" id="areaPoints"></div>
-      <p id="areaPosition"></p>
       <div class="tools">
-        <label>회전 <input id="areaYaw" type="range" min="0" max="360" value="0"></label>
+        <label>회전 <input id="areaYaw" type="range" min="0" max="360" value="0"><output for="areaYaw" id="yawDegrees"></output></label>
         <label>기울기 <input id="areaPitch" type="range" min="0" max="90" value="30"></label>
         <label>확대 <input id="areaZoom" type="range" min="1" max="4" step="0.1" value="1"></label>
         <label><input type="checkbox" id="areaCut"> 선택점 단면</label>
         <button id="areaReturn">촬영 시점으로</button>
       </div>
       <p id="areaSight" role="status"></p>
-      <p id="areaData"></p>
-      <div class="tools">
-        <button id="areaApply">확정</button>
-        <button id="areaDirection">기준점 확정 후 현재 시점 적용</button>
-        <button id="areaCancel">취소</button>
+      <details id="areaDetails">
+        <summary>원 좌표와 표고 자료</summary>
+        <p id="areaPosition"></p>
+        <p id="areaData"></p>
+      </details>
+      <button id="areaDirection">기준점 확정 후 현재 시점 적용</button>
       </div>
+      <footer>
+        <p id="areaSelection" role="status"></p>
+        <div class="tools">
+          <button id="areaCancel">취소</button>
+          <button id="areaApply">확정</button>
+        </div>
+      </footer>
     </dialog>
     <form id="plan" autocomplete="off" novalidate>
       <div>
@@ -216,8 +224,8 @@
           </select></label>
           <label>천체<select name="target">
             <option value="moon">달</option>
-            <option value="M31">M31 (안드로메다은하)</option>
-            <option value="custom">적경·적위 직접 입력</option>
+            <option value="M31">M31 안드로메다</option>
+            <option value="custom">적경·적위 입력</option>
           </select></label>
           <label>위도 (°)<input name="latitude" type="number" required min="-90" max="90" step="any" value="35.36"></label>
           <label>경도 (°)<input name="longitude" type="number" required min="-180" max="180" step="any" value="138.73"></label>
@@ -227,7 +235,10 @@
           <input name="startOccurrence" type="hidden" value="">
           <label>첫 시각<input name="startTime" type="time" required value="01:12"></label>
           <label>현지 날짜<input name="date" type="date" required value="2026-12-20"></label>
-          <label>시간대 (IANA)<input name="timeZone" required value="Asia/Tokyo"></label>
+          <label class="zone"><span id="zoneLabel">시간대</span>
+            <span class="hint" id="zoneHint">날짜와 첫 시각은 촬영지 현지 기준입니다. 도쿄는 Asia/Tokyo, 서울은 Asia/Seoul을 입력하세요.</span>
+            <input name="timeZone" aria-labelledby="zoneLabel" aria-describedby="zoneHint" required value="Asia/Tokyo">
+          </label>
         </fieldset>
         <fieldset id="customTarget" hidden disabled>
           <legend>별·성운·은하의 적도 좌표</legend>
@@ -278,12 +289,13 @@
           <button type="button" id="placeFront" aria-pressed="false">사진에서 전경 배치</button>
           <button type="button" id="resetFront">전경 중앙으로</button>
         </fieldset>
-        <div id="frame" role="img" aria-label="전경 기준점과 천체 중심, 점선은 허용 오차">
+        <div id="frame" role="img" aria-label="예상 사진" aria-describedby="frameHint framePosition">
           <div id="tolerance" class="tolerance"></div>
-          <div id="level"><span>위 +</span><span>오른쪽 +</span></div>
+          <div id="level"></div>
           <div id="marker"></div>
         </div>
-        <p id="frameHint">사진을 눌러 천체 중심을 옮기세요. 십자는 전경입니다. 중심 허용 범위는 한 축이 0°면 선, 두 축이 0°면 점입니다.</p>
+        <p id="frameHint">사진을 누르거나 아래 좌우·상하 간격을 입력해 천체 중심을 옮기세요. 십자는 전경입니다. 중심 허용 범위는 한 축이 0°면 선, 두 축이 0°면 점입니다.</p>
+        <p id="framePosition"></p>
         <fieldset>
           <legend>천체 중심과 기준점의 간격</legend>
           <label>좌우 (°) · 오른쪽 +<input name="offsetXDeg" type="number" required min="-90" max="90" step="any" value="0"></label>
@@ -305,6 +317,23 @@
         <p id="problem" role="alert"></p>
       </section>
     </form>
+    <section id="pointEditor" aria-labelledby="pointEditorTitle">
+      <div class="tools">
+        <h2 id="pointEditorTitle">전경 편집</h2>
+        <button type="button" id="addPoint">전경 복제·추가</button>
+        <button type="button" id="undoPoint" disabled>되돌리기</button>
+        <a href="#optionsTitle">전경 선택으로 돌아가기</a>
+      </div>
+      <div id="pointTools" class="tools">
+        <label><span id="editing"></span> 이름 <input id="pointName" maxlength="32"></label>
+        <button type="button" id="findPlace">지도에서 전경 찾기</button>
+        <button type="button" id="confirmPoint">이 지점 확정</button>
+        <button type="button" id="editShape">정렬 지도에서 선·면 편집</button>
+        <button type="button" id="earlier">앞으로</button>
+        <button type="button" id="later">뒤로</button>
+        <button type="button" id="removePoint">삭제</button>
+      </div>
+    </section>
     <aside id="conflict" hidden aria-labelledby="conflictTitle">
       <strong id="conflictTitle">다른 탭에서 계획이 바뀌어 자동 저장을 멈췄습니다.</strong>
       <div role="status">
@@ -338,8 +367,35 @@
         <button id="track" aria-pressed="true">후보 따라가기</button>
         <button id="tiles" aria-pressed="false">배경 지도 켜기</button>
         <button id="estimate" aria-pressed="true">기하 추정</button>
-        <button id="terrain" aria-pressed="false" aria-controls="survey">후지산 지형 검사</button>
       </div>
+      <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+        <defs>
+          <pattern id="estimated" patternUnits="userSpaceOnUse" width="12" height="12">
+            <rect width="12" height="12" fill="#00b7a2" fill-opacity=".35"/>
+            <path d="M0 12 12 0" stroke="#006862" stroke-opacity=".55" stroke-width="1.4"/>
+          </pattern>
+        </defs>
+      </svg>
+      <div id="geo" aria-label="촬영 지점과 구도 일치 예상 구역 지도"></div>
+      <div class="scrub">
+        <strong id="when"></strong>
+        <button id="animate">재생</button>
+        <input id="clock" type="range" min="0" value="0" step="1" aria-label="촬영지 현지 시각">
+        <button id="previous" aria-label="1분 전">−1분</button>
+        <button id="forward" aria-label="1분 후">+1분</button>
+      </div>
+      <p id="pinText"></p>
+      <ul id="verdicts"></ul>
+      <div id="candidate"></div>
+      <div id="forecastStatus" role="status"></div>
+      <div class="tools">
+        <button id="fixCandidate">이 후보 고정</button>
+        <button id="nextMatch">다음 후보 시각</button>
+        <button id="unfix" hidden>고정 해제</button>
+      </div>
+      <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
+      <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
+      <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형 검사</button>
       <form id="survey" hidden>
         <div class="dateFields">
           <button type="button" id="cancelSurvey" hidden>지형 검사 취소</button>
@@ -361,28 +417,12 @@
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
         <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</p>
-        <div id="sampleInfo" role="status"></div>
+        <div id="sampleInfo"></div>
+        <details id="samplePicker" hidden>
+          <summary>좌표별 표본 선택</summary>
+          <div id="sampleList"></div>
+        </details>
       </form>
-      <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
-      <svg width="0" height="0" aria-hidden="true" style="position:absolute">
-        <defs>
-          <pattern id="estimated" patternUnits="userSpaceOnUse" width="12" height="12">
-            <rect width="12" height="12" fill="#00b7a2" fill-opacity=".35"/>
-            <path d="M0 12 12 0" stroke="#006862" stroke-opacity=".55" stroke-width="1.4"/>
-          </pattern>
-        </defs>
-      </svg>
-      <div id="geo" aria-label="촬영 지점과 구도 일치 예상 구역 지도"></div>
-      <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
-      <div class="scrub">
-        <output for="clock" id="when"></output>
-        <button id="animate">재생</button>
-        <input id="clock" type="range" min="0" value="0" step="1" aria-label="촬영지 현지 시각">
-        <button id="previous" aria-label="1분 전">−1분</button>
-        <button id="forward" aria-label="1분 후">+1분</button>
-      </div>
-      <ul id="verdicts" aria-live="polite"></ul>
-      <div id="candidate" aria-live="polite"></div>
       <details id="accessPanel">
         <summary>보행로와 출입 근거</summary>
         <label>현장 근거 JSON <input type="file" id="accessFile" accept=".json"></label>
@@ -392,12 +432,6 @@
         <div id="accessPaths"></div>
       </details>
       <p id="light" class="hint"></p>
-      <div class="tools">
-        <button id="fixCandidate">이 후보 고정</button>
-        <button id="nextMatch">다음 후보 시각</button>
-        <button id="unfix" hidden>고정 해제</button>
-      </div>
-      <p id="pinText"></p>
       <details>
         <summary>촬영지 좌표 직접 입력</summary>
         <form id="coordinates" class="dateFields">
@@ -443,6 +477,7 @@
     </section>
   </main>
   <dialog id="placeDialog" aria-labelledby="placeTitle">
+    <div class="pickerBody">
     <h2 id="placeTitle">지도에서 전경 찾기</h2>
     <form id="placeSearch">
       <input id="placeQuery" type="search" required aria-label="지명, 건물명 또는 위도와 경도"
@@ -452,10 +487,10 @@
     <p class="hint">이름은 Photon에서 검색합니다. 좌표는 이 기기에서 해석합니다.</p>
     <div id="placeResults"></div>
     <p id="placeStatus" role="status"></p>
-    <div id="placeMap" aria-label="전경 선택 지도"></div>
-    <p id="placeTiles" class="hint"></p>
+    <div id="placeMap" aria-label="전경 선택 지도" aria-describedby="mapKeys"></div>
+    <p id="mapKeys" class="hint">방향키로 지도를 옮기고 Enter로 중심을 선택하세요.</p>
+    <p id="placeTiles" role="status"></p>
     <p id="placeReference"></p>
-    <p id="placePicked" role="status"></p>
     <div class="tools">
       <label>전경<select id="placeKind">
         <option value="mountain">산 정상</option>
@@ -463,9 +498,15 @@
       </select></label>
       <label>기준점 해발 (m)<input id="placeHeight" type="number" step="any"
              min="-500" max="10000" required placeholder="미확인"></label>
-      <button id="cancelPlace">취소</button>
-      <button id="applyPlace" disabled>이 위치로 확정</button>
     </div>
+    </div>
+    <footer>
+      <p id="placePicked" role="status"></p>
+      <div class="tools">
+        <button id="cancelPlace">취소</button>
+        <button id="applyPlace" disabled>이 위치로 확정</button>
+      </div>
+    </footer>
   </dialog>
 </body>
 </html>

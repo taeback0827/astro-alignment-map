@@ -50,7 +50,9 @@ export function setupArea(map, corners, snapshot, apply, openDirection) {
     shot.center = [...origin.slice(0, 2), 0];
     shot.target = shot.fixed ?? active ?? points[0];
     el("areaSource").value = "delft";
+    el("areaDetails").open = false;
     dialog.showModal();
+    dialog.querySelector(".pickerBody").scrollTop = 0;
     load();
   };
   async function load() {
@@ -102,6 +104,7 @@ export function setupArea(map, corners, snapshot, apply, openDirection) {
       zoom: zoom.valueAsNumber, cut: cut.checked };
     drawArea(el("areaTop"), scene, { top: true, yaw: 0, pitch: Math.PI / 2, zoom: 1 });
     drawArea(el("areaOrbit"), scene, view);
+    el("yawDegrees").value = `${yaw.value}°`;
     for (const [i, button] of [...el("areaPoints").children].entries()) {
       button.setAttribute("aria-pressed", i === selected);
     }
@@ -114,11 +117,15 @@ export function setupArea(map, corners, snapshot, apply, openDirection) {
     }
     el("areaSight").textContent = `${shooting ? "촬영 시점" : "편집 시점"} · ${status} · ` +
       `촬영점 고정 (${position.map(v => v.toFixed(2)).join(", ")} m) · 눈높이 ${ready ? sight.eye.toFixed(3) + " m" : "미확인"}`;
+    const name = el("areaPoints").children[selected].textContent;
+    const terrain = error ?? (scene.faces.length ? "" : "구역 표고 누락");
+    el("areaSelection").textContent = demo ? `${name} · 가상 높이 ${point[2]} m · 저장 안 됨`
+      : `${name} · 해발 ${point[2].toFixed(3)} m · ${terrain || "가림 정밀도 미확인"}`;
     el("areaPosition").textContent = demo ? `가상 좌표 (${point.join(", ")}) m · 실제 계획에는 저장하지 않습니다.`
       : `33689 · RD ${(85000 + point[0]).toFixed(3)}, ${(446000 + point[1]).toFixed(3)} m · ` +
         `NAP ${point[2].toFixed(3)} m · ${latLon(point).join("°, ")}°`;
     el("areaData").textContent = demo ? "합성 표고 1 m · 번호는 가려져도 유지합니다."
-      : `${error ?? (scene.faces.length ? "AHN DTM NAP1 · CC0 · 0.5 m (표시 2 m, 빈 곳은 결측)" : "구역 표고 누락")} · ` +
+      : `${terrain || "AHN DTM NAP1 · CC0 · 0.5 m (표시 2 m, 빈 곳은 결측)"} · ` +
         `${Object.values(source).join(" · ")}. 회색은 외곽만, 지붕 내부·가림 정밀도 미확인.`;
     el("areaApply").disabled = demo || !!error || !scene.faces.length || !shot.plan;
     const options = shot.plan?.options;

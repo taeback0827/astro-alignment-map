@@ -201,6 +201,7 @@ if (form) {
   const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
+  const position = document.querySelector("#framePosition");
   const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
   const angles = document.querySelector("#angles");
@@ -420,14 +421,40 @@ if (form) {
     if (pointOnly) plan.mode = form.elements.mode.value = "center";
     const errors = problemText ? [problemText] : [];
     for (const field of fields) {
-      if (!field.willValidate || field.validity.valid) continue;
+      const id = `${field.name}-error`;
+      const message = document.getElementById(id);
+      if (!field.willValidate || field.validity.valid) {
+        if (message) {
+          message.remove();
+          field.removeAttribute("aria-invalid");
+          const hint = field.getAttribute("aria-describedby").split(" ").filter(ref => ref !== id);
+          if (hint.length) field.setAttribute("aria-describedby", hint.join(" "));
+          else field.removeAttribute("aria-describedby");
+        }
+        continue;
+      }
       let reason = "값을 입력하세요.";
       if (field.validity.customError) reason = field.validationMessage;
-      if (field.validity.rangeUnderflow) reason = `${field.min} 이상으로 입력하세요.`;
-      if (field.validity.rangeOverflow) reason = `${field.max} 이하로 입력하세요.`;
+      if (field.validity.rangeUnderflow || field.validity.rangeOverflow) {
+        reason = field.max ? `${field.min} 이상 ${field.max} 이하로 입력하세요.`
+          : `화각을 계산하려면 ${field.min} mm 이상으로 입력하세요.`;
+      }
+      if (field.validity.badInput) reason = "숫자를 입력하세요.";
+      const error = message ?? document.createElement("span");
+      if (!message) {
+        error.id = id;
+        error.className = "fieldError";
+        error.setAttribute("aria-hidden", "true");
+        field.after(error);
+        field.setAttribute("aria-invalid", "true");
+        field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"), id].filter(Boolean).join(" "));
+      }
+      error.textContent = `오류: ${reason}`;
       errors.push(`${field.labels[0].firstChild.textContent}: ${reason}`);
     }
     frame.hidden = errors.length > 0;
+    hint.hidden = frame.hidden;
+    position.textContent = "";
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
       conflict.hidden = true;
@@ -501,6 +528,8 @@ if (form) {
     drawTolerance(box, plan, { x, y });
 
     const name = targetLabel(plan);
+    position.textContent = `전경: 왼쪽에서 ${plan.frameX}%, 위에서 ${plan.frameY}%. ` +
+      `${name} 중심: 좌우 ${x}° (오른쪽 +), 상하 ${y}° (위쪽 +).`;
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 전경 배치나 초점거리를 조절하세요.`;
     if (shape && inside) {
@@ -520,7 +549,9 @@ if (form) {
   place.onclick = () => {
     const placing = frame.classList.toggle("placing");
     place.setAttribute("aria-pressed", placing);
-    hint.textContent = placing ? "사진을 눌러 전경 십자를 옮기세요. 천체와의 간격은 유지됩니다." : originalHint;
+    hint.textContent = placing
+      ? "사진을 누르거나 위의 전경 가로·세로 비율을 입력해 십자를 옮기세요. 천체와의 간격은 유지됩니다."
+      : originalHint;
   };
   document.querySelector("#resetFront").onclick = () => {
     form.elements.frameX.value = form.elements.frameY.value = 50;

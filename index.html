@@ -93,34 +93,58 @@
         <circle r="14" fill="white" stroke="#c34c0f" stroke-width="5"/>
         <circle r="7" fill="#c34c0f"/>
       </g>
-      <text x="500" y="553" fill="#346b83">호수</text>
+      <text x="500" y="578" fill="#153a40">호수</text>
       <g transform="translate(940 55)">
         <text>북</text>
         <path d="M0 9 L-13 46 0 39 13 46Z" fill="#183a40"/>
       </g>
     </svg>
-    <div id="verdicts" role="status" aria-label="고정 위치의 전경별 판정"></div>
-    <div class="legend">
-      <span id="status" role="status"></span>
-      <span class="blocked">가림</span>
-      <span class="uncertain">미확인</span>
-      <span class="walk">보행로</span>
-      <span class="segment">① 보행로 겹침</span>
-      <span class="deck">고정 위치</span>
-    </div>
     <div class="controls">
       <div><strong id="focus-layer"></strong><output for="minute">20:10</output></div>
       <button id="play" disabled>재생</button>
       <div class="timeline">
-        <input id="minute" aria-label="시각" type="range" min="10" max="20" step="1" value="10" disabled>
-        <div class="ticks" aria-hidden="true"><span>20:10</span><span>20:15</span><span>20:20</span></div>
+        <button id="earlier" disabled>−1분</button>
+        <div>
+          <input id="minute" aria-label="시각" type="range" min="10" max="20" step="1" value="10" disabled>
+          <div class="ticks" aria-hidden="true"><span>20:10</span><span>20:15</span><span>20:20</span></div>
+        </div>
+        <button id="later" disabled>+1분</button>
       </div>
     </div>
-    <section id="fixed" aria-label="고정 위치의 촬영 시간">
+    <div class="results">
+      <strong id="status" role="status"></strong>
+      <div id="verdicts" role="status" aria-label="전경별 판정"></div>
+    </div>
+    <div id="position">
       <div class="selection">
-        <strong id="location">지도를 눌러 위치를 고정하세요.</strong>
+        <strong id="location" role="status"></strong>
         <button id="clear" disabled>고정 해제</button>
       </div>
+      <div id="shortcuts">
+        <button id="enter-point" disabled>좌표 입력</button>
+      </div>
+    </div>
+    <dialog id="coordinates" aria-labelledby="coordinate-title">
+      <form method="dialog">
+        <strong id="coordinate-title">지도 좌표로 위치 고정</strong>
+        <label>동쪽 (m)<input name="east" type="number" required autofocus></label>
+        <label>북쪽 (m)<input name="north" type="number" required></label>
+        <div class="selection">
+          <button type="button" id="cancel-point">취소</button>
+          <button>위치 고정</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="legend">
+      <span class="range">후보 범위</span>
+      <span class="blocked">가림</span>
+      <span class="uncertain">미확인</span>
+      <span class="walk">보행로</span>
+      <span class="segment">① 보행로 겹침</span>
+      <span class="deck">출발점</span>
+      <span class="destination">이동 후보</span>
+    </div>
+    <section id="fixed" aria-label="고정 위치의 촬영 시간">
       <div id="plans">
         <div id="choices"></div>
         <figure id="preview">
