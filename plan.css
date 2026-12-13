@@ -48,6 +48,8 @@ a, #angles, #result { color: #00645e; }
 #roofs button { padding: 8px 10px; font-size: 14px; }
 #roofs button[aria-pressed="true"] { background: #153a40; outline: 2px solid #ffaf43; }
 #eye:not([hidden]) { width: 100%; display: block; }
+.roofPhoto { position: relative; overflow: hidden; }
+#eye[hidden] + .tolerance { display: none; }
 #roofTime { display: block; margin-top: 12px; }
 #roofMinute { height: 26px; }
 #roofs p, #roofs button { word-break: keep-all; overflow-wrap: anywhere; }
@@ -141,8 +143,9 @@ input, select {
   background: white;
 }
 #level::after { width: 2px; height: 26px; }
-#marker, #frame svg { position: absolute; pointer-events: none; }
 #marker {
+  position: absolute;
+  pointer-events: none;
   width: 14px;
   height: 14px;
   border: 2px solid #172f37;
@@ -151,9 +154,8 @@ input, select {
   transform: translate(-50%, -50%);
   z-index: 1;
 }
-#frame svg { inset: 0; width: 100%; height: 100%; }
-#tolerance { fill: #ffdf9d24; stroke: #ffdf9d; stroke-width: 2; stroke-dasharray: 5 3; }
 main { width: min(94%, 1060px); }
+#optionsTitle { scroll-margin-top: 16px; }
 #conflict {
   box-sizing: border-box;
   position: fixed;

@@ -2,6 +2,7 @@ import { showForecast } from "./forecast.js";
 import { framing, targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
+import { drawTolerance, toleranceEditor } from "./placement.js";
 import { lastCard } from "./field-card.js";
 import { planFiles } from "./plan-file.js";
 
@@ -50,15 +51,15 @@ export function saveReference(plan, id, source, placement) {
     if (saved.options.editing === id) Object.assign(saved, { latitude, longitude, elevationM });
   }
   if (placement) {
-    const { date, offsetXDeg, offsetYDeg, toleranceDeg } = plan;
-    Object.assign(saved, { date, offsetXDeg, offsetYDeg, toleranceDeg, placement });
+    const { date, offsetXDeg, offsetYDeg, toleranceDeg, toleranceXDeg, toleranceYDeg } = plan;
+    Object.assign(saved, { date, offsetXDeg, offsetYDeg, toleranceDeg, toleranceXDeg, toleranceYDeg, placement });
   }
   saved.moonCriterion = plan.moonCriterion;
   saved.contactToleranceDeg = plan.contactToleranceDeg;
   return storePlan(withSelectedShape(saved));
 }
 
-function readStored(candidate) {
+export function readStored(candidate) {
   try {
     const plan = candidate === undefined ? JSON.parse(localStorage.getItem(key)) : candidate;
     if (!plan || !Number.isFinite(plan.latitude) || !Number.isFinite(plan.longitude)
@@ -197,7 +198,7 @@ if (form) {
   const library = setupLibrary();
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));
-  const fields = [...form.querySelectorAll("input, select")];
+  const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const marker = document.querySelector("#marker");
@@ -222,6 +223,8 @@ if (form) {
     const target = ["target", "mode", ...[...custom.elements].map(field => field.name)];
     const changes = plan => {
       const names = fields.map(field => field.name).filter(name => !foreground.includes(name));
+      // 좌우 값은 공통 입력칸을 쓰지만 축별 계획에서는 별도 키로 복원한다.
+      names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
       if (changed.some(name => target.includes(name)) &&
           [base, draft, latest].some(item => item?.target === "custom")) {
@@ -246,6 +249,10 @@ if (form) {
       for (const field of fields) {
         if (foreground.includes(field.name) || !keys.includes(field.name)) continue;
         const value = plan[field.name];
+        if (field.name === "toleranceYDeg" && value === undefined) {
+          values.push(`중심 허용 오차 함께 설정 ±${plan.toleranceDeg}°`);
+          continue;
+        }
         if (value === undefined && custom.contains(field)) continue;
         const option = field.options && [...field.options].find(item => item.value === value);
         values.push(`${field.labels?.[0]?.firstChild.textContent ?? "첫 시각 순서"} ${option?.text ?? value}`);
@@ -297,7 +304,9 @@ if (form) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
+  const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update);
+  if (location.hash === "#optionsTitle") document.querySelector("#optionsTitle").focus();
   const shapeResults = document.querySelector("#shapeResults");
   const editShape = document.querySelector("#editShape");
   editShape.onclick = () => {
@@ -439,6 +448,7 @@ if (form) {
       return;
     }
 
+    Object.assign(plan, tolerances());
     if (saved) {
       plan.moonCriterion = saved.moonCriterion;
       plan.contactToleranceDeg = saved.contactToleranceDeg;
@@ -465,7 +475,7 @@ if (form) {
     currentPlan = plan;
     stored = saveOptions(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
-      offsetXDeg: x, offsetYDeg: y, toleranceDeg: tolerance } = plan;
+      offsetXDeg: x, offsetYDeg: y } = plan;
     const halfX = angle(width / 2, focal);
     const halfY = angle(height / 2, focal);
     overlap.setAttribute("aria-pressed", x === 0 && y === 0);
@@ -488,11 +498,7 @@ if (form) {
       marker.style.left = `${50 + 100 * point[0] / width}%`;
       marker.style.top = `${50 + 100 * point[1] / height}%`;
     }
-    const clamp = v => Math.max(-89.999999, Math.min(89.999999, v));
-    const corners = [[-1,-1], [1,-1], [1,1], [-1,1]].map(([i, j]) =>
-      lens.project(clamp(x + i * tolerance), clamp(y + j * tolerance))).filter(Boolean);
-    box.setAttribute("points", tolerance ? corners.map(([u, v]) =>
-      `${50 + 100 * u / width},${50 + 100 * v / height}`).join(" ") : "");
+    drawTolerance(box, plan, { x, y });
 
     const name = targetLabel(plan);
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`

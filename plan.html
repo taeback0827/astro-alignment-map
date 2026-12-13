@@ -17,9 +17,13 @@
 <body>
   <main>
     <div id="editor">
-    <header>
+    <header class="site-header">
+      <nav aria-label="주요 화면">
+        <a href="plan.html" aria-current="page">촬영 계획</a>
+        <a href="fuji.html">후지산 정렬 지도</a>
+        <a href="./">호숫가 예제</a>
+      </nav>
       <h1>산·건물 촬영지 찾기</h1>
-      <span><a href="./">호숫가 예제</a> · <a href="fuji.html">후지산 정렬 지도 · 능선과 지붕 그리기</a></span>
       <button type="button" class="night">야간 표시</button>
     </header>
     <details id="planFiles">
@@ -60,7 +64,7 @@
     <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 아래에서 해당 지점의 좌표와 해발을 바꿀 수 있습니다. 이 브라우저에 자동 저장됩니다.</p>
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">
-        <h2 id="optionsTitle">전경 선택</h2>
+        <h2 id="optionsTitle" tabindex="-1">전경 선택</h2>
         <select id="searchMode" aria-label="전경 탐색 방식">
           <option value="single">한 곳만</option>
           <option value="each">선택한 안 각각 계산</option>
@@ -161,7 +165,10 @@
             <button type="button" id="zoomAll">전체 보기</button>
             <p id="coverage"></p>
             <p id="sightline" role="status"></p>
-            <canvas id="eye" width="600" height="260" aria-label="눈높이 구도 · 십자는 지붕점, 노란 점은 천체 중심"></canvas>
+            <div class="roofPhoto">
+              <canvas id="eye" width="600" height="260" aria-label="눈높이 구도 · 십자는 지붕점, 노란 점은 천체 중심"></canvas>
+              <div class="tolerance" hidden></div>
+            </div>
           </div>
         </div>
       </div>
@@ -272,18 +279,20 @@
           <button type="button" id="resetFront">전경 중앙으로</button>
         </fieldset>
         <div id="frame" role="img" aria-label="전경 기준점과 천체 중심, 점선은 허용 오차">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <polygon id="tolerance" vector-effect="non-scaling-stroke"></polygon>
-          </svg>
+          <div id="tolerance" class="tolerance"></div>
           <div id="level"><span>위 +</span><span>오른쪽 +</span></div>
           <div id="marker"></div>
         </div>
-        <p id="frameHint">사진을 눌러 천체 중심을 옮기세요. 십자는 전경, 점선은 허용 오차입니다.</p>
+        <p id="frameHint">사진을 눌러 천체 중심을 옮기세요. 십자는 전경입니다. 중심 허용 범위는 한 축이 0°면 선, 두 축이 0°면 점입니다.</p>
         <fieldset>
           <legend>천체 중심과 기준점의 간격</legend>
           <label>좌우 (°) · 오른쪽 +<input name="offsetXDeg" type="number" required min="-90" max="90" step="any" value="0"></label>
           <label>상하 (°) · 위쪽 +<input name="offsetYDeg" type="number" required min="-90" max="90" step="any" value="2"></label>
+          <label>중심 허용 오차<select data-axes>
+            <option value="both">함께 설정</option><option value="split">좌우·상하 따로</option>
+          </select></label>
           <label>허용 오차 (±°)<input name="toleranceDeg" type="number" required min="0" max="90" step="any" value="0.2"></label>
+          <label hidden>상하 Y (±°)<input name="toleranceYDeg" type="number" required min="0" max="90" step="any" disabled></label>
           <label>포함 조건<select name="mode">
             <option value="center">중심 정렬</option>
             <option value="outline">전체 윤곽 포함</option>

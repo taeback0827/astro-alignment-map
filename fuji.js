@@ -1,7 +1,7 @@
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
-import { framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
+import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
@@ -13,7 +13,7 @@ import { shapeMap } from "./shape-map.js";
 import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
-import { placementEditor } from "./placement.js";
+import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
 
@@ -117,8 +117,9 @@ function lighting(observer, time) {
 
 async function load() {
   if (!plan) {
-    summary.textContent = id === null ? "촬영 구도 설정에서 전경 한 곳만 체크하고 유효한 계획을 저장하세요."
-      : "삭제했거나 체크하지 않은 전경입니다. 촬영 구도 설정에서 다시 선택하세요.";
+    summary.textContent = id === null ? "촬영 계획에서 전경 한 곳만 체크하세요. 유효한 계획은 자동으로 저장됩니다."
+      : "삭제했거나 체크하지 않은 전경입니다. 촬영 계획에서 다시 선택하세요.";
+    $(".find").hidden = false;
     return;
   }
   if (option && id !== null) {
@@ -138,6 +139,7 @@ async function load() {
   const mode = plan.mode === "center" ? "중심" : "전체 윤곽";
   const framing = plan.target === "moon" ? `화각 검사: ${mode}` : `${mode} 판정`;
   function describePlan() {
+    const limits = centerLimits(plan);
     const shape = plan.shape;
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
       : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
@@ -146,7 +148,7 @@ async function load() {
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
     summary.textContent = (option ? `${pointLabel(option)} · ` : "") +
       `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
-      `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (각 축 ±${plan.toleranceDeg}°) · ` +
+      `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (좌우 ±${limits.x}° · 상하 ±${limits.y}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
     if (plan.target === "custom" && plan.mode === "outline")
@@ -324,7 +326,21 @@ async function load() {
   }
   const refine = $("#refine");
   const south = $("#south");
+  const east = $("#east");
   const plot = $("#plot");
+  east.onchange = () => {
+    const dot = plot.children[south.selectedIndex].children[east.selectedIndex];
+    plot.querySelector("[data-point]")?.removeAttribute("data-point");
+    dot.setAttribute("data-point", "");
+    $("#finePoint").textContent = dot.title;
+  };
+  plot.onclick = event => {
+    const dot = event.target.closest("i");
+    if (!dot) return;
+    south.selectedIndex = [...plot.children].indexOf(dot.parentElement);
+    east.selectedIndex = [...dot.parentElement.children].indexOf(dot);
+    south.onchange();
+  };
   const refineLabel = refine.textContent;
   let pendingCell;
   function clearCell() {
@@ -333,6 +349,7 @@ async function load() {
     $("#counts").textContent = "";
     $("#fine").hidden = true;
     south.onchange = null;
+    $("#finePoint").textContent = "";
     plot.replaceChildren();
     $("#section").textContent = "";
   }
@@ -400,6 +417,7 @@ async function load() {
         const missing = rows.flatMap(r => r.unchecked).length;
         $("#counts").textContent = `재탐색 10 m 간격 · 표본 676곳 · 검사 완료 ${676 - missing}곳 · 일치 ${total}곳 · 미검사 ${missing}곳`;
         south.replaceChildren();
+        east.replaceChildren(...rows[0].points.map(p => new Option(`${p.east} m`)));
         for (const [i, r] of rows.entries()) {
           south.add(new Option(`${i * 10} m · 일치 ${r.matches.length}곳`, i));
           const line = document.createElement("div");
@@ -419,6 +437,7 @@ async function load() {
           const r = rows[i];
           plot.querySelector(".current")?.classList.remove("current");
           plot.children[i].classList.add("current");
+          east.onchange();
           const distances = values => values.length ? values.join(", ") + "\u00a0m" : "없음";
           const uncertain = r.points.filter(p => p.match && p.uncertain).map(p => p.east);
           const affected = uncertain.length === r.matches.length ? `전체 ${uncertain.length}곳` : distances(uncertain);
@@ -742,6 +761,16 @@ async function load() {
     photo.style.setProperty("--frame-x", `${plan.frameX ?? 50}%`);
     photo.style.setProperty("--frame-y", `${plan.frameY ?? 50}%`);
     canvas.hidden = !a.observer;
+    if (!canvas.closest(".plane")) {
+      let box = canvas.parentElement.querySelector(".tolerance");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "tolerance";
+        canvas.after(box);
+      }
+      if (canvas.hidden) box.hidden = true;
+      else drawTolerance(box, plan, r.target ?? { x: plan.offsetXDeg, y: plan.offsetYDeg });
+    }
     if (canvas.hidden) return r.state === "반경 밖" ? "반경 밖 · 윤곽 미검사" : "카메라 또는 기준점 자료 부족 · 윤곽 미확인";
     const scale = 960 / Math.max(width, heightMm);
     canvas.width = Math.max(1, Math.round(width * scale));
@@ -860,7 +889,7 @@ async function load() {
         angle === null ? "밝은 방향 없음" : "사진 방향 밖") +
       (r.phaseExcluded ? " · 달 모양 조건 밖" : "") +
       (r.brightContact === undefined ? "" : r.brightContact ? " · 밝은 호" : " · 어두운 가장자리") +
-      ` · ${criterion.selectedOptions[0].text} 기준 · ${axes} (중심 ${r.centerMatch ? "통과" : "벗어남"}) · ` +
+      ` · ${criterion.selectedOptions[0].text} 기준 · ${axes} (중심${plan.moonCriterion === "lower" ? " 참고" : ""} ${r.centerMatch ? "통과" : "벗어남"}) · ` +
       `중심 각거리 ${r.separationDeg.toFixed(4)}° / 각반지름 ${r.radiusDeg.toFixed(4)}° · ` +
       `원반 ${r.overlap ? "포함" : "분리"} · 아래 끝까지 ${r.lowerErrorDeg.toFixed(4)}°` +
       (plan.moonCriterion === "lower" ? ` · 목표 간격 ${r.target.gap.toFixed(4)}° · 오차 ${r.contactErrorDeg.toFixed(4)}° (허용 ${plan.contactToleranceDeg}°)` : "") +
@@ -932,12 +961,43 @@ async function load() {
       lowResults.append(row);
     }
   }
+  const sampleRow = $("#sampleRow"), sampleCol = $("#sampleCol");
+  for (let i = 1; i <= 7; i++) sampleRow.add(new Option(`${i}행`));
+  for (let i = 1; i <= 11; i++) sampleCol.add(new Option(`${i}열`));
+  let cursor = 0;
+  const position = i => `${Math.floor(i / 11) + 1}행 ${i % 11 + 1}열`;
+  function pointTo(i) {
+    grid.children[cursor].tabIndex = -1;
+    cursor = i;
+    grid.children[i].tabIndex = 0;
+    sampleRow.selectedIndex = Math.floor(i / 11);
+    sampleCol.selectedIndex = i % 11;
+    const pin = selected === undefined ? "고정 없음" : `고정 ${position(selected)}`;
+    $("#sampleInfo").textContent = `${pin} · 탐색 ${position(i)} · ${grid.children[i].title}`;
+  }
+  sampleRow.onchange = sampleCol.onchange = () => pointTo(sampleRow.selectedIndex * 11 + sampleCol.selectedIndex);
+  $("#pinSample").onclick = () => grid.children[cursor].click();
+  grid.onkeydown = event => {
+    const row = Math.floor(cursor / 11), col = cursor % 11;
+    const next = {
+      ArrowLeft: col ? cursor - 1 : cursor, ArrowRight: col < 10 ? cursor + 1 : cursor,
+      ArrowUp: cursor - (row > 0 ? 11 : 0), ArrowDown: cursor + (row < 6 ? 11 : 0),
+      Home: cursor - col, End: cursor - col + 10,
+      Escape: selected ?? cursor,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    grid.children[next].focus();
+  };
   for (const [i, site] of sites.entries()) {
     const dot = document.createElement("button");
+    dot.tabIndex = -1;
+    dot.onfocus = () => pointTo(i);
     const shade = Math.max(55, 98 - site.ground / 70);
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
+      if (cursor !== i) pointTo(i);
       if (selected !== i) {
         resetScan();
         clearDates();
@@ -979,6 +1039,7 @@ async function load() {
     selected = undefined;
     compare(null);
     show();
+    grid.children[cursor].focus();
   };
   let generation = 0;
   let dates = [plan.date], pendingDates;
@@ -1164,6 +1225,7 @@ async function load() {
     describePlan();
     cancelScan();
     const job = ++generation;
+    $("#samplePicker").hidden = true;
     pause();
     const start = Number(period.value);
     const end = Math.min(start + 119, day.length - 1);
@@ -1235,9 +1297,11 @@ async function load() {
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
-      dot.setAttribute("aria-label", dot.title);
+      dot.setAttribute("aria-label", `${position(i)} · ${dot.title}`);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
+    $("#samplePicker").hidden = false;
+    pointTo(cursor);
     showCell(frame, m);
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +

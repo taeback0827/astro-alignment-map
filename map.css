@@ -18,8 +18,16 @@ header, .legend, .controls, .ticks {
 
 header, .ticks { justify-content: space-between; }
 header { flex-wrap: wrap; }
-.find { color: #00655f; font-weight: 700; text-underline-offset: 4px; }
-.example-note { text-align: left; margin: 4px 0 14px; color: #405b60; }
+.site-header {
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.site-header nav, .entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 #load-state:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -58,6 +66,48 @@ header { flex-wrap: wrap; }
 }
 #lake-content #availability button:hover { background: var(--soft); color: var(--accent); }
 button:disabled { cursor: default; }
+.site-header nav {
+  flex-basis: 100%;
+  border-bottom: 1px solid var(--edge);
+}
+.site-header a, .find:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+.site-header [aria-current] {
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: inset 0 -4px currentColor;
+}
+.site-header h1 { margin: 0; }
+.entry { flex-basis: 100%; justify-content: space-between; gap: 16px; }
+.entry p, .site-header + #summary {
+  margin: 0;
+  color: var(--ink-text);
+  font-size: 1rem;
+  line-height: 1.6;
+  text-align: left;
+}
+.find:not([hidden]) {
+  padding-inline: 16px;
+  border-radius: 8px;
+  background: #00534e;
+  color: white;
+  font-weight: 700;
+  text-decoration: none;
+}
+.find:hover { text-decoration: underline; }
+#summary + .find:not([hidden]) { margin-block: 16px; }
 h1 { margin: 0 0 12px; font-size: clamp(21px, 3vw, 28px); }
 header span, .ticks { color: #405b60; font-size: .875rem; }
 p { color: #405b60; font-size: 1rem; line-height: 1.55; }
@@ -234,9 +284,14 @@ p { text-align: center; word-break: keep-all; }
 #candidates strong { display: inline-block; }
 
 #compare, #saved-sites { display: flex; flex-wrap: wrap; gap: 8px; }
-#compare { margin-top: 12px; border-top: 1px solid #dee7e6; padding-top: 12px; }
-#compare button, #comparison button { width: auto; padding: 8px 14px; }
-#saved-sites button, #views button { background: #e5f5f2; color: #00534e; }
+#compare { margin-top: 16px; border-top: 1px solid #dee7e6; padding-top: 16px; font-size: 1rem; }
+#site-hint { flex-basis: 100%; line-height: 1.5; color: #405b60; }
+#site-hint:empty, #saved-sites:empty { display: none; }
+#saved-sites { flex-basis: 100%; margin-top: 8px; }
+#compare button:disabled { opacity: 1; background: #e4eaea; color: #405b60; border: 1px dashed currentColor; }
+#compare button, #comparison button { width: auto; max-width: 100%; padding: 8px 14px; }
+#saved-sites button, #views button { background: #e5f5f2; color: #00534e; border: 1px solid #486964; }
+#compare :focus-visible, #comparison :focus-visible { outline: 3px solid #953a13; outline-offset: 2px; }
 #saved-sites button:hover, #views button:hover { background: #c8ebe6; }
 #comparison {
   width: min(94%, 920px);
@@ -250,19 +305,45 @@ p { text-align: center; word-break: keep-all; }
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+#comparison[open] { display: flex; flex-direction: column; gap: 8px; }
+#compare-sites { font-size: 1rem; text-wrap: balance; }
+.comparison-details {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid #76918e;
+  padding: 16px 8px 8px;
+  margin-inline: -8px;
+  scroll-padding: 8px;
+}
 #comparison::backdrop { background: #102c34ab; }
-#comparison h2, #comparison h3 { margin: 0; font-size: 20px; }
+#comparison h2, #comparison h3 { margin: 0; font-size: 1.25rem; text-wrap: balance; }
 #comparison h4 { margin: 12px 0 4px; }
-#comparison p { margin: 6px 0; text-align: left; line-height: 1.55; color: #405b60; }
-#comparison label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-#comparison input { flex: 1 1 140px; min-width: 0; }
-#comparison output { font-size: 24px; }
+#comparison p { margin: 6px 0; text-align: left; line-height: 1.55; color: #405b60; font-size: 1rem; }
+#comparison > label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#comparison input { flex: 1 1 140px; min-width: 0; min-height: 44px; }
+#compare-minute { accent-color: #00655f; outline: 1px solid #486964; outline-offset: -1px; border-radius: 6px; }
+#comparison output { font-size: 1.5rem; }
 #common { color: #00534e; }
 #views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr)); gap: 20px; }
-#views article { border-top: 1px solid #c7d9d7; padding-top: 12px; margin-top: 12px; min-width: 0; }
+#views article { border-top: 1px solid #c7d9d7; padding-top: 16px; margin-top: 16px; min-width: 0; }
 #views strong { display: block; margin: 4px 0 8px; color: #943e20; }
 #views .matched { color: #00655f; }
-#views button { display: block; width: 100%; margin-top: 6px; }
+#views button { display: block; width: 100%; margin-top: 8px; }
+.tolerance {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.tolerance svg { display: block; width: 100%; height: 100%; }
+.tolerance path { fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; }
+.tolerance[data-shape="area"] path {
+  fill: #ffdf9d24;
+  stroke: #fff3b5;
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+.tolerance[data-shape="point"] path { stroke-width: 4; }
 .photo {
   position: relative;
   width: 100%;
@@ -284,3 +365,72 @@ p { text-align: center; word-break: keep-all; }
               linear-gradient(white, white) center / 100% 2px no-repeat;
 }
 .photo i { width: 13px; height: 13px; border-radius: 50%; background: #ffca6b; box-shadow: 0 0 0 2px #152f38; }
+
+#m31Sky {
+  margin-block: 24px;
+  color: #153a40;
+  font-size: 1rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#m31Sky h3 { margin: 0 0 16px; font-size: 1.125em; }
+#skyNow { container-type: inline-size; }
+#skyTime { display: block; padding: 8px; background: #e5f5f2; }
+#skyNow > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: center;
+  padding-block: 10px;
+  border-bottom: 1px solid #b4cac8;
+}
+@container (width < 21em) {
+  #skyNow > div { grid-template-columns: minmax(0, 1fr); }
+}
+#skyNow b { display: inline-block; }
+#skyNow label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 16em;
+  font-size: inherit;
+}
+/* 행의 항목명은 화면 낭독기와 현장 카드의 입력 이름에도 포함한다. */
+#skyNow label > span { position: absolute; clip-path: inset(50%); }
+#m31Sky input, #m31Sky button {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #476765;
+  border-radius: 6px;
+  background: white;
+  color: #153a40;
+  font: inherit;
+}
+#m31Sky input { width: 6em; min-width: 0; cursor: text; padding-inline: 6px; }
+#m31Sky button { font-weight: 600; }
+#m31Sky button:hover { background: #e5f5f2; }
+#m31Sky button[aria-pressed=true] { color: white; background: #00645e; border-color: #00645e; }
+#m31Sky :focus-visible { outline: 3px solid #973b12; outline-offset: 3px; }
+#m31Sky input[aria-invalid=true] { border: 2px solid #982e10; }
+#skyNow small { grid-column: 1 / -1; color: #982e10; font-weight: 600; }
+#skyNow small, #skyMask, #m31Sky p { font-size: .875em; }
+#m31Sky p { color: #36555b; text-align: left; margin: 16px 0; }
+#skyPass, #skyExcluded li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+#skyPass { margin-top: 16px; font-weight: 600; }
+#skyExcluded { margin: 0; padding: 0; list-style: none; }
+#skyExcluded li { padding-block: 12px; border-bottom: 1px solid #b4cac8; }
+#skyExcluded li span:last-child { color: #843711; }
