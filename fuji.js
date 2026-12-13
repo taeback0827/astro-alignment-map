@@ -325,7 +325,21 @@ async function load() {
   }
   const refine = $("#refine");
   const south = $("#south");
+  const east = $("#east");
   const plot = $("#plot");
+  east.onchange = () => {
+    const dot = plot.children[south.selectedIndex].children[east.selectedIndex];
+    plot.querySelector("[data-point]")?.removeAttribute("data-point");
+    dot.setAttribute("data-point", "");
+    $("#finePoint").textContent = dot.title;
+  };
+  plot.onclick = event => {
+    const dot = event.target.closest("i");
+    if (!dot) return;
+    south.selectedIndex = [...plot.children].indexOf(dot.parentElement);
+    east.selectedIndex = [...dot.parentElement.children].indexOf(dot);
+    south.onchange();
+  };
   const refineLabel = refine.textContent;
   let pendingCell;
   function clearCell() {
@@ -334,6 +348,7 @@ async function load() {
     $("#counts").textContent = "";
     $("#fine").hidden = true;
     south.onchange = null;
+    $("#finePoint").textContent = "";
     plot.replaceChildren();
     $("#section").textContent = "";
   }
@@ -401,6 +416,7 @@ async function load() {
         const missing = rows.flatMap(r => r.unchecked).length;
         $("#counts").textContent = `재탐색 10 m 간격 · 표본 676곳 · 검사 완료 ${676 - missing}곳 · 일치 ${total}곳 · 미검사 ${missing}곳`;
         south.replaceChildren();
+        east.replaceChildren(...rows[0].points.map(p => new Option(`${p.east} m`)));
         for (const [i, r] of rows.entries()) {
           south.add(new Option(`${i * 10} m · 일치 ${r.matches.length}곳`, i));
           const line = document.createElement("div");
@@ -420,6 +436,7 @@ async function load() {
           const r = rows[i];
           plot.querySelector(".current")?.classList.remove("current");
           plot.children[i].classList.add("current");
+          east.onchange();
           const distances = values => values.length ? values.join(", ") + "\u00a0m" : "없음";
           const uncertain = r.points.filter(p => p.match && p.uncertain).map(p => p.east);
           const affected = uncertain.length === r.matches.length ? `전체 ${uncertain.length}곳` : distances(uncertain);
@@ -943,12 +960,43 @@ async function load() {
       lowResults.append(row);
     }
   }
+  const sampleRow = $("#sampleRow"), sampleCol = $("#sampleCol");
+  for (let i = 1; i <= 7; i++) sampleRow.add(new Option(`${i}행`));
+  for (let i = 1; i <= 11; i++) sampleCol.add(new Option(`${i}열`));
+  let cursor = 0;
+  const position = i => `${Math.floor(i / 11) + 1}행 ${i % 11 + 1}열`;
+  function pointTo(i) {
+    grid.children[cursor].tabIndex = -1;
+    cursor = i;
+    grid.children[i].tabIndex = 0;
+    sampleRow.selectedIndex = Math.floor(i / 11);
+    sampleCol.selectedIndex = i % 11;
+    const pin = selected === undefined ? "고정 없음" : `고정 ${position(selected)}`;
+    $("#sampleInfo").textContent = `${pin} · 탐색 ${position(i)} · ${grid.children[i].title}`;
+  }
+  sampleRow.onchange = sampleCol.onchange = () => pointTo(sampleRow.selectedIndex * 11 + sampleCol.selectedIndex);
+  $("#pinSample").onclick = () => grid.children[cursor].click();
+  grid.onkeydown = event => {
+    const row = Math.floor(cursor / 11), col = cursor % 11;
+    const next = {
+      ArrowLeft: col ? cursor - 1 : cursor, ArrowRight: col < 10 ? cursor + 1 : cursor,
+      ArrowUp: cursor - (row > 0 ? 11 : 0), ArrowDown: cursor + (row < 6 ? 11 : 0),
+      Home: cursor - col, End: cursor - col + 10,
+      Escape: selected ?? cursor,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    grid.children[next].focus();
+  };
   for (const [i, site] of sites.entries()) {
     const dot = document.createElement("button");
+    dot.tabIndex = -1;
+    dot.onfocus = () => pointTo(i);
     const shade = Math.max(55, 98 - site.ground / 70);
     dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
     dot.onclick = () => {
       pause();
+      if (cursor !== i) pointTo(i);
       if (selected !== i) {
         resetScan();
         clearDates();
@@ -990,6 +1038,7 @@ async function load() {
     selected = undefined;
     compare(null);
     show();
+    grid.children[cursor].focus();
   };
   let generation = 0;
   let dates = [plan.date], pendingDates;
@@ -1175,6 +1224,7 @@ async function load() {
     describePlan();
     cancelScan();
     const job = ++generation;
+    $("#samplePicker").hidden = true;
     pause();
     const start = Number(period.value);
     const end = Math.min(start + 119, day.length - 1);
@@ -1246,9 +1296,11 @@ async function load() {
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
-      dot.setAttribute("aria-label", dot.title);
+      dot.setAttribute("aria-label", `${position(i)} · ${dot.title}`);
       dot.setAttribute("aria-pressed", String(selected === i));
     }
+    $("#samplePicker").hidden = false;
+    pointTo(cursor);
     showCell(frame, m);
     status.classList.toggle("active", count > 0);
     status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
