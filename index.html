@@ -9,12 +9,18 @@
 </head>
 <body>
   <main>
-    <header>
+    <header class="site-header">
+      <nav aria-label="주요 화면">
+        <a href="plan.html">촬영 계획</a>
+        <a href="fuji.html">후지산 정렬 지도</a>
+        <a href="./" aria-current="page">호숫가 예제</a>
+      </nav>
       <h1>가상 호숫가</h1>
-      <a href="fuji.html">후지산 정렬 지도</a>
-      <a class="find" href="plan.html">산·건물 촬영지 찾기 →</a>
+      <div class="entry">
+        <p>가상 지형과 합성한 시간별 후보입니다. 실제 관측 예보가 아닙니다.</p>
+        <a class="find" href="plan.html">새 촬영 계획 시작</a>
+      </div>
     </header>
-    <p class="example-note">아래는 가상 호숫가 예제입니다. 실제 좌표와 달·M31로 계산하려면 촬영지 찾기를 여세요.</p>
     <div id="load-state">
       <span id="load-message" role="status">호숫가 자료를 불러오는 중입니다.</span>
       <button id="retry" hidden>다시 시도</button>

@@ -1281,6 +1281,25 @@ class MapTests(unittest.TestCase):
         expect(paths).to_be_empty()
         expect(self.q("#pinText")).to_contain_text("접근 미확인")
 
+    def test_resume_plan_from_lake(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.lake()
+        expect(self.q(".find")).to_contain_text("새 촬영 계획")
+        self.q('nav a[href="fuji.html"]').click()
+        self.q(".find").click()
+        expect(self.q("#optionsTitle")).to_be_focused()
+        lens = self.q('[name="focalLengthMm"]')
+        lens.fill("300")
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        self.q('nav a[href="fuji.html"]').click()
+        expect(self.q("#summary")).to_contain_text("300 mm", timeout=READY_MS)
+        self.q('nav a[href="./"]').click()
+        expect(self.q(".find")).to_contain_text("이어가기")
+        self.q(".find").click()
+        expect(lens).to_have_value("300")
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()

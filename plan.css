@@ -155,6 +155,7 @@ input, select {
   z-index: 1;
 }
 main { width: min(94%, 1060px); }
+#optionsTitle { scroll-margin-top: 16px; }
 #conflict {
   box-sizing: border-box;
   position: fixed;
