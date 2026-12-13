@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>산·건물 촬영지 찾기 · 사진구도</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="map.css">
   <link rel="stylesheet" href="plan.css">
@@ -11,6 +12,7 @@
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="plan.js"></script>
   <link rel="stylesheet" href="dates.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
   <main>
@@ -22,6 +24,7 @@
         <a href="./">호숫가 예제</a>
       </nav>
       <h1>산·건물 촬영지 찾기</h1>
+      <button type="button" class="night">야간 표시</button>
     </header>
     <div class="planStorage">
     <details id="planFiles">
@@ -346,6 +349,7 @@
       <header>
         <h1 id="title" tabindex="-1">시간별 촬영지</h1>
         <button id="edit">조건 수정</button>
+        <button type="button" class="night">야간 표시</button>
       </header>
       <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
       <p id="summary"></p>

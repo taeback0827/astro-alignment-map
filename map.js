@@ -441,9 +441,15 @@ function showMap(data) {
     dot.setAttribute("r", "10");
     dot.setAttribute("fill", "#183a40");
     const label = document.createElementNS(map.namespaceURI, "text");
-    label.setAttribute("y", place.id === "deck" ? "68" : "-25");
+    const labelY = place.id === "deck" ? "68" : "-25";
+    label.setAttribute("y", labelY);
     label.textContent = !reasonFor(xy, place) && !knownAccess(place) ? `${name} · 접근 미확인` : name;
-    marker.append(dot, label);
+    // 표식과 이름 사이를 눌러도 아래 후보 영역이 아닌 같은 지점을 고른다.
+    const hitLine = document.createElementNS(map.namespaceURI, "line");
+    hitLine.setAttribute("y2", labelY);
+    hitLine.setAttribute("stroke", "transparent");
+    hitLine.setAttribute("stroke-width", "20");
+    marker.append(hitLine, dot, label);
     marker.classList.toggle("restricted", !!reasonFor(xy, place));
     marker.dataset.site = place.id;
     marker.setAttribute("aria-label", label.textContent);
