@@ -122,6 +122,39 @@ class MapTests(unittest.TestCase):
             for route in pending:
                 route.abort()
 
+    def test_night_contrast_on_map_and_fixed_sample(self):
+        def check_text(selector):
+            ratio = self.q(selector).first.evaluate("""el => {
+                const luminance = color => {
+                    const rgb = color.match(/\\d+/g).map(n => n / 255)
+                        .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+                    return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+                };
+                let panel = el;
+                while (getComputedStyle(panel).backgroundColor === "rgba(0, 0, 0, 0)")
+                    panel = panel.parentElement;
+                const ink = luminance(getComputedStyle(el).color);
+                const paper = luminance(getComputedStyle(panel).backgroundColor);
+                return (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05);
+            }""")
+            self.assertGreaterEqual(ratio, 4.5, selector)
+
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        for selector in ("#geo .leaflet-control-scale-line", "#geo .leaflet-control-attribution a", "#pinText"):
+            check_text(selector)
+
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.open_map("fuji.html")
+        self.q("#minute").fill("41")
+        self.q("#grid button").nth(17).click()
+        for selector in ("#sampleInfo", "#location", "#sight", "#clear"):
+            check_text(selector)
+
     def test_night_display_preserves_pin_and_plan(self):
         self.lake()
         self.minute(15)
