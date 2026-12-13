@@ -1,68 +1,111 @@
 a, #angles, #result { color: #00645e; }
 #placeDialog {
-  box-sizing: border-box; width: min(696px, 94vw); max-height: 94dvh; padding: 18px;
+  width: min(696px, 94vw); max-height: 94dvh;
   border: 0; border-radius: 12px; color: #153a40;
 }
 #placeDialog::backdrop { background: #102b36a8; }
 #placeDialog h2 { margin: 0 0 12px; }
 #placeDialog p { margin: 8px 0; overflow-wrap: anywhere; }
-#placeSearch { display: flex; gap: 8px; }
-#placeSearch input { flex: 1; min-width: 0; margin: 0; }
-#placeResults { display: grid; gap: 4px; max-height: 16dvh; overflow: auto; }
+#placeSearch { display: flex; flex-wrap: wrap; gap: 8px; }
+#placeSearch input { flex: 1 1 13rem; min-width: 0; margin: 0; }
+#placeResults { display: grid; gap: 8px; }
+#placeResults:not(:empty) { margin-block: 16px; }
 #placeResults button {
   background: #edf5f4; color: #164943; text-align: left; overflow-wrap: anywhere;
 }
 #placeResults button:hover, #placeResults button:focus { background: #cee8e4; }
 #placeMap { height: clamp(210px, 34dvh, 360px); border-radius: 8px; cursor: crosshair; }
 #placeReference { color: #854506; }
-#placePicked { color: #00645e; font-weight: bold; }
-#placeDialog .tools label { flex: 1; min-width: 115px; }
-#placeDialog .tools #applyPlace { background: #00645e; color: white; }
-#applyPlace:disabled { opacity: .5; }
-@media (max-width: 540px) {
-  #placeDialog .tools { display: grid; grid-template-columns: 1fr 1fr; }
+#placeDialog .tools label { flex: 1 1 8rem; min-width: 0; }
+#placeDialog .tools #applyPlace:enabled { background: #00645e; color: white; }
+#placeDialog .pickerBody .tools { margin-top: 16px; }
+#placeTiles { color: #9b3211; }
+#placeMap:focus-visible::after {
+  content: ""; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: 18px; height: 18px; border: 3px solid #153a40; border-radius: 50%;
+  box-shadow: 0 0 0 2px white; pointer-events: none; z-index: 500;
 }
+:is(#placeDialog, #areaEditor)[open] {
+  display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  padding: 0; overflow-wrap: anywhere;
+}
+.pickerBody { overflow: auto; padding: 16px; scroll-padding: 8px; }
+:is(#placeDialog, #areaEditor) footer {
+  flex: none; border-top: 1px solid #607779; padding: 12px 16px;
+}
+:is(#placeDialog, #areaEditor) footer .tools { margin: 0; justify-content: end; }
+:is(#placeDialog, #areaEditor, #roofs) :is(button, input:not([type=checkbox]), select, summary) {
+  min-width: 44px; min-height: 44px; height: auto; max-width: 100%;
+  font-size: 1rem; overflow-wrap: anywhere; border-color: #537375;
+}
+:is(#placeDialog, #areaEditor, #roofs) button:disabled {
+  opacity: 1; color: #475c60; background: #e4ebeb; border: 1px dashed #537375;
+}
+:is(#placeDialog, #areaEditor, #roofs) :focus-visible {
+  outline: 3px solid #973600; outline-offset: 2px;
+}
+:is(#placeDialog, #areaEditor, #roofs) p, #roofTime { font-size: 1rem; }
+#placeDialog .hint, #areaDetails p, :is(#placeDialog, #areaEditor, #roofs) label { font-size: .875rem; }
+#placeMap, #roofMap { min-height: 12rem; }
+:is(#areaEditor, #roofs) button[aria-pressed=true] { text-decoration: underline; text-underline-offset: .2em; }
+#yawDegrees { font-size: 1rem; min-width: 4ch; }
+:is(#placeMap, #roofMap) .leaflet-control-zoom {
+  display: grid; gap: 8px; border: 0; box-shadow: none;
+}
+:is(#placeMap, #roofMap) .leaflet-control-zoom a {
+  box-sizing: border-box; width: 44px; height: 44px; line-height: 42px;
+  border: 1px solid #537375; border-radius: 6px; color: #153a40;
+}
+:is(#placeMap, #roofMap) .leaflet-control-attribution {
+  font-size: .875rem; background: white; color: #153a40; white-space: normal;
+}
+:is(#placeMap, #roofMap) .leaflet-control-attribution a { color: #00524e; }
 #roofs { margin-bottom: 20px; padding: 14px; background: white; border-radius: 12px; }
-#streets { width: auto; height: auto; vertical-align: middle; }
-.roofLayout { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+#roofs label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+#roofs input[type=checkbox], #areaCut { flex: none; margin: 0; }
+.roofLayout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
 #roofMap { min-width: 0; height: 440px; border-radius: 8px; background: #edf3ec; }
 #areaEditor { width: min(1040px, 96vw); max-height: 94dvh; border: 0; border-radius: 12px; color: #153a40; }
 #areaEditor::backdrop { background: #102e38aa; }
-#areaEditor header { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#areaEditor header { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+#areaSource { width: auto; }
+#areaSelection, #placePicked { color: #153a40; font-size: 1rem; font-weight: bold; }
+#areaEditor footer, #placeDialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#areaEditor footer p, #placeDialog footer p { flex: 1 1 18rem; margin: 0; }
+#placePicked:empty { display: none; }
+#areaEditor footer .tools, #placeDialog footer .tools { margin-left: auto; }
+#areaDetails { margin-block: 16px; }
+#areaDetails summary { color: #00645e; font-weight: bold; cursor: pointer; line-height: 1.6; }
 #areaEditor p { margin: 8px 0; overflow-wrap: anywhere; }
-#areaEditor label { display: flex; align-items: center; gap: 6px; }
+#areaEditor label { display: flex; align-items: center; gap: 8px; min-height: 44px; flex-wrap: wrap; }
 #areaEditor input[type=range] { width: 110px; }
-#areaEditor input[type=checkbox], #roofs #pickArea { width: 18px; height: 18px; min-height: 0; }
-#areaEditor label, #roofs label:has(#pickArea) { white-space: nowrap; }
-#roofs label:has(#pickArea) { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
-#areaEditor .tools { margin-top: 10px; }
-#areaEditor button[aria-pressed=true], #areaEditor #areaApply { color: white; background: #006760; }
-.areaViews { display: grid; grid-template-columns: 3fr 5fr; gap: 8px; margin-top: 10px; }
+#areaEditor input[type=checkbox], #roofs input[type=checkbox] { width: 20px; height: 20px; }
+#roofs label:has(#pickArea) { margin: 16px 0; }
+#areaEditor .pickerBody .tools { margin-top: 16px; }
+#areaEditor button[aria-pressed=true], #areaEditor #areaApply:enabled { color: white; background: #006760; }
+.areaViews { display: grid; grid-template-columns: 3fr 5fr; gap: 16px; margin-top: 16px; }
 .areaViews canvas { width: 100%; min-width: 0; border-radius: 8px; }
 @media (max-width: 640px) {
   .areaViews { grid-template-columns: 1fr; justify-items: center; }
   #areaTop { width: 45%; }
-  #areaEditor { padding: 10px; }
 }
-#zoomSample, #zoomAll { margin-top: 10px; }
-#roofs button { padding: 8px 10px; font-size: 14px; }
-#roofs button[aria-pressed="true"] { background: #153a40; outline: 2px solid #ffaf43; }
+#roofs .tools, #inspection, #tripodLabel, #applyRoofView { margin-top: 16px; }
+#roofs button { padding: 8px 10px; }
+#roofs button[aria-pressed="true"] { background: #153a40; }
 #eye:not([hidden]) { width: 100%; display: block; }
 .roofPhoto { position: relative; overflow: hidden; }
 #eye[hidden] + .tolerance { display: none; }
-#roofTime { display: block; margin-top: 12px; }
-#roofMinute { height: 26px; }
+#roofs #roofTime { display: block; margin-top: 16px; font-size: 1rem; }
 #roofs p, #roofs button { word-break: keep-all; overflow-wrap: anywhere; }
 #roofs p { margin: 10px 0; }
 #roofPicker { margin: 12px 0 18px; border-block: 1px solid #c4d8d6; padding: 12px 0; }
 #roofPicker summary { cursor: pointer; color: #00645e; font-weight: bold; }
-#roofPicker .roofLayout { margin-top: 12px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+#roofPicker .roofLayout { margin-top: 16px; }
 #roofView { display: block; width: 100%; margin-top: 10px; background: #153a40; border-radius: 8px; cursor: crosshair; }
-.roofControls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.roofControls { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 12px; margin-top: 16px; }
 .roofControls input { margin: 0; cursor: pointer; accent-color: #00645e; }
-#roofChoices { display: grid; max-height: 300px; overflow-y: auto; padding: 3px; }
+#roofChoices { display: grid; grid-template-columns: minmax(0, 1fr); }
 #roofChoices button { text-align: left; line-height: 1.5; }
-#roofPicker button { min-height: 44px; }
 @media (max-width: 760px) {
   .roofLayout, #roofPicker .roofLayout { grid-template-columns: minmax(0, 1fr); }
   #roofMap { height: 300px; }

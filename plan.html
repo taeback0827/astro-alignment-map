@@ -148,8 +148,10 @@
             <button type="button" id="clearRoof" hidden>저장한 촬영지 해제</button>
             <span id="roofPin" role="status"></span>
           </div>
-            <button type="button" id="zoomSample">선택한 표본 주변 확대</button>
-            <button type="button" id="zoomAll">전체 보기</button>
+            <div class="tools">
+              <button type="button" id="zoomSample">선택한 표본 주변 확대</button>
+              <button type="button" id="zoomAll">전체 보기</button>
+            </div>
             <p id="coverage"></p>
             <p id="sightline" role="status"></p>
             <div class="roofPhoto">
@@ -165,6 +167,7 @@
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 지붕과 외곽 발췌·좌표 변환</p>
     </section>
     <dialog id="areaEditor" aria-labelledby="areaTitle">
+      <div class="pickerBody">
       <header>
         <h2 id="areaTitle">3D로 전경 지정</h2>
         <select id="areaSource" aria-label="편집 구역">
@@ -177,21 +180,28 @@
         <canvas id="areaOrbit" width="800" height="480" aria-label="3D 선택 구역"></canvas>
       </div>
       <div class="tools" id="areaPoints"></div>
-      <p id="areaPosition"></p>
       <div class="tools">
-        <label>회전 <input id="areaYaw" type="range" min="0" max="360" value="0"></label>
+        <label>회전 <input id="areaYaw" type="range" min="0" max="360" value="0"><output for="areaYaw" id="yawDegrees"></output></label>
         <label>기울기 <input id="areaPitch" type="range" min="0" max="90" value="30"></label>
         <label>확대 <input id="areaZoom" type="range" min="1" max="4" step="0.1" value="1"></label>
         <label><input type="checkbox" id="areaCut"> 선택점 단면</label>
         <button id="areaReturn">촬영 시점으로</button>
       </div>
       <p id="areaSight" role="status"></p>
-      <p id="areaData"></p>
-      <div class="tools">
-        <button id="areaApply">확정</button>
-        <button id="areaDirection">기준점 확정 후 현재 시점 적용</button>
-        <button id="areaCancel">취소</button>
+      <details id="areaDetails">
+        <summary>원 좌표와 표고 자료</summary>
+        <p id="areaPosition"></p>
+        <p id="areaData"></p>
+      </details>
+      <button id="areaDirection">기준점 확정 후 현재 시점 적용</button>
       </div>
+      <footer>
+        <p id="areaSelection" role="status"></p>
+        <div class="tools">
+          <button id="areaCancel">취소</button>
+          <button id="areaApply">확정</button>
+        </div>
+      </footer>
     </dialog>
     <form id="plan" autocomplete="off" novalidate>
       <div>
@@ -455,6 +465,7 @@
     </section>
   </main>
   <dialog id="placeDialog" aria-labelledby="placeTitle">
+    <div class="pickerBody">
     <h2 id="placeTitle">지도에서 전경 찾기</h2>
     <form id="placeSearch">
       <input id="placeQuery" type="search" required aria-label="지명, 건물명 또는 위도와 경도"
@@ -464,10 +475,10 @@
     <p class="hint">이름은 Photon에서 검색합니다. 좌표는 이 기기에서 해석합니다.</p>
     <div id="placeResults"></div>
     <p id="placeStatus" role="status"></p>
-    <div id="placeMap" aria-label="전경 선택 지도"></div>
-    <p id="placeTiles" class="hint"></p>
+    <div id="placeMap" aria-label="전경 선택 지도" aria-describedby="mapKeys"></div>
+    <p id="mapKeys" class="hint">방향키로 지도를 옮기고 Enter로 중심을 선택하세요.</p>
+    <p id="placeTiles" role="status"></p>
     <p id="placeReference"></p>
-    <p id="placePicked" role="status"></p>
     <div class="tools">
       <label>전경<select id="placeKind">
         <option value="mountain">산 정상</option>
@@ -475,9 +486,15 @@
       </select></label>
       <label>기준점 해발 (m)<input id="placeHeight" type="number" step="any"
              min="-500" max="10000" required placeholder="미확인"></label>
-      <button id="cancelPlace">취소</button>
-      <button id="applyPlace" disabled>이 위치로 확정</button>
     </div>
+    </div>
+    <footer>
+      <p id="placePicked" role="status"></p>
+      <div class="tools">
+        <button id="cancelPlace">취소</button>
+        <button id="applyPlace" disabled>이 위치로 확정</button>
+      </div>
+    </footer>
   </dialog>
 </body>
 </html>
