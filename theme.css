@@ -104,19 +104,31 @@ body :is(button, input, select, summary, a, [tabindex]):focus-visible:not(#grid 
 .night-mode body { background: #101c21; color: var(--ink-text); }
 .night-mode :is(fieldset, dialog, .legend, .controls, .scrub, .planStorage, #options, #position, #pointEditor,
   #roofs, #key, #journey, #pinCompare, #fixed, #access, #selection, #outline, #cell, #references section,
-  #conflict, #comparison .placement, ul#verdicts) {
+  #conflict, #comparison .placement, ul#verdicts, #samplePicker, #verdict,
+  #forecast #pinText, #comparison .placement :is(input, select), #m31Sky input) {
   background: var(--panel);
   color: var(--ink-text);
 }
+.night-mode :is(#fine #finePoint, #skyTime) { background: var(--soft); }
+.night-mode #m31Sky { color: var(--ink-text); }
+.night-mode #comparison .placement :is(input, select),
+.night-mode #m31Sky #skyNow input,
+.night-mode #verdict:has(#clear:enabled) {
+  border-color: var(--edge);
+}
+.night-mode #forecast #pinText { border-color: #c298ff; }
+.night-mode #m31Sky #skyNow input[aria-invalid=true] { border-color: var(--error); }
 .night-mode :is(p, #site-hint, .ticks, .scale, #summary, #pinText, #availability, #access small, #plan .zone .hint,
-  #comparison p, #survey, #sampling, #clearance, #compareRows strong, .section-view) { color: var(--muted); }
+  #comparison p, #survey, #sampling, #clearance, #compareRows strong, .section-view,
+  .section-view > div > div:last-child, #sequence .gap, #suggestions small) { color: var(--muted); }
 .night-mode a:not(.find) { color: var(--accent); }
 .night-mode :is(summary, #library summary, #planFiles summary, #focus-layer, #candidate,
   #status, #angles, #result, #common, #measurement legend, #sequence strong, #libraryStatus,
-  #clear, #availability button, #views .matched) { color: var(--accent); }
+  #clear, #availability button, #views .matched, #localTime) { color: var(--accent); }
 .night-mode .planStorage [role=status]:not(:empty) { color: var(--accent); }
 .night-mode :is(#excluded, #access .short, #views strong, #problem, #targetProblem, .fieldError, .planStorage [role=status].error,
-  #result.error, #libraryStatus.error, #light.warn) { color: var(--error); }
+  #result.error, #libraryStatus.error, #light.warn, #dates #dateError, #sequence > b,
+  #location span, #skyNow small, #skyExcluded li span:last-child) { color: var(--error); }
 .night-mode .find:not([hidden]) { background: var(--accent); color: #102c34; }
 .night-mode button:not([aria-pressed], :where(#grid *, .leaflet-marker-icon, #depthPlot *, .depth-pin *)) {
   background: var(--accent);
@@ -157,6 +169,15 @@ body main button:disabled:not(#grid *, .leaflet-marker-icon) {
 }
 .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
 .leaflet-container .leaflet-control-scale-line { white-space: normal; }
+.night-mode :is(#geo, #placeMap, #roofMap, #shapeMap, #depth) :is(
+  .leaflet-control-zoom a, .leaflet-control-attribution, .leaflet-control-scale-line) {
+  background: var(--panel);
+  color: var(--ink-text);
+  border-color: var(--edge);
+}
+.night-mode :is(#geo, #placeMap, #roofMap, #shapeMap, #depth) .leaflet-control-attribution a {
+  color: var(--accent);
+}
 #geo .degree { font-size: .875rem; }
 .night-mode #key span:last-child::before { background-color: #c298ff; }
 .night-mode #layers svg, .night-mode .legend span:not(#status)::before { filter: brightness(2.5); }
