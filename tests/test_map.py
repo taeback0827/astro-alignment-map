@@ -125,7 +125,10 @@ class MapTests(unittest.TestCase):
     def test_night_display_preserves_pin_and_plan(self):
         self.lake()
         self.minute(15)
+        self.q('[data-site="lot"]').press("Enter")
+        expect(self.q("#location")).to_contain_text("공터")
         self.q('[data-site="deck"]').click()
+        expect(self.q("#pin")).to_have_attribute("transform", "translate(500,380)")
         night = self.page.get_by_role("button", name="야간 표시", exact=True)
         light = self.q("body").evaluate("el => getComputedStyle(el).backgroundColor")
         night.press("Space")
@@ -133,6 +136,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("body")).not_to_have_css("background-color", light)
         expect(self.q("#minute")).to_have_value("15")
         expect(self.q("#location")).to_contain_text("전망대")
+        expect(self.q("#pin")).to_have_attribute("transform", "translate(500,380)")
         self.settings()
         expect(night).to_have_attribute("aria-pressed", "true")
         self.q("#overlap").click()
