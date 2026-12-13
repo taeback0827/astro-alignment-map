@@ -23,8 +23,10 @@
       </nav>
       <h1>산·건물 촬영지 찾기</h1>
     </header>
+    <div class="planStorage">
     <details id="planFiles">
       <summary>촬영 계획 파일 · 내보내기와 가져오기</summary>
+      <p>파일을 가져오면 기기에 새 사본이 생깁니다. 기존 저장본은 그대로 남습니다.</p>
       <p class="hint">전경 이름과 좌표가 포함됩니다. 파일을 공유하기 전에 확인하세요.</p>
       <div class="tools">
         <button id="exportPlan" type="button">JSON 내보내기</button>
@@ -33,7 +35,7 @@
       </div>
       <p id="fileStatus" role="status"></p>
       <div id="filePreview" hidden>
-        <h2>변경 내용 미리보기</h2>
+        <h2 tabindex="-1">현재 계획 → 파일 사본</h2>
         <ul id="fileChanges"></ul>
         <p id="fileNotice"></p>
         <div class="tools">
@@ -44,20 +46,26 @@
     </details>
     <details id="library">
       <summary>기기에 저장한 촬영 계획</summary>
-      <p>편집 중인 계획은 자동 저장됩니다. 아래 목록은 직접 저장할 때만 바뀝니다.</p>
+      <p>편집 내용은 자동 저장됩니다. 새로 저장하면 목록에 별도 계획이 추가됩니다.</p>
       <div class="tools">
         <label>계획 이름<input id="planName" maxlength="60" autocomplete="off"></label>
         <button id="saveNew">현재 계획 새로 저장</button>
       </div>
-      <div class="tools" id="planActions" hidden>
-        <label>저장한 계획<select id="savedPlans"></select></label>
-        <button id="openPlan">열기</button>
-        <button id="copyPlan">복제</button>
-        <button id="renamePlan">이름 변경</button>
-        <button id="replacePlan">현재 내용으로 덮어쓰기</button>
+      <div id="planActions" hidden>
+        <div class="tools">
+          <label>저장한 계획<select id="savedPlans"></select></label>
+          <button id="openPlan">열기</button>
+          <button id="copyPlan">복제</button>
+          <button id="renamePlan">이름 변경</button>
+        </div>
+        <div class="tools replace">
+          <p id="replaceNotice"><strong id="replaceTarget"></strong><br>이 저장본의 내용을 현재 편집 내용으로 바꿉니다. 이전 내용은 사라집니다.</p>
+          <button id="replacePlan" aria-describedby="replaceNotice">현재 내용으로 덮어쓰기</button>
+        </div>
       </div>
       <p id="libraryStatus" role="status"></p>
     </details>
+    </div>
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">
         <h2 id="optionsTitle" tabindex="-1">전경 선택</h2>
