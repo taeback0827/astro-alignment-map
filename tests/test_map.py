@@ -185,6 +185,40 @@ class MapTests(unittest.TestCase):
         expect(night).to_have_attribute("aria-pressed", "false")
         expect(self.q("#survey")).to_be_visible()
 
+    def test_one_filled_button_and_checked_toggles(self):
+        count = """() => [...document.querySelectorAll('button, a.find')].filter(el => {
+            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            const bg = s.backgroundColor.match(/[\\d.]+/g).map(Number);
+            const page = getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).map(Number);
+            const lum = c => c.slice(0, 3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            const [hi, lo] = [lum(bg), lum(page)].sort((a, b) => b - a);
+            return r.width && !el.disabled && !el.closest('#map, #grid, dialog:not([open])') && (bg[3] ?? 1) === 1
+                && (hi + .05) / (lo + .05) >= 3;
+        }).map(el => el.textContent.trim())"""
+        night = self.page.get_by_role("button", name="야간 표시", exact=True)
+        self.lake()
+        for _ in range(2):
+            self.assertEqual(self.page.evaluate(count), ["새 촬영 계획 시작"])
+            spot = self.q("#spot-mode")
+            self.assertEqual(spot.evaluate("el => getComputedStyle(el, '::before').content"), '"✓ " / ""')
+            expect(spot).to_have_css("box-shadow", "none")
+            expect(self.q("#time-mode")).to_have_css("box-shadow", "none")
+            expect(self.q('.site-header [aria-current]')).to_have_css("box-shadow", "none")
+            night.click()
+        width = "el => el.getBoundingClientRect().width"
+        pressed = self.q("#spot-mode").evaluate(width)
+        self.q("#time-mode").click()
+        expect(self.q("#spot-mode")).to_have_attribute("aria-pressed", "false")
+        self.assertEqual(self.q("#spot-mode").evaluate(width), pressed)
+        self.settings()
+        self.assertEqual(self.page.evaluate(count), ["시간별 촬영지 계산"])
+        self.q("#calculate").click()
+        expect(self.q("#fixCandidate")).to_be_enabled()
+        self.assertEqual(self.page.evaluate(count), ["이 후보 고정"])
+        night.click()
+        self.assertEqual(self.page.evaluate(count), ["이 후보 고정"])
+
     def test_lake_polygons_and_recommendations(self):
         self.lake()
         for frame in self.data["frames"]:
