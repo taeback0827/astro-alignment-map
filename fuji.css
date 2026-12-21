@@ -14,15 +14,22 @@ form button, #sampling button { width: auto; max-width: 100%; padding: 8px 16px;
 #survey > form label:not([hidden]) { flex-direction: column; align-items: start; }
 #survey > form select, #samplePicker select, #fine select { margin: 0; }
 #survey :is(select, input, button):focus-visible { outline: 3px solid #153a40; outline-offset: 3px; }
+#survey { margin-top: 16px; }
 #phase { margin-top: 10px; }
 #phase input[type="number"] { width: 5em; padding: 6px; font: inherit; }
+#phase .tools > label:not([hidden]) {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0;
+}
+#phase .tools > label:has(input[type="checkbox"]):not([hidden]) { flex-wrap: nowrap; }
+#phase input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; }
+#phase .tools select { margin: 0; }
 form label { max-width: 100%; }
 form select { max-width: 100%; }
 select { width: auto; margin-left: auto; min-height: 44px; }
 .scale { justify-content: space-between; margin: 16px 0 8px; color: #465f62; font-size: 14px; }
 #summary { text-align: left; line-height: 1.6; }
 #grid { display: grid; grid-template-columns: repeat(11, 1fr); overflow: hidden; border-radius: 14px 14px 0 0; }
-#grid button { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 0; display: grid; place-items: center; }
+#grid button { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 0; display: grid; place-items: center; background: var(--cell); }
 #survey #grid button:focus-visible { outline-offset: -3px; outline-style: dashed; }
 #samplePicker { padding: 16px; background: white; }
 #samplePicker .tools { gap: 16px; font-size: 16px; }
@@ -45,7 +52,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #verdict { background: white; line-height: 1.45; word-break: keep-all; font-variant-numeric: tabular-nums; }
 #verdict:has(#clear:enabled) {
   position: sticky; top: 0; z-index: 4; padding-block: 4px 10px;
-  border-bottom: 2px solid #00655f; margin-bottom: 16px;
+  border-bottom: 1px solid #b7cdca; margin-bottom: 16px;
   max-height: 52vh; overflow: auto;
 }
 #verdict:has(#clear:disabled) .selection { display: none; }
@@ -139,7 +146,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 }
 #depth { margin: 16px auto; max-width: 740px; text-align: left; }
 #references { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
-#references section { padding: 14px; border: 1px solid #b9ceca; border-radius: 10px; background: white; }
+#references section { padding: 14px; border-radius: 10px; background: #eef7f6; }
 #references h4 { margin: 0 0 10px; }
 #references p { margin-bottom: 0; line-height: 1.6; }
 #references input[type=number] { width: 5em; }
@@ -266,4 +273,41 @@ select { width: auto; margin-left: auto; min-height: 44px; }
   #survey > form label:not([hidden]), #survey > form :is(input, select, button) { width: 100%; }
   form input { width: 5.5em; }
   header { flex-wrap: wrap; gap: 0; }
+  #phase .tools {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px;
+  }
+  #phase .tools > label:not([hidden]) { grid-column: 1 / -1; }
+  #phase .tools > label:has(#phaseMin):not([hidden]),
+  #phase .tools > label:has(#phaseMax):not([hidden]) {
+    grid-column: span 1; display: grid; gap: 4px; align-items: start;
+  }
+  #phase .tools > label:has(#trend):not([hidden]) { display: grid; gap: 4px; align-items: start; }
+  #phase .tools > label:has(input[type="checkbox"]):not([hidden]) {
+    display: flex; flex-wrap: nowrap; align-items: center;
+  }
+  #phase .tools input[type="number"], #phase .tools select { width: 100%; }
 }
+
+.night-mode #grid button { background: var(--cell-night); }
+.night-mode :is(form input, form select, #phase input[type=number], #shootingDirection, #accessEvidence, #fixed, #references) :is(input, select),
+.night-mode form :is(input, select) {
+  color: var(--ink-text);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode form input::placeholder { color: var(--muted); }
+.night-mode :is(#shootingDirection, #accessEvidence, #fixed) button:disabled {
+  color: var(--muted);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode :is(#shootingDirection, #measurement) { border-color: var(--edge); }
+.night-mode #depthMap { background: #101c21; }
+.night-mode :is(.directionPlots canvas, #depthPlot) { filter: invert(1) hue-rotate(180deg); }
+.night-mode #references section { background: var(--soft); }
+.night-mode :is(#comparison [name=cancel], #comparison [data-axis], #depth [data-depth]) {
+  color: var(--accent);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode #depth .leaflet-control-attribution { background: var(--panel); }

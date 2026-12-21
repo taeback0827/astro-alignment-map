@@ -1,0 +1,565 @@
+{
+ "url": "/fuji.html",
+ "overflowX": 0,
+ "height": 5133,
+ "night": true,
+ "focused": "button",
+ "smallTargets": [
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "a「Leaflet」",
+   "w": 60,
+   "h": 16
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [
+  {
+   "el": "#wall",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "#bearing",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "#spread",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "#skyRatio",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "#skyGap",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  }
+ ],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "button「구역 이동」",
+  "button「선택 교체」",
+  "button「날짜 추가」",
+  "#checkDates",
+  "#useView",
+  "#clearAccess",
+  "#play",
+  "#refine",
+  "#editPhoto",
+  "#scan",
+  "#add-site"
+ ],
+ "bright": [
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "button「2026-12-20」 rgb(237, 240, 239)",
+  "#orbit rgb(255, 255, 255)",
+  "#wall rgb(255, 255, 255)",
+  "#bearing rgb(255, 255, 255)",
+  "#spread rgb(255, 255, 255)",
+  "#accessFile rgb(255, 255, 255)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "button rgb(212, 225, 219)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "#depthMap rgb(230, 239, 236)",
+  "#skyRatio rgb(255, 255, 255)",
+  "#skyGap rgb(255, 255, 255)"
+ ]
+}

@@ -210,7 +210,7 @@
         <p id="areaSelection" role="status"></p>
         <div class="tools">
           <button id="areaCancel">취소</button>
-          <button id="areaApply">확정</button>
+          <button id="areaApply" class="primary">확정</button>
         </div>
       </footer>
     </dialog>
@@ -312,7 +312,7 @@
         </fieldset>
         <p id="result" role="status"></p>
         <p id="lastCard" class="hint" role="status" hidden></p>
-        <button id="calculate" type="submit">시간별 촬영지 계산</button>
+        <button id="calculate" class="primary" type="submit">시간별 촬영지 계산</button>
         <div id="shapeResults" class="tools"></div>
         <p id="problem" role="alert"></p>
       </section>
@@ -353,7 +353,7 @@
       </header>
       <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
       <p id="summary"></p>
-      <details id="dates"></details>
+      <details id="dates"><summary>여러 날짜와 촬영 방향</summary></details>
       <div class="dateFields">
         <button id="cancelDates" hidden>날짜 탐색 취소</button>
         <span id="dateProgress" role="status"></span>
@@ -389,7 +389,7 @@
       <div id="candidate"></div>
       <div id="forecastStatus" role="status"></div>
       <div class="tools">
-        <button id="fixCandidate">이 후보 고정</button>
+        <button id="fixCandidate" class="primary">이 후보 고정</button>
         <button id="nextMatch">다음 후보 시각</button>
         <button id="unfix" hidden>고정 해제</button>
       </div>
@@ -504,7 +504,7 @@
       <p id="placePicked" role="status"></p>
       <div class="tools">
         <button id="cancelPlace">취소</button>
-        <button id="applyPlace" disabled>이 위치로 확정</button>
+        <button id="applyPlace" class="primary" disabled>이 위치로 확정</button>
       </div>
     </footer>
   </dialog>

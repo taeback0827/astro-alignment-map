@@ -1,0 +1,40 @@
+{
+ "url": "/fuji.html",
+ "overflowX": 0,
+ "height": 4360,
+ "night": false,
+ "focused": "button",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 60,
+   "h": 16
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "button「구역 이동」",
+  "button「선택 교체」",
+  "#checkDates",
+  "#sample",
+  "#useView",
+  "#usePin",
+  "#applyDirection",
+  "#clearAccess",
+  "#pinSample",
+  "#play",
+  "#refine",
+  "button「고정 위치에서 비교」",
+  "#editPhoto",
+  "#centerRay",
+  "#cancelDepth",
+  "#saveCard",
+  "#scan",
+  "#add-site"
+ ],
+ "bright": []
+}
