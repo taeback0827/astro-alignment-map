@@ -1,0 +1,45 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 2150,
+ "night": false,
+ "focused": "button「하늘 조건 해제」",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  }
+ ],
+ "smallText": [
+  {
+   "el": "#leaflet-tooltip-68",
+   "px": 12
+  },
+  {
+   "el": "#leaflet-tooltip-128",
+   "px": 12
+  }
+ ],
+ "lowContrast": [
+  {
+   "el": "#leaflet-tooltip-68",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [],
+ "stripes": [
+  "#pinText",
+  "#tileNote"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「선택 교체」",
+  "#animate",
+  "#terrain",
+  "#clearAccess",
+  "button「촬영지 고정」"
+ ],
+ "bright": []
+}

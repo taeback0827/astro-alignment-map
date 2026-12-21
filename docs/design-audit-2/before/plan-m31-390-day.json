@@ -1,0 +1,19 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 4302,
+ "night": false,
+ "focused": "body「촬영 계획\n        후지」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#saveNew",
+  "#resetFront",
+  "#calculate"
+ ],
+ "bright": []
+}

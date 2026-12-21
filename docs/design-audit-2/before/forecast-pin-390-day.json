@@ -1,0 +1,45 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 1990,
+ "night": false,
+ "focused": "#fixCandidate",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  }
+ ],
+ "smallText": [
+  {
+   "el": "#leaflet-tooltip-49",
+   "px": 12
+  },
+  {
+   "el": "#leaflet-tooltip-90",
+   "px": 12
+  }
+ ],
+ "lowContrast": [
+  {
+   "el": "#leaflet-tooltip-49",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [],
+ "stripes": [
+  "#pinText",
+  "#tileNote"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「선택 교체」",
+  "#animate",
+  "#terrain",
+  "#clearAccess",
+  "button「촬영지 고정」"
+ ],
+ "bright": []
+}

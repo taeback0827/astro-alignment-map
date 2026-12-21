@@ -1,0 +1,80 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 1959,
+ "night": true,
+ "focused": "#clock",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  }
+ ],
+ "smallText": [
+  {
+   "el": "#leaflet-tooltip-49",
+   "px": 12
+  },
+  {
+   "el": "#leaflet-tooltip-84",
+   "px": 12
+  }
+ ],
+ "lowContrast": [
+  {
+   "el": "div.leaflet-marker-icon「138.9400°」",
+   "ratio": 2.54,
+   "need": 4.5
+  },
+  {
+   "el": "div.leaflet-marker-icon「35.3250°」",
+   "ratio": 2.54,
+   "need": 4.5
+  },
+  {
+   "el": "div.leaflet-marker-icon「35.3300°」",
+   "ratio": 2.54,
+   "need": 4.5
+  },
+  {
+   "el": "#leaflet-tooltip-49",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [
+  {
+   "el": "#departure",
+   "ratio": 2.42,
+   "border": "rgb(71, 109, 112)"
+  },
+  {
+   "el": "#setupMinutes",
+   "ratio": 2.42,
+   "border": "rgb(71, 109, 112)"
+  }
+ ],
+ "stripes": [
+  "#pinText",
+  "#tileNote"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「선택 교체」",
+  "button「날짜 추가」",
+  "#animate",
+  "#terrain",
+  "#clearAccess",
+  "button「촬영지 고정」"
+ ],
+ "bright": [
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "button「2026-12-20」 rgb(237, 240, 239)",
+  "#leaflet-tooltip-49 rgb(255, 255, 255)",
+  "#leaflet-tooltip-84 rgb(255, 255, 255)"
+ ]
+}

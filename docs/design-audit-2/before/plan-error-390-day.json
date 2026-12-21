@@ -1,0 +1,19 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 3952,
+ "night": false,
+ "focused": "input",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#saveNew",
+  "#resetFront",
+  "#calculate"
+ ],
+ "bright": []
+}

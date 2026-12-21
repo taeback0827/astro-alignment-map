@@ -1,0 +1,164 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 2074,
+ "night": true,
+ "focused": "#placeQuery",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 60,
+   "h": 16
+  },
+  {
+   "el": "a「OpenStreetMap co」",
+   "w": 176,
+   "h": 16
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [
+  {
+   "el": "#searchMode",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「산 정상\n           」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「달\n            M3」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「함께 설정좌우·상하 따로」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「중심 정렬\n          」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "#pointName",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "#placeQuery",
+   "ratio": 2.67,
+   "border": "rgb(83, 115, 117)"
+  },
+  {
+   "el": "#placeKind",
+   "ratio": 2.67,
+   "border": "rgb(83, 115, 117)"
+  },
+  {
+   "el": "#placeHeight",
+   "ratio": 2.67,
+   "border": "rgb(83, 115, 117)"
+  }
+ ],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#resetFront",
+  "#calculate",
+  "button「찾기」"
+ ],
+ "bright": [
+  "input rgb(255, 255, 255)",
+  "#applyPlace rgb(228, 235, 235)"
+ ]
+}

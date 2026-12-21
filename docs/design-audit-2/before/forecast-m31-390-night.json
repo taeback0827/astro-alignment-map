@@ -1,0 +1,76 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 2586,
+ "night": true,
+ "focused": "button「하늘 조건 해제」",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  }
+ ],
+ "smallText": [
+  {
+   "el": "#leaflet-tooltip-50",
+   "px": 12
+  },
+  {
+   "el": "#leaflet-tooltip-75",
+   "px": 12
+  }
+ ],
+ "lowContrast": [
+  {
+   "el": "div.leaflet-marker-icon「138.8250°」",
+   "ratio": 2.54,
+   "need": 4.5
+  },
+  {
+   "el": "div.leaflet-marker-icon「35.2950°」",
+   "ratio": 2.54,
+   "need": 4.5
+  },
+  {
+   "el": "#leaflet-tooltip-50",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [
+  {
+   "el": "#departure",
+   "ratio": 2.42,
+   "border": "rgb(71, 109, 112)"
+  },
+  {
+   "el": "#setupMinutes",
+   "ratio": 2.42,
+   "border": "rgb(71, 109, 112)"
+  }
+ ],
+ "stripes": [
+  "#pinText",
+  "#tileNote"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「선택 교체」",
+  "button「날짜 추가」",
+  "#animate",
+  "#terrain",
+  "#clearAccess",
+  "button「촬영지 고정」",
+  "button「01:16–01:18」"
+ ],
+ "bright": [
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "button「2026-12-19」 rgb(237, 240, 239)",
+  "#leaflet-tooltip-50 rgb(255, 255, 255)",
+  "#leaflet-tooltip-75 rgb(255, 255, 255)"
+ ]
+}

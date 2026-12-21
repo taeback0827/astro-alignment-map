@@ -1,0 +1,43 @@
+{
+ "url": "/fuji.html",
+ "overflowX": 0,
+ "height": 1122,
+ "night": true,
+ "focused": "body「촬영 계획\n        후지」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [
+  {
+   "el": "#wall",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "#bearing",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  },
+  {
+   "el": "#spread",
+   "ratio": 2.54,
+   "border": "rgb(82, 111, 112)"
+  }
+ ],
+ "stripes": [
+  "p「일본 국토지리원 표고 타일 가」"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「구역 이동」",
+  "#useView",
+  "#clearAccess"
+ ],
+ "bright": [
+  "#orbit rgb(255, 255, 255)",
+  "#wall rgb(255, 255, 255)",
+  "#bearing rgb(255, 255, 255)",
+  "#spread rgb(255, 255, 255)",
+  "#accessFile rgb(255, 255, 255)"
+ ]
+}

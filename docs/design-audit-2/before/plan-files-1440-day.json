@@ -1,0 +1,19 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 2359,
+ "night": false,
+ "focused": "summary「기기에 저장한 촬영 계획」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#saveNew",
+  "#resetFront",
+  "#calculate"
+ ],
+ "bright": []
+}

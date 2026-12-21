@@ -1,0 +1,1002 @@
+{
+ "lake-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-loading-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 1,
+  "bright": 0
+ },
+ "lake-loading-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 1,
+  "bright": 0
+ },
+ "lake-loading-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 1,
+  "bright": 0
+ },
+ "lake-loading-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 1,
+  "bright": 0
+ },
+ "lake-error-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 2,
+  "bright": 0
+ },
+ "lake-error-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 2,
+  "bright": 0
+ },
+ "lake-error-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 2,
+  "bright": 0
+ },
+ "lake-error-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 2,
+  "bright": 0
+ },
+ "lake-focus-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-focus-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-focus-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-focus-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-hover-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-hover-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-hover-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-hover-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-all-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-all-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-all-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-all-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-time-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-time-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-time-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-time-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 6,
+  "bright": 0
+ },
+ "lake-coords-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 5,
+  "bright": 0
+ },
+ "lake-coords-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 2,
+  "stripes": 0,
+  "filled": 8,
+  "bright": 0
+ },
+ "lake-coords-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 5,
+  "bright": 0
+ },
+ "lake-coords-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 2,
+  "stripes": 0,
+  "filled": 8,
+  "bright": 0
+ },
+ "lake-wait-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-wait-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 7,
+  "bright": 0
+ },
+ "lake-wait-390-day": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "lake-wait-390-night": {
+  "overflowX": 0,
+  "smallTargets": 3,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 7,
+  "bright": 0
+ },
+ "plan-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-files-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-files-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-files-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-files-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-place-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "plan-place-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 26,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 2
+ },
+ "plan-place-390-day": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 4,
+  "bright": 0
+ },
+ "plan-place-390-night": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 26,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 2
+ },
+ "plan-error-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-error-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-error-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-error-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-m31-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-m31-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "plan-m31-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 3,
+  "bright": 0
+ },
+ "plan-m31-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 23,
+  "stripes": 0,
+  "filled": 2,
+  "bright": 1
+ },
+ "forecast-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 1,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 1,
+  "lowContrast": 5,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 6,
+  "bright": 6
+ },
+ "forecast-390-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 1,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-390-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 1,
+  "lowContrast": 3,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 6,
+  "bright": 6
+ },
+ "forecast-pin-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-pin-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 6,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 6,
+  "bright": 7
+ },
+ "forecast-pin-390-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-pin-390-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 4,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 6,
+  "bright": 7
+ },
+ "forecast-empty-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-empty-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 6,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 6,
+  "bright": 7
+ },
+ "forecast-empty-390-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-empty-390-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 4,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 6,
+  "bright": 7
+ },
+ "forecast-panels-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 3,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 3,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-panels-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 3,
+  "lowContrast": 6,
+  "edges": 2,
+  "stripes": 3,
+  "filled": 6,
+  "bright": 8
+ },
+ "forecast-panels-390-day": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 3,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 3,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-panels-390-night": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 3,
+  "lowContrast": 4,
+  "edges": 2,
+  "stripes": 3,
+  "filled": 6,
+  "bright": 8
+ },
+ "forecast-m31-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-m31-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 6,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 7,
+  "bright": 7
+ },
+ "forecast-m31-390-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 2,
+  "filled": 5,
+  "bright": 0
+ },
+ "forecast-m31-390-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 2,
+  "lowContrast": 3,
+  "edges": 2,
+  "stripes": 2,
+  "filled": 7,
+  "bright": 7
+ },
+ "fuji-empty-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "fuji-empty-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "fuji-empty-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "fuji-empty-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "fuji-loading-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 7,
+  "bright": 0
+ },
+ "fuji-loading-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 3,
+  "stripes": 1,
+  "filled": 3,
+  "bright": 5
+ },
+ "fuji-loading-390-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 7,
+  "bright": 0
+ },
+ "fuji-loading-390-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 3,
+  "stripes": 1,
+  "filled": 3,
+  "bright": 5
+ },
+ "fuji-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 8,
+  "bright": 0
+ },
+ "fuji-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 3,
+  "stripes": 1,
+  "filled": 6,
+  "bright": 87
+ },
+ "fuji-390-day": {
+  "overflowX": 0,
+  "smallTargets": 77,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 8,
+  "bright": 0
+ },
+ "fuji-390-night": {
+  "overflowX": 0,
+  "smallTargets": 77,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 3,
+  "stripes": 1,
+  "filled": 6,
+  "bright": 87
+ },
+ "fuji-pin-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 18,
+  "bright": 0
+ },
+ "fuji-pin-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 10,
+  "stripes": 1,
+  "filled": 11,
+  "bright": 95
+ },
+ "fuji-pin-390-day": {
+  "overflowX": 0,
+  "smallTargets": 78,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 18,
+  "bright": 0
+ },
+ "fuji-pin-390-night": {
+  "overflowX": 0,
+  "smallTargets": 78,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 10,
+  "stripes": 1,
+  "filled": 11,
+  "bright": 95
+ },
+ "fuji-details-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 18,
+  "bright": 0
+ },
+ "fuji-details-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 10,
+  "stripes": 1,
+  "filled": 11,
+  "bright": 95
+ },
+ "fuji-details-390-day": {
+  "overflowX": 0,
+  "smallTargets": 78,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 18,
+  "bright": 0
+ },
+ "fuji-details-390-night": {
+  "overflowX": 0,
+  "smallTargets": 78,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 10,
+  "stripes": 1,
+  "filled": 11,
+  "bright": 95
+ },
+ "fuji-error-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 9,
+  "bright": 0
+ },
+ "fuji-error-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 0,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 3,
+  "stripes": 1,
+  "filled": 7,
+  "bright": 87
+ },
+ "fuji-error-390-day": {
+  "overflowX": 0,
+  "smallTargets": 77,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 1,
+  "filled": 9,
+  "bright": 0
+ },
+ "fuji-error-390-night": {
+  "overflowX": 0,
+  "smallTargets": 77,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 3,
+  "stripes": 1,
+  "filled": 7,
+  "bright": 87
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "url": "/",
+ "overflowX": 0,
+ "height": 2066,
+ "night": false,
+ "focused": "#time-mode",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "a.find「새 촬영 계획 시작」",
+  "#play",
+  "#enter-point",
+  "#add-site"
+ ],
+ "bright": []
+}
