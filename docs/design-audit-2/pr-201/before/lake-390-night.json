@@ -1,0 +1,38 @@
+{
+ "url": "/",
+ "overflowX": 0,
+ "height": 2270,
+ "night": true,
+ "focused": "body「촬영 계획\n        후지」",
+ "smallTargets": [
+  {
+   "el": "g「전망대」",
+   "w": 40,
+   "h": 34
+  },
+  {
+   "el": "g「공터 · 접근 미확인」",
+   "w": 110,
+   "h": 28
+  },
+  {
+   "el": "g「통제 구역」",
+   "w": 58,
+   "h": 28
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "a.find「새 촬영 계획 시작」",
+  "#play",
+  "#later",
+  "#enter-point",
+  "#add-site",
+  "#path-info"
+ ],
+ "bright": []
+}
