@@ -468,3 +468,19 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 @media (max-width: 360px) {
   fieldset { grid-template-columns: minmax(0, 1fr); }
 }
+
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor)
+  :is(input:not([type=checkbox], [type=radio], [type=range]), select):not([aria-invalid=true]) {
+  color: var(--ink-text);
+  background-color: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) button:disabled {
+  color: var(--muted);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode #forecast #journey :is(input, select) { border-color: var(--edge); }
+.night-mode #plan input[aria-invalid] { border-color: var(--error); }
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) :focus-visible { outline-color: var(--focus); }
+.night-mode #pointList button[aria-pressed=false] { color: var(--ink-text); border-color: var(--edge); }
