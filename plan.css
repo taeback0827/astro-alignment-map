@@ -504,4 +504,8 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 .night-mode #forecast #journey :is(input, select) { border-color: var(--edge); }
 .night-mode #plan input[aria-invalid] { border-color: var(--error); }
 .night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) :focus-visible { outline-color: var(--focus); }
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) button:not(.primary, :disabled),
+.night-mode #forecast :is(#edit, #previous, #forward, .tools button:not([aria-pressed=true], .primary, :disabled)) {
+  border-color: var(--edge);
+}
 .night-mode #pointList button[aria-pressed=false] { color: var(--ink-text); border-color: var(--edge); }

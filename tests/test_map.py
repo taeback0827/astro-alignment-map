@@ -241,6 +241,32 @@ class MapTests(unittest.TestCase):
         })""")
         self.assertGreaterEqual(min(edges), 3)
 
+    def test_night_secondary_buttons_keep_edges(self):
+        ratio = """el => {
+            const lum = color => color.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            let panel = el.parentElement;
+            while (getComputedStyle(panel).backgroundColor === "rgba(0, 0, 0, 0)") panel = panel.parentElement;
+            const s = getComputedStyle(el), a = lum(s.borderTopColor), b = lum(getComputedStyle(panel).backgroundColor);
+            return [(Math.max(a, b) + .05) / (Math.min(a, b) + .05), lum(s.backgroundColor)];
+        }"""
+        self.settings()
+        self.q('[name="target"]').select_option("M31")
+        self.q('[name="date"]').fill("2026-12-19")
+        self.q('[name="startTime"]').fill("01:17")
+        self.q('[name="toleranceDeg"]').fill("0.25")
+        self.q('[name="focalLengthMm"]').fill("150")
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        self.q("#m31Sky button[aria-pressed]").click()
+        expect(self.q("#skyPass button").first).to_be_visible()
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        for selector in ("#skyPass button", "#previous", "#forward", "#edit"):
+            edge, background = self.q(selector).first.evaluate(ratio)
+            self.assertGreaterEqual(edge, 3, selector)
+            self.assertLess(background, .15, selector)
+
     def test_night_display_preserves_pin_and_plan(self):
         self.lake()
         self.minute(15)
@@ -3440,6 +3466,8 @@ class MapTests(unittest.TestCase):
         with self.page.expect_download(timeout=8000) as download:
             self.q("#saveCard").click()
         card = download.value.path().read_text(encoding="utf-8")
+        self.assertNotRegex(card, r"\d{4}-\d\d-\d\dT[\d:.]+Z")
+        self.assertRegex(card, r"계산 당시 조건 · \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(이 기기 시간\)")
         self.settings()
         expect(self.q("#lastCard")).to_contain_text("저장 당시 조건")
         self.q("[name=focalLengthMm]").fill("300")
