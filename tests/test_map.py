@@ -155,6 +155,23 @@ class MapTests(unittest.TestCase):
         for selector in ("#sampleInfo", "#location", "#sight", "#clear"):
             check_text(selector)
 
+    def test_map_tooltip_size_night_color_and_zoom_alignment(self):
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        tooltip = self.q("#geo .leaflet-tooltip").first
+        expect(tooltip).to_be_visible()
+        self.assertGreaterEqual(
+            tooltip.evaluate("el => parseFloat(getComputedStyle(el).fontSize)"), 14)
+        tops = self.q("#geo .leaflet-control-zoom a").evaluate_all(
+            "items => items.map(a => a.getBoundingClientRect().top)")
+        self.assertEqual(len(tops), 2)
+        self.assertAlmostEqual(tops[0], tops[1], places=1)
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        self.assertNotEqual(
+            tooltip.evaluate("el => getComputedStyle(el).backgroundColor"), "rgb(255, 255, 255)")
+
     def test_night_coordinate_dialog_edges(self):
         self.lake()
         self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")

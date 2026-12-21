@@ -363,6 +363,25 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   font-size: 14px;
   pointer-events: none;
 }
+#geo .leaflet-tooltip {
+  font-size: .875rem;
+  line-height: 1.4;
+}
+.night-mode #geo .degree {
+  color: var(--ink-text);
+  text-shadow: 0 0 3px var(--panel), 0 0 4px var(--panel);
+  filter: invert(1) hue-rotate(180deg);
+}
+.night-mode #geo .leaflet-tooltip {
+  background: var(--panel);
+  color: var(--ink-text);
+  border-color: var(--edge);
+  filter: invert(1) hue-rotate(180deg);
+}
+.night-mode #geo .leaflet-tooltip-top::before { border-top-color: var(--panel); }
+.night-mode #geo .leaflet-tooltip-bottom::before { border-bottom-color: var(--panel); }
+.night-mode #geo .leaflet-tooltip-left::before { border-left-color: var(--panel); }
+.night-mode #geo .leaflet-tooltip-right::before { border-right-color: var(--panel); }
 #key, .scrub { background: white; padding: 12px 16px; }
 #key { gap: 8px 20px; font-size: 14px; }
 #key span { display: inline-flex; gap: 6px; align-items: center; }
@@ -422,6 +441,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #forecast summary { line-height: 1.5; }
 #forecast #clock { accent-color: #00645e; }
 #geo .leaflet-control-zoom { display: flex; gap: 8px; border: 0; }
+#geo .leaflet-control-zoom a + a { margin-top: 0; }
 #geo .leaflet-control-zoom a {
   width: 44px;
   height: 44px;
