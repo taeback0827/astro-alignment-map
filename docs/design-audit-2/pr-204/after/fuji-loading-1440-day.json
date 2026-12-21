@@ -1,0 +1,25 @@
+{
+ "url": "/fuji.html",
+ "overflowX": 0,
+ "height": 1200,
+ "night": false,
+ "focused": "body「촬영 계획\n        후지」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [
+  "p「일본 국토지리원 표고 타일 가」"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「구역 이동」",
+  "#useView",
+  "#useWall",
+  "#usePin",
+  "#applyDirection",
+  "#clearDirection",
+  "#clearAccess"
+ ],
+ "bright": []
+}

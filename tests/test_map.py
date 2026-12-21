@@ -2226,6 +2226,22 @@ class MapTests(unittest.TestCase):
             expect(line).to_contain_text("최초 미확인")
         expect(view).not_to_contain_text("첫 가림")
 
+    def test_fuji_form_labels_and_loading_status(self):
+        self.settings()
+        held = []
+        self.page.route("https://cyberjapandata.gsi.go.jp/**", lambda route: held.append(route))
+        try:
+            self.page.goto(self.root + "fuji.html", wait_until="domcontentloaded")
+            expect(self.q("#dates > summary")).to_have_text("여러 날짜와 촬영 방향")
+            expect(self.q("#dates")).to_have_text("여러 날짜와 촬영 방향")
+            expect(self.page.get_by_text("Details", exact=True)).to_be_hidden()
+            expect(self.page.get_by_label("탐색 시간대")).to_be_visible()
+            expect(self.q("#loadingState")).to_be_visible()
+            expect(self.q("#loadingState")).to_contain_text("표본 77곳")
+        finally:
+            for route in held:
+                route.abort()
+
     def test_second_saddle_stays_fixed_when_view_changes(self):
         tile = FLAT_DEM
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",

@@ -14,8 +14,15 @@ form button, #sampling button { width: auto; max-width: 100%; padding: 8px 16px;
 #survey > form label:not([hidden]) { flex-direction: column; align-items: start; }
 #survey > form select, #samplePicker select, #fine select { margin: 0; }
 #survey :is(select, input, button):focus-visible { outline: 3px solid #153a40; outline-offset: 3px; }
+#survey { margin-top: 16px; }
 #phase { margin-top: 10px; }
 #phase input[type="number"] { width: 5em; padding: 6px; font: inherit; }
+#phase .tools > label:not([hidden]) {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0;
+}
+#phase .tools > label:has(input[type="checkbox"]):not([hidden]) { flex-wrap: nowrap; }
+#phase input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; }
+#phase .tools select { margin: 0; }
 form label { max-width: 100%; }
 form select { max-width: 100%; }
 select { width: auto; margin-left: auto; min-height: 44px; }
@@ -266,6 +273,19 @@ select { width: auto; margin-left: auto; min-height: 44px; }
   #survey > form label:not([hidden]), #survey > form :is(input, select, button) { width: 100%; }
   form input { width: 5.5em; }
   header { flex-wrap: wrap; gap: 0; }
+  #phase .tools {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px;
+  }
+  #phase .tools > label:not([hidden]) { grid-column: 1 / -1; }
+  #phase .tools > label:has(#phaseMin):not([hidden]),
+  #phase .tools > label:has(#phaseMax):not([hidden]) {
+    grid-column: span 1; display: grid; gap: 4px; align-items: start;
+  }
+  #phase .tools > label:has(#trend):not([hidden]) { display: grid; gap: 4px; align-items: start; }
+  #phase .tools > label:has(input[type="checkbox"]):not([hidden]) {
+    display: flex; flex-wrap: nowrap; align-items: center;
+  }
+  #phase .tools input[type="number"], #phase .tools select { width: 100%; }
 }
 
 .night-mode #grid button { background: var(--cell-night); }
