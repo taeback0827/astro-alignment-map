@@ -155,6 +155,30 @@ class MapTests(unittest.TestCase):
         for selector in ("#sampleInfo", "#location", "#sight", "#clear"):
             check_text(selector)
 
+    def test_night_fuji_grid_and_inputs_stay_dark(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.open_map("fuji.html")
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        self.q("#grid button").nth(17).click()
+        lightness = """els => els.map(el => {
+            const c = getComputedStyle(el).backgroundColor.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+            return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+        })"""
+        self.assertLess(max(self.q("#grid button").evaluate_all(lightness)), .15)
+        inputs = self.q(":is(#shootingDirection, #accessEvidence, #fixed, #references) :is(input, select)")
+        self.assertLess(max(inputs.evaluate_all(lightness)), .15)
+        edges = inputs.evaluate_all("""els => els.map(el => {
+            const lum = color => color.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            const a = lum(getComputedStyle(el).borderTopColor), b = lum(getComputedStyle(el).backgroundColor);
+            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        })""")
+        self.assertGreaterEqual(min(edges), 3)
+
     def test_night_display_preserves_pin_and_plan(self):
         self.lake()
         self.minute(15)
@@ -203,6 +227,40 @@ class MapTests(unittest.TestCase):
         for selector in ("#pinText", "#tileNote"):
             self.assertEqual(self.q(selector).evaluate(sides)[:2], ["0px", "0px"], selector)
         self.assertEqual(self.q("#pinText").evaluate("el => getComputedStyle(el, '::before').content"), '"● " / ""')
+
+    def test_one_filled_button_and_checked_toggles(self):
+        count = """() => [...document.querySelectorAll('button, a.find')].filter(el => {
+            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            const bg = s.backgroundColor.match(/[\\d.]+/g).map(Number);
+            const page = getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).map(Number);
+            const lum = c => c.slice(0, 3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            const [hi, lo] = [lum(bg), lum(page)].sort((a, b) => b - a);
+            return r.width && !el.disabled && !el.closest('#map, #grid, dialog:not([open])') && (bg[3] ?? 1) === 1
+                && (hi + .05) / (lo + .05) >= 3;
+        }).map(el => el.textContent.trim())"""
+        night = self.page.get_by_role("button", name="야간 표시", exact=True)
+        self.lake()
+        for _ in range(2):
+            self.assertEqual(self.page.evaluate(count), ["새 촬영 계획 시작"])
+            spot = self.q("#spot-mode")
+            self.assertEqual(spot.evaluate("el => getComputedStyle(el, '::before').content"), '"✓ " / ""')
+            expect(spot).to_have_css("box-shadow", "none")
+            expect(self.q("#time-mode")).to_have_css("box-shadow", "none")
+            expect(self.q('.site-header [aria-current]')).to_have_css("box-shadow", "none")
+            night.click()
+        width = "el => el.getBoundingClientRect().width"
+        pressed = self.q("#spot-mode").evaluate(width)
+        self.q("#time-mode").click()
+        expect(self.q("#spot-mode")).to_have_attribute("aria-pressed", "false")
+        self.assertEqual(self.q("#spot-mode").evaluate(width), pressed)
+        self.settings()
+        self.assertEqual(self.page.evaluate(count), ["시간별 촬영지 계산"])
+        self.q("#calculate").click()
+        expect(self.q("#fixCandidate")).to_be_enabled()
+        self.assertEqual(self.page.evaluate(count), ["이 후보 고정"])
+        night.click()
+        self.assertEqual(self.page.evaluate(count), ["이 후보 고정"])
 
     def test_lake_polygons_and_recommendations(self):
         self.lake()
@@ -1452,6 +1510,8 @@ class MapTests(unittest.TestCase):
         saved = self.page.evaluate("localStorage.shootingPlan")
         self.q('nav a[href="fuji.html"]').click()
         expect(self.q("#summary")).to_contain_text("300 mm", timeout=READY_MS)
+        expect(self.q("#summary")).to_contain_text("UTC+9")
+        expect(self.q("#summary")).not_to_contain_text("Asia/Tokyo")
         self.q('nav a[href="./"]').click()
         expect(self.q(".find")).to_contain_text("이어가기")
         self.q(".find").click()
@@ -2711,7 +2771,7 @@ class MapTests(unittest.TestCase):
         expect(result).to_contain_text("최적 00:41:31", timeout=60000)
         result.get_by_text("시작 00:41:25").click()
         expect(self.q("output[for=minute]")).to_have_text("00:41:25")
-        expect(self.q("#detail")).to_contain_text("2026-12-19T15:41:25.000Z")
+        expect(self.q("#detail")).to_contain_text("2026-12-20 00:41:25")
         self.q("#grid button").nth(18).click()
         expect(result).to_be_empty()
 
@@ -3312,7 +3372,7 @@ class MapTests(unittest.TestCase):
         self.page.set_content(card)
         self.page.emulate_media(media="print")
         for item in ("① 후지 <b>정상</b>", "35.349497°, 138.852756°", "275.998°",
-                     "2026-12-20", "Asia/Tokyo", "시작 00:41 · 최적 00:41 · 종료 00:42",
+                     "2026-12-20", "UTC+9", "시작 00:41 · 최적 00:41 · 종료 00:42",
                      "200 mm", "접근 미확인", "달 중심 시선 통과"):
             expect(self.page.get_by_text(item).first).to_be_visible()
         image = self.page.locator("img")
@@ -3419,7 +3479,9 @@ class MapTests(unittest.TestCase):
         self.q("#grid button").nth(17).click()
         expect(self.q("#location")).to_contain_text("일치")
         expect(self.q("#detail")).to_contain_text("전경 방향 마지막 검사")
-        expect(self.q("#localTime")).to_contain_text("18번 · 00:41 Asia/Tokyo")
+        expect(self.q("#localTime")).to_contain_text("18번 · 00:41")
+        expect(self.q("#localTime")).to_contain_text("UTC+9")
+        expect(self.q("#localTime")).not_to_contain_text("Asia/Tokyo")
         expect(self.q("#sight")).to_contain_text("전경 가림 없음")
         self.q("#centerRay").scroll_into_view_if_needed()
         expect(self.q("#verdict")).to_be_in_viewport()

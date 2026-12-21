@@ -1,3 +1,5 @@
+import { zoneLabel } from "./dates.js";
+
 const key = "lastFieldCard";
 
 // 편집 중인 다른 전경이나 목록 순서는 이 카드의 계산 조건이 아니다.
@@ -90,7 +92,7 @@ small { display: block; color: #395861 }
 @media print { button { display: none } body { padding: 0; font-size: 10pt; color: black } img { max-height: 65mm } }
 </style>
 <button onclick="window.print()">인쇄</button>
-<small>현장 카드 · ${escape(plan.date)} · ${escape(plan.timeZone)}</small>
+<small>현장 카드 · ${escape(plan.date)} · ${escape(zoneLabel(plan.timeZone, new Date(plan.date)))}</small>
 <h1>${escape(name)} · ${escape(target)}</h1>
 <strong>${escape(time)} · ${content("#location")}</strong>
 <p>촬영지 → 전경 · 북쪽에서 시계 방향 ${bearing}</p>
