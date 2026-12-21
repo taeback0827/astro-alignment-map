@@ -2,7 +2,7 @@ import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
-import { dateProgress, dateSearch } from "./dates.js";
+import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
@@ -18,6 +18,14 @@ import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
 
 const $ = selector => document.querySelector(selector);
+
+function localText(timeZone, time) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("sv-SE", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(time).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
 const query = new URLSearchParams(location.search);
 const id = query.has("point") ? Number(query.get("point")) : null;
 const plan = readPlan(id);
@@ -153,7 +161,7 @@ async function load() {
       : shape.rule === "segment" ? `전경 실제 선분 ${shape.segment.start + 1}번 → ${shape.segment.end + 1}번 · ${+(shape.segment.ratio * 100).toFixed(5)}% 고정`
       : shape.rule === "position" ? `전경 윤곽의 왼쪽에서 ${shape.percent}%` : $("#rule").selectedOptions[0].text;
     summary.textContent = (option ? `${pointLabel(option)} · ` : "") +
-      `${plan.date} · ${plan.timeZone} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
+      `${plan.date} · ${zoneLabel(plan.timeZone, day[0]?.time ?? new Date(plan.date))} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (좌우 ±${limits.x}° · 상하 ±${limits.y}°) · ` +
       `${reference} · 반경 ${plan.radiusKm} km`;
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
@@ -669,7 +677,7 @@ async function load() {
   };
   const photoAxes = `기울기 ${plan.rollDeg ?? 0}° (카메라 시계 방향 +) · 좌우·상하는 수평 구도 기준(오른쪽·위 +) · 흰 점선은 고도 0°`;
   const compare = comparison(slider, pause, label,
-    () => `${plan.date} · ${plan.timeZone} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
+    () => `${plan.date} · ${zoneLabel(plan.timeZone, day[0]?.time ?? new Date(plan.date))} · 센서 ${width} × ${heightMm} mm · ${focal} mm · ` +
     `${photoAxes} · 전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
     (moon ? "회색 테두리는 전체 원반, 금색 호는 밝은 가장자리, 흰 선은 명암 경계입니다. " :
       plan.target === "custom" ? (plan.majorArcmin ? "입력한 타원을 표시합니다. " : "점으로 표시합니다. ") :
@@ -1006,7 +1014,9 @@ async function load() {
     dot.tabIndex = -1;
     dot.onfocus = () => pointTo(i);
     const shade = Math.max(55, 98 - site.ground / 70);
-    dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
+    // 야간에도 짙을수록 높은 지형이 되도록 명도 순서를 유지한 채 어둡게 옮긴다.
+    dot.style.setProperty("--cell", Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec");
+    dot.style.setProperty("--cell-night", Number.isFinite(shade) ? `hsl(150 18% ${12 + (shade - 55) / 2}%)` : "#2b3a3f");
     dot.onclick = () => {
       pause();
       if (cursor !== i) pointTo(i);
@@ -1368,7 +1378,7 @@ async function load() {
       }
     }
     scan.hidden = !moon || !site;
-    $("#localTime").textContent = site ? `고정 ${selected + 1}번 · ${label(m)} ${plan.timeZone}` : "";
+    $("#localTime").textContent = site ? `고정 ${selected + 1}번 · ${label(m)} ${zoneLabel(plan.timeZone, day[m].time)}` : "";
     $("#sight").textContent = sections
       ? `전경 ${obstruction(sections[0])} · ${target} 중심 ${obstruction(sections[1])}`
       : site && !roof ? "전경·천체 시선 미확인" : "";
@@ -1390,7 +1400,7 @@ async function load() {
         (sky ? "\n" + clearance(target, sky) : "") + "\n" + buildingText(r.buildings, site, r);
       $("#detail").textContent = `전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
-        `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${day[m].time.toISOString()}`;
+        `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${localText(plan.timeZone, day[m].time)}`;
       if (moon || plan.shape) $("#detail").textContent += ` · ${errors(r, r.anchor ?? site)}`;
       if (site.point) $("#detail").textContent += ` · 기준점 ${site.point.latitude.toFixed(6)}, ${site.point.longitude.toFixed(6)} / ${site.point.z.toFixed(roof ? 3 : 2)}\u00a0m`;
       const trace = r.trace ?? site.trace;

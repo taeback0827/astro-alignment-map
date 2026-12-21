@@ -1,3 +1,21 @@
+// 시간대 기계 이름 대신 한국어 이름과 UTC 차이를 함께 보여 준다.
+export function zoneLabel(timeZone, date = new Date()) {
+  try {
+    const parts = (type) => new Intl.DateTimeFormat("ko-KR", { timeZone, timeZoneName: type })
+      .formatToParts(date).find(part => part.type === "timeZoneName")?.value;
+    const name = parts("longGeneric");
+    const offset = parts("longOffset") ?? "";
+    const match = offset.match(/^(?:GMT|UTC)(?:([+\-\u2212])(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?)?$/);
+    if (!match) return name || timeZone;
+    const [, sign = "+", hour = "0", minute = "00", second = "00"] = match;
+    const tail = second !== "00" ? `:${minute}:${second}` : minute !== "00" ? `:${minute}` : "";
+    const utc = `UTC${sign === "-" || sign === "\u2212" ? "-" : "+"}${Number(hour)}${tail}`;
+    return name && !/^(?:GMT|UTC)/.test(name) ? `${name} (${utc})` : utc;
+  } catch {
+    return timeZone;
+  }
+}
+
 export function dateProgress(dates, completed) {
   const remaining = dates.slice(completed);
   return `날짜 ${completed}/${dates.length}일 완료` +
