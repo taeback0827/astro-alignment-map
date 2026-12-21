@@ -172,6 +172,34 @@ class MapTests(unittest.TestCase):
         self.assertNotEqual(
             tooltip.evaluate("el => getComputedStyle(el).backgroundColor"), "rgb(255, 255, 255)")
 
+    def test_night_plan_input_edges_and_focus(self):
+        ratio = """(el, prop) => {
+            const lum = color => color.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            let panel = el.parentElement;
+            while (getComputedStyle(panel).backgroundColor === "rgba(0, 0, 0, 0)") panel = panel.parentElement;
+            const a = lum(getComputedStyle(el)[prop]), b = lum(getComputedStyle(panel).backgroundColor);
+            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        }"""
+        self.settings()
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        fields = self.q("#plan :is(input:not([type=checkbox]), select):visible")
+        self.assertGreater(fields.count(), 10)
+        for i in range(fields.count()):
+            self.assertGreaterEqual(fields.nth(i).evaluate(ratio, "borderTopColor"), 3, i)
+        lens = self.q('[name="focalLengthMm"]')
+        lens.fill("0")
+        self.q("#calculate").click()
+        expect(lens).to_have_attribute("aria-invalid", "true")
+        self.assertGreaterEqual(lens.evaluate(ratio, "borderTopColor"), 3)
+        lens.focus()
+        self.assertGreaterEqual(lens.evaluate(ratio, "outlineColor"), 3)
+        lens.fill("200")
+        self.q("#calculate").click()
+        for selector in ("#departure", "#setupMinutes"):
+            self.assertGreaterEqual(self.q(selector).evaluate(ratio, "borderTopColor"), 3, selector)
+
     def test_night_fuji_grid_and_inputs_stay_dark(self):
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
