@@ -22,7 +22,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .scale { justify-content: space-between; margin: 16px 0 8px; color: #465f62; font-size: 14px; }
 #summary { text-align: left; line-height: 1.6; }
 #grid { display: grid; grid-template-columns: repeat(11, 1fr); overflow: hidden; border-radius: 14px 14px 0 0; }
-#grid button { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 0; display: grid; place-items: center; }
+#grid button { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 0; display: grid; place-items: center; background: var(--cell); }
 #survey #grid button:focus-visible { outline-offset: -3px; outline-style: dashed; }
 #samplePicker { padding: 16px; background: white; }
 #samplePicker .tools { gap: 16px; font-size: 16px; }
@@ -139,7 +139,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 }
 #depth { margin: 16px auto; max-width: 740px; text-align: left; }
 #references { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
-#references section { padding: 14px; border: 1px solid #b9ceca; border-radius: 10px; background: white; }
+#references section { padding: 14px; border-radius: 10px; background: #eef7f6; }
 #references h4 { margin: 0 0 10px; }
 #references p { margin-bottom: 0; line-height: 1.6; }
 #references input[type=number] { width: 5em; }
@@ -267,3 +267,27 @@ select { width: auto; margin-left: auto; min-height: 44px; }
   form input { width: 5.5em; }
   header { flex-wrap: wrap; gap: 0; }
 }
+
+.night-mode #grid button { background: var(--cell-night); }
+.night-mode :is(form input, form select, #phase input[type=number], #shootingDirection, #accessEvidence, #fixed, #references) :is(input, select),
+.night-mode form :is(input, select) {
+  color: var(--ink-text);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode form input::placeholder { color: var(--muted); }
+.night-mode :is(#shootingDirection, #accessEvidence, #fixed) button:disabled {
+  color: var(--muted);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode :is(#shootingDirection, #measurement) { border-color: var(--edge); }
+.night-mode #depthMap { background: #101c21; }
+.night-mode :is(.directionPlots canvas, #depthPlot) { filter: invert(1) hue-rotate(180deg); }
+.night-mode #references section { background: var(--soft); }
+.night-mode :is(#comparison [name=cancel], #comparison [data-axis], #depth [data-depth]) {
+  color: var(--accent);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.night-mode #depth .leaflet-control-attribution { background: var(--panel); }

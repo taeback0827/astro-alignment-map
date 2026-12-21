@@ -155,6 +155,30 @@ class MapTests(unittest.TestCase):
         for selector in ("#sampleInfo", "#location", "#sight", "#clear"):
             check_text(selector)
 
+    def test_night_fuji_grid_and_inputs_stay_dark(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.open_map("fuji.html")
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        self.q("#grid button").nth(17).click()
+        lightness = """els => els.map(el => {
+            const c = getComputedStyle(el).backgroundColor.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+            return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+        })"""
+        self.assertLess(max(self.q("#grid button").evaluate_all(lightness)), .15)
+        inputs = self.q(":is(#shootingDirection, #accessEvidence, #fixed, #references) :is(input, select)")
+        self.assertLess(max(inputs.evaluate_all(lightness)), .15)
+        edges = inputs.evaluate_all("""els => els.map(el => {
+            const lum = color => color.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            const a = lum(getComputedStyle(el).borderTopColor), b = lum(getComputedStyle(el).backgroundColor);
+            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        })""")
+        self.assertGreaterEqual(min(edges), 3)
+
     def test_night_display_preserves_pin_and_plan(self):
         self.lake()
         self.minute(15)
