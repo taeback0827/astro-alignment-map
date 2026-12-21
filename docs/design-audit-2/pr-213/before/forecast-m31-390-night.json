@@ -1,0 +1,30 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 2586,
+ "night": true,
+ "focused": "button「하늘 조건 해제」",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [
+  {
+   "el": "#leaflet-tooltip-50",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#fixCandidate",
+  "button「01:16–01:18」"
+ ],
+ "bright": []
+}
