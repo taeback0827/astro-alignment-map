@@ -242,7 +242,7 @@ main { width: min(94%, 1060px); }
   overflow: auto;
   padding: 16px;
   background: white;
-  border: 2px solid #00645e;
+  border: 1px solid #b7cdca;
   border-radius: 12px;
   box-shadow: 0 4px 20px #153a4033;
   word-break: keep-all;
@@ -390,10 +390,11 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #pinCompare { margin-top: 14px; padding: 1px 16px; background: white; border-radius: 12px; }
 #compareRows > div { border-top: 1px solid #deebe8; padding-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; word-break: keep-all; }
 #compareRows strong { min-width: 7em; color: #274951; }
+#forecast #pinText::before { content: "● " / ""; color: #6a2ead; }
 #forecast #pinText {
   margin: 16px 0;
   padding: 12px 16px;
-  border-left: 4px solid #6a2ead;
+  border-radius: 8px;
   background: white;
   font-size: 1rem;
   line-height: 1.6;
