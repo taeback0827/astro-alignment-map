@@ -47,7 +47,6 @@ a, #angles, #result { color: #00645e; }
 :is(#placeDialog, #areaEditor, #roofs) p, #roofTime { font-size: 1rem; }
 #placeDialog .hint, #areaDetails p, :is(#placeDialog, #areaEditor, #roofs) label { font-size: .875rem; }
 #placeMap, #roofMap { min-height: 12rem; }
-:is(#areaEditor, #roofs) button[aria-pressed=true] { text-decoration: underline; text-underline-offset: .2em; }
 #yawDegrees { font-size: 1rem; min-width: 4ch; }
 :is(#placeMap, #roofMap) .leaflet-control-zoom {
   display: grid; gap: 8px; border: 0; box-shadow: none;
@@ -82,7 +81,7 @@ a, #angles, #result { color: #00645e; }
 #areaEditor input[type=checkbox], #roofs input[type=checkbox] { width: 20px; height: 20px; }
 #roofs label:has(#pickArea) { margin: 16px 0; }
 #areaEditor .pickerBody .tools { margin-top: 16px; }
-#areaEditor button[aria-pressed=true], #areaEditor #areaApply:enabled { color: white; background: #006760; }
+#areaEditor #areaApply:enabled { color: white; background: #006760; }
 .areaViews { display: grid; grid-template-columns: 3fr 5fr; gap: 16px; margin-top: 16px; }
 .areaViews canvas { width: 100%; min-width: 0; border-radius: 8px; }
 @media (max-width: 640px) {
@@ -91,7 +90,6 @@ a, #angles, #result { color: #00645e; }
 }
 #roofs .tools, #inspection, #tripodLabel, #applyRoofView { margin-top: 16px; }
 #roofs button { padding: 8px 10px; }
-#roofs button[aria-pressed="true"] { background: #153a40; }
 #eye:not([hidden]) { width: 100%; display: block; }
 .roofPhoto { position: relative; overflow: hidden; }
 #eye[hidden] + .tolerance { display: none; }
@@ -162,7 +160,7 @@ input, select {
   max-width: 100%;
   box-sizing: border-box;
 }
-:is(#plan, #options, #pointEditor) :where(input, select, .tools button:not([aria-pressed=true])) {
+:is(#plan, #options, #pointEditor) :where(input, select, .tools button:not([aria-pressed=true], .primary)) {
   border-color: #537577;
 }
 :is(#plan, #options, #pointEditor) :focus-visible { outline: 3px solid #943809; outline-offset: 2px; }
@@ -172,7 +170,6 @@ input, select {
   opacity: 1;
   border-style: dashed;
 }
-:is(#plan, #options) button[aria-pressed=true] { text-decoration: underline; text-underline-offset: .2em; }
 #plan fieldset {
   grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
   gap: 16px;
@@ -242,7 +239,7 @@ main { width: min(94%, 1060px); }
   overflow: auto;
   padding: 16px;
   background: white;
-  border: 2px solid #00645e;
+  border: 1px solid #b7cdca;
   border-radius: 12px;
   box-shadow: 0 4px 20px #153a4033;
   word-break: keep-all;
@@ -254,12 +251,12 @@ main { width: min(94%, 1060px); }
 button { width: auto; padding: 8px 15px; font-weight: 600; }
 .tools, #key, .scrub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .tools { margin-top: 12px; }
-.tools button:not([aria-pressed=true]), #edit, #previous, #forward {
+.tools button:not([aria-pressed=true], .primary), #edit, #previous, #forward {
   color: #00524e;
   background: #e1f2ef;
   border: 1px solid #a5c9c4;
 }
-.tools button:not([aria-pressed=true]):hover, #edit:hover, #previous:hover, #forward:hover {
+.tools button:not([aria-pressed=true], .primary):hover, #edit:hover, #previous:hover, #forward:hover {
   background: #c7e6df;
 }
 .planStorage {
@@ -280,8 +277,8 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 .planStorage .tools button { border-color: #527774; }
 .planStorage :focus-visible { outline: 3px solid #a4320e; outline-offset: 2px; }
-.planStorage :is(#saveNew, #applyPlan) { background: #00645e; color: white; }
-.planStorage :is(#saveNew, #applyPlan):hover { background: #004d48; }
+.planStorage #applyPlan { background: #00645e; color: white; }
+.planStorage #applyPlan:hover { background: #004d48; }
 .planStorage .replace { padding-top: 16px; border-top: 1px solid #b7cdca; align-items: center; }
 #replaceNotice { flex: 1 1 340px; font-size: .875rem; }
 #replaceTarget { font-size: 1rem; }
@@ -315,7 +312,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #title { margin: 0; outline: 0; }
 #layers[hidden], #verdicts:empty { display: none; }
 #layers { margin-bottom: 10px; }
-#layers button[aria-pressed=true], #geo .forecast-number {
+#geo .forecast-number {
   background: var(--ink, #153a40);
   color: white;
 }
@@ -409,10 +406,11 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #pinCompare { margin-top: 14px; padding: 1px 16px; background: white; border-radius: 12px; }
 #compareRows > div { border-top: 1px solid #deebe8; padding-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; word-break: keep-all; }
 #compareRows strong { min-width: 7em; color: #274951; }
+#forecast #pinText::before { content: "● " / ""; color: #6a2ead; }
 #forecast #pinText {
   margin: 16px 0;
   padding: 12px 16px;
-  border-left: 4px solid #6a2ead;
+  border-radius: 8px;
   background: white;
   font-size: 1rem;
   line-height: 1.6;
@@ -430,7 +428,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   white-space: normal;
   overflow-wrap: anywhere;
 }
-#forecast :is(.tools button:not([aria-pressed=true]), #edit, #previous, #forward, input) {
+#forecast :is(.tools button:not([aria-pressed=true], .primary), #edit, #previous, #forward, input) {
   border: 1px solid #476d70;
 }
 #forecast button:disabled { opacity: 1; background: #edf1f1; color: #455b60; border: 1px dashed #476d70; }
@@ -471,7 +469,6 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #sampleList button[aria-pressed=false] { background: white; color: #153a40; }
 #sampleList button[aria-pressed=false]:hover { background: #e1f2ef; }
-#sampleList button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 3px; }
 #forecast { overflow-wrap: anywhere; }
 #accessPanel { margin: 12px 0; line-height: 1.6; }
 #accessPanel summary { cursor: pointer; font-weight: 600; }
