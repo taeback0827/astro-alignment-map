@@ -444,6 +444,8 @@ p { text-align: center; word-break: keep-all; }
 #m31Sky button { font-weight: 600; }
 #m31Sky button:hover { background: #e5f5f2; }
 #m31Sky button[aria-pressed=true] { color: var(--accent); background: var(--soft); border-color: currentColor; }
+.night-mode #m31Sky button:not([aria-pressed=true]) { color: var(--accent); background: var(--panel); border-color: var(--edge); }
+.night-mode #m31Sky button:not([aria-pressed=true]):hover { background: var(--soft); }
 #m31Sky :focus-visible { outline: 3px solid #973b12; outline-offset: 3px; }
 #m31Sky input[aria-invalid=true] { border: 2px solid #982e10; }
 #skyNow small { grid-column: 1 / -1; color: #982e10; font-weight: 600; }

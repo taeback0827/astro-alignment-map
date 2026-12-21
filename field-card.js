@@ -108,7 +108,7 @@ ${site.observer ? `<img alt="전경과 천체의 눈높이 예상 구도" src="$
 <h2>기하 추정 및 지형 검사</h2>
 <p>${content("#clearance")}</p>
 <p>${content("#detail")}</p>
-<h2>계산 당시 조건 · ${calculated}</h2>
+<h2>계산 당시 조건 · ${escape(new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "medium" }).format(new Date(calculated)))} (이 기기 시간)</h2>
 <p>${content("#summary")} · 센서 ${escape(plan.sensorWidthMm)} × ${escape(plan.sensorHeightMm)} mm</p>
 <p>${escape(moonFilter)} ${plan.brightOnly ? "밝은 호에만 접촉" : ""}</p>
 <small>저장 후 바뀐 계획은 반영되지 않습니다. 대기 굴절 제외 · ${roof ? content("#credit") : "일본 국토지리원 표고 타일 가공"} · Astronomy Engine 2.1.19</small>
