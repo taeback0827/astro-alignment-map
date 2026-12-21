@@ -1,0 +1,135 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 4302,
+ "night": true,
+ "focused": "body「촬영 계획\n        후지」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [
+  {
+   "el": "#searchMode",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「산 정상\n           」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「달\n            M3」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「함께 설정좌우·상하 따로」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "input",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "select「중심 정렬\n          」",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  },
+  {
+   "el": "#pointName",
+   "ratio": 2.74,
+   "border": "rgb(83, 117, 119)"
+  }
+ ],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#calculate"
+ ],
+ "bright": [
+  "input rgb(255, 255, 255)"
+ ]
+}
