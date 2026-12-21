@@ -42,8 +42,6 @@ label, small, .legend, .scale, .hint, #key, #level, #pointList small,
 }
 #tileNote, #fujiSource, #delftSource, #survey > p:has(a[href^="https:"]) {
   color: var(--muted);
-  padding-inline-start: 12px;
-  border-inline-start: 3px solid var(--edge);
 }
 #pointList > div { gap: 8px; }
 #pointList { margin-bottom: 16px; }
@@ -122,7 +120,7 @@ body :is(button, input, select, summary, a, [tabindex]):focus-visible:not(#grid 
 .night-mode #verdict:has(#clear:enabled) {
   border-color: var(--edge);
 }
-.night-mode #forecast #pinText { border-color: #c298ff; }
+.night-mode #forecast #pinText::before { color: #c298ff; }
 .night-mode #m31Sky #skyNow input[aria-invalid=true] { border-color: var(--error); }
 .night-mode :is(p, #site-hint, .ticks, .scale, #summary, #pinText, #availability, #access small, #plan .zone .hint,
   #comparison p, #survey, #sampling, #clearance, #compareRows strong, .section-view,

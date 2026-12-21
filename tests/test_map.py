@@ -209,6 +209,25 @@ class MapTests(unittest.TestCase):
         expect(night).to_have_attribute("aria-pressed", "false")
         expect(self.q("#survey")).to_be_visible()
 
+    def test_no_one_side_colour_stripes(self):
+        sides = """el => { const s = getComputedStyle(el);
+            return [s.borderLeftWidth, s.borderInlineStartWidth, s.boxShadow]; }"""
+        held = []
+        self.page.route("**/examples/lakeside.json", lambda route: held.append(route))
+        with self.page.expect_request("**/examples/lakeside.json"):
+            self.page.goto(self.root)
+        self.assertEqual(self.q("#load-state").evaluate(sides), ["0px", "0px", "none"])
+        held[0].fulfill(status=503)
+        expect(self.q("#retry")).to_be_visible()
+        self.errors.remove(f"503 {self.root}examples/lakeside.json")
+        self.assertEqual(self.q("#load-state").evaluate(sides), ["0px", "0px", "none"])
+        self.settings()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        for selector in ("#pinText", "#tileNote"):
+            self.assertEqual(self.q(selector).evaluate(sides)[:2], ["0px", "0px"], selector)
+        self.assertEqual(self.q("#pinText").evaluate("el => getComputedStyle(el, '::before').content"), '"● " / ""')
+
     def test_one_filled_button_and_checked_toggles(self):
         count = """() => [...document.querySelectorAll('button, a.find')].filter(el => {
             const r = el.getBoundingClientRect(), s = getComputedStyle(el);

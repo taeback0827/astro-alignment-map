@@ -36,15 +36,12 @@ header { flex-wrap: wrap; }
   margin-top: 16px;
   padding: 16px;
   background: var(--panel);
-  border-left: 4px solid var(--accent);
+  border-radius: 8px;
   line-height: 1.6;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-#load-state:has(#retry:enabled:not([hidden])) {
-  border-color: var(--error);
-  color: var(--error);
-}
+#load-state:has(#retry:enabled:not([hidden])) { color: var(--error); }
 #retry { width: auto; padding: 8px 16px; }
 #retry:disabled { background: #475f66; opacity: 1; }
 #lake-content #availability {
