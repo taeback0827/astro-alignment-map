@@ -244,8 +244,10 @@ async function load() {
     "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   let height;
-  if (!roof) height = await terrain(lat, lon);
-  else if (basis.value === "flat") {
+  if (!roof) {
+    $("#loadingState").hidden = false;
+    height = await terrain(lat, lon);
+  } else if (basis.value === "flat") {
     height = delftHeight(null, "flat");
     $("#sampling").textContent += " 평지 가정으로 지형 검사를 생략합니다.";
   } else {
@@ -1291,6 +1293,7 @@ async function load() {
     jump(minute);
   }
   function show() {
+    $("#loadingState").hidden = true;
     const m = slider.valueAsNumber;
     $("output").value = label(m);
     slider.setAttribute("aria-valuetext", label(m));
@@ -1469,6 +1472,7 @@ async function load() {
       retry.disabled = true;
       clearDates();
       try {
+        $("#loadingState").hidden = false;
         height = await terrain(lat, lon);
         height.onLoad = showTerrain;
         clearDates();
@@ -1490,6 +1494,7 @@ async function load() {
 }
 
 function reportError(error) {
+  $("#loadingState").hidden = true;
   status.textContent = summary.textContent = "계산할 수 없습니다. 촬영 구도와 연결을 확인하세요.";
   console.error(error);
 }
