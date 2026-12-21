@@ -1,0 +1,426 @@
+{
+ "url": "/fuji.html",
+ "overflowX": 0,
+ "height": 5130,
+ "night": true,
+ "focused": "button",
+ "smallTargets": [
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "a「Leaflet」",
+   "w": 60,
+   "h": 16
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [
+  "p「일본 국토지리원 표고 타일 가」"
+ ],
+ "scrollers": [],
+ "filled": [
+  "button「구역 이동」",
+  "button「선택 교체」",
+  "button「날짜 추가」",
+  "#checkDates",
+  "#useView",
+  "#clearAccess",
+  "#play",
+  "#refine",
+  "#editPhoto",
+  "#scan",
+  "#add-site"
+ ],
+ "bright": [
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "input rgb(255, 255, 255)",
+  "button「2026-12-20」 rgb(237, 240, 239)"
+ ]
+}
