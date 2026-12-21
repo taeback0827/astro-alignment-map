@@ -172,6 +172,23 @@ class MapTests(unittest.TestCase):
         self.assertNotEqual(
             tooltip.evaluate("el => getComputedStyle(el).backgroundColor"), "rgb(255, 255, 255)")
 
+    def test_night_coordinate_dialog_edges(self):
+        self.lake()
+        self.page.get_by_role("button", name="야간 표시", exact=True).press("Space")
+        self.q("#enter-point").click()
+        ratios = self.q("#coordinates input").evaluate_all("""els => els.map(el => {
+            const lum = color => color.match(/\\d+/g).slice(0, 3).map(n => n / 255)
+                .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+            const s = getComputedStyle(el), a = lum(s.borderTopColor), b = lum(s.backgroundColor);
+            return [(Math.max(a, b) + .05) / (Math.min(a, b) + .05), b];
+        })""")
+        self.assertEqual(len(ratios), 2)
+        for edge, background in ratios:
+            self.assertGreaterEqual(edge, 3)
+            self.assertLess(background, .15)
+        self.page.keyboard.press("Escape")
+
     def test_night_plan_input_edges_and_focus(self):
         ratio = """(el, prop) => {
             const lum = color => color.match(/\\d+/g).slice(0, 3).map(n => n / 255)
