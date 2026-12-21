@@ -1014,7 +1014,9 @@ async function load() {
     dot.tabIndex = -1;
     dot.onfocus = () => pointTo(i);
     const shade = Math.max(55, 98 - site.ground / 70);
-    dot.style.background = Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec";
+    // 야간에도 짙을수록 높은 지형이 되도록 명도 순서를 유지한 채 어둡게 옮긴다.
+    dot.style.setProperty("--cell", Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec");
+    dot.style.setProperty("--cell-night", Number.isFinite(shade) ? `hsl(150 18% ${12 + (shade - 55) / 2}%)` : "#2b3a3f");
     dot.onclick = () => {
       pause();
       if (cursor !== i) pointTo(i);
