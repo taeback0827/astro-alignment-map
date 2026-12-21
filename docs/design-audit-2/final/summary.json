@@ -1,0 +1,122 @@
+{
+ "forecast-m31-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-m31-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-m31-390-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-m31-390-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-pin-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-pin-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-pin-390-day": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "forecast-pin-390-night": {
+  "overflowX": 0,
+  "smallTargets": 1,
+  "smallText": 0,
+  "lowContrast": 1,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "plan-place-1440-day": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "plan-place-1440-night": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 1
+ },
+ "plan-place-390-day": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 0
+ },
+ "plan-place-390-night": {
+  "overflowX": 0,
+  "smallTargets": 2,
+  "smallText": 0,
+  "lowContrast": 0,
+  "edges": 0,
+  "stripes": 0,
+  "filled": 1,
+  "bright": 1
+ }
+}

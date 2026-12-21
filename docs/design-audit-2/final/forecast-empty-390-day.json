@@ -1,0 +1,27 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 1959,
+ "night": false,
+ "focused": "#clock",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [
+  {
+   "el": "#leaflet-tooltip-49",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [],
+ "bright": []
+}

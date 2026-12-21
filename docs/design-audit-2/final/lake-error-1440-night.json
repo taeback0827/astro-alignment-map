@@ -1,0 +1,17 @@
+{
+ "url": "/",
+ "overflowX": 0,
+ "height": 900,
+ "night": true,
+ "focused": "body「촬영 계획\n        후지」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#retry"
+ ],
+ "bright": []
+}

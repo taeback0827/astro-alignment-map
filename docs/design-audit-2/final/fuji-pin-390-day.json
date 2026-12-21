@@ -1,0 +1,408 @@
+{
+ "url": "/fuji.html",
+ "overflowX": 0,
+ "height": 5327,
+ "night": false,
+ "focused": "button",
+ "smallTargets": [
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "button",
+   "w": 33,
+   "h": 33
+  },
+  {
+   "el": "a「Leaflet」",
+   "w": 60,
+   "h": 16
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#pinSample"
+ ],
+ "bright": []
+}

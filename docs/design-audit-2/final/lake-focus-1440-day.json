@@ -1,0 +1,17 @@
+{
+ "url": "/",
+ "overflowX": 0,
+ "height": 2091,
+ "night": false,
+ "focused": "button.night「야간 표시」",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "a.find「새 촬영 계획 시작」"
+ ],
+ "bright": []
+}

@@ -1,0 +1,18 @@
+{
+ "url": "/",
+ "overflowX": 0,
+ "height": 2091,
+ "night": true,
+ "focused": "input",
+ "smallTargets": [],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "a.find「새 촬영 계획 시작」",
+  "button.primary「위치 고정」"
+ ],
+ "bright": []
+}

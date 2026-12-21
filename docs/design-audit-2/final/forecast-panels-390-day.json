@@ -1,0 +1,34 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 3165,
+ "night": false,
+ "focused": "summary「출발 마감과 촬영 여유 비교」",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 62,
+   "h": 19
+  },
+  {
+   "el": "a「일본 국토지리원 표고 타일」",
+   "w": 153,
+   "h": 19
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [
+  {
+   "el": "#leaflet-tooltip-49",
+   "ratio": 1,
+   "need": 4.5
+  }
+ ],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#fixCandidate"
+ ],
+ "bright": []
+}

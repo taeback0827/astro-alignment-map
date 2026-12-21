@@ -1,0 +1,28 @@
+{
+ "url": "/plan.html",
+ "overflowX": 0,
+ "height": 4302,
+ "night": false,
+ "focused": "#placeQuery",
+ "smallTargets": [
+  {
+   "el": "a「Leaflet」",
+   "w": 60,
+   "h": 16
+  },
+  {
+   "el": "a「OpenStreetMap co」",
+   "w": 176,
+   "h": 16
+  }
+ ],
+ "smallText": [],
+ "lowContrast": [],
+ "edges": [],
+ "stripes": [],
+ "scrollers": [],
+ "filled": [
+  "#calculate"
+ ],
+ "bright": []
+}
