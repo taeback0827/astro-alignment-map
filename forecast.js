@@ -2,7 +2,7 @@ import { centerLimits, createSearch, displacement, foregroundAngles, inDirection
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
-import { dateProgress, dateSearch } from "./dates.js";
+import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 
@@ -249,7 +249,7 @@ export function showForecast(settings) {
       ranges = day.ranges;
       for (const d of days) d.button.setAttribute("aria-pressed", d === day);
       const limits = centerLimits(plan);
-      el("summary").textContent = `${detail.label} · ${plan.date} · ${plan.timeZone}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
+      el("summary").textContent = `${detail.label} · ${plan.date} · ${zoneLabel(plan.timeZone, day.rows[0]?.time ?? new Date(plan.date))}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
       draw(i);
     }

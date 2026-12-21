@@ -1467,6 +1467,8 @@ class MapTests(unittest.TestCase):
         saved = self.page.evaluate("localStorage.shootingPlan")
         self.q('nav a[href="fuji.html"]').click()
         expect(self.q("#summary")).to_contain_text("300 mm", timeout=READY_MS)
+        expect(self.q("#summary")).to_contain_text("UTC+9")
+        expect(self.q("#summary")).not_to_contain_text("Asia/Tokyo")
         self.q('nav a[href="./"]').click()
         expect(self.q(".find")).to_contain_text("이어가기")
         self.q(".find").click()
@@ -2726,7 +2728,7 @@ class MapTests(unittest.TestCase):
         expect(result).to_contain_text("최적 00:41:31", timeout=60000)
         result.get_by_text("시작 00:41:25").click()
         expect(self.q("output[for=minute]")).to_have_text("00:41:25")
-        expect(self.q("#detail")).to_contain_text("2026-12-19T15:41:25.000Z")
+        expect(self.q("#detail")).to_contain_text("2026-12-20 00:41:25")
         self.q("#grid button").nth(18).click()
         expect(result).to_be_empty()
 
@@ -3327,7 +3329,7 @@ class MapTests(unittest.TestCase):
         self.page.set_content(card)
         self.page.emulate_media(media="print")
         for item in ("① 후지 <b>정상</b>", "35.349497°, 138.852756°", "275.998°",
-                     "2026-12-20", "Asia/Tokyo", "시작 00:41 · 최적 00:41 · 종료 00:42",
+                     "2026-12-20", "UTC+9", "시작 00:41 · 최적 00:41 · 종료 00:42",
                      "200 mm", "접근 미확인", "달 중심 시선 통과"):
             expect(self.page.get_by_text(item).first).to_be_visible()
         image = self.page.locator("img")
@@ -3434,7 +3436,9 @@ class MapTests(unittest.TestCase):
         self.q("#grid button").nth(17).click()
         expect(self.q("#location")).to_contain_text("일치")
         expect(self.q("#detail")).to_contain_text("전경 방향 마지막 검사")
-        expect(self.q("#localTime")).to_contain_text("18번 · 00:41 Asia/Tokyo")
+        expect(self.q("#localTime")).to_contain_text("18번 · 00:41")
+        expect(self.q("#localTime")).to_contain_text("UTC+9")
+        expect(self.q("#localTime")).not_to_contain_text("Asia/Tokyo")
         expect(self.q("#sight")).to_contain_text("전경 가림 없음")
         self.q("#centerRay").scroll_into_view_if_needed()
         expect(self.q("#verdict")).to_be_in_viewport()
