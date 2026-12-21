@@ -200,6 +200,8 @@ text {
 #coordinates .selection { flex-wrap: wrap; }
 #coordinates input { display: block; margin-top: 8px; box-sizing: border-box; height: 2.75em; min-height: 44px; font: inherit; border: 1px solid #475f66; padding: 6px; }
 #coordinates input:user-invalid { border: 3px double #943e20; }
+.night-mode #coordinates input { color: var(--ink-text); background: var(--panel); border-color: var(--edge); }
+.night-mode #coordinates input:user-invalid { border-color: var(--error); }
 #places g:focus-visible { outline: 3px solid #153a40; outline-offset: 3px; }
 output { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 button {
