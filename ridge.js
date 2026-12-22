@@ -30,12 +30,39 @@ export function outlineSuggestions(columns) {
   })), "윤곽 높은 곳", "윤곽 낮은 곳");
 }
 
+// 위경도 직선의 셀별 내부 표본. 경선과 위선이 동시에 만나는 모서리는 한 번만 처리
+export function interiorFractions(a, b, zoom) {
+  const [x0, y0] = pixel(...a, zoom), [x1, y1] = pixel(...b, zoom);
+  const count = Math.abs(x1 - x0) + Math.abs(y1 - y0);
+  if (!Number.isFinite(count) || count > 4096) return;
+  const width = 256 * 2 ** zoom;
+  const cuts = [1];
+  for (let x = Math.min(x0, x1) + 1; x <= Math.max(x0, x1); x++) {
+    cuts.push((x * 360 / width - 180 - a[1]) / (b[1] - a[1]));
+  }
+  for (let y = Math.min(y0, y1) + 1; y <= Math.max(y0, y1); y++) {
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / width))) * 180 / Math.PI;
+    cuts.push((lat - a[0]) / (b[0] - a[0]));
+  }
+  const fractions = [];
+  let start = 0;
+  for (const end of cuts.sort((x, y) => x - y)) {
+    if (end - start <= 1e-9) continue;
+    fractions.push((start + end) / 2);
+    start = end;
+  }
+  return fractions;
+}
+
 // 면은 경계선이 아닌 내부 표고 셀 중심에서 검사한다.
 function surface(vertices, height) {
-  const corners = vertices.map(([lat, lon]) => pixel(lat, lon));
+  const zoom = height.zoom ?? 11;
+  const corners = vertices.map(([lat, lon]) => pixel(lat, lon, zoom));
   const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
   const cells = new Map();
-  const width = 524288;
+  const width = 256 * 2 ** zoom;
+  const count = (Math.max(...ys) - Math.min(...ys) + 1) * (Math.max(...xs) - Math.min(...xs) + 1);
+  if (!Number.isFinite(count) || count > 65536) return { result: [], missing: true };
   for (let y = Math.min(...ys); y <= Math.max(...ys); y++) {
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / width))) * 180 / Math.PI;
     for (let x = Math.min(...xs); x <= Math.max(...xs); x++) {
@@ -97,14 +124,19 @@ export function terrainSuggestions(shape, height) {
     if (prev && shape.source === "dem") {
       const steps = Math.ceil(Math.hypot(p[0] - prev[0],
         (p[1] - prev[1]) * Math.cos(p[0] * Math.PI / 180)) * 111195 / 30);
-      for (let j = 1; j < steps; j++) {
-        const lat = prev[0] + (p[0] - prev[0]) * j / steps;
-        const lon = prev[1] + (p[1] - prev[1]) * j / steps;
+      const fractions = height.zoom === 15 ? interiorFractions(prev.slice(0, 2), p.slice(0, 2), height.zoom)
+        : Array.from({ length: steps - 1 }, (_, j) => (j + 1) / steps);
+      if (!fractions) return { result: [], missing: true };
+      for (const t of fractions) {
+        const lat = prev[0] + (p[0] - prev[0]) * t;
+        const lon = prev[1] + (p[1] - prev[1]) * t;
         const value = height(lat, lon);
         samples.push({ point: [lat, lon, value], value });
       }
     }
-    samples.push({ point: p, value: p[2] });
+    const point = shape.source === "dem" && height.zoom === 15 && !shape.vertexData?.[i]?.correction
+      ? [p[0], p[1], height(p[0], p[1])] : p;
+    samples.push({ point, value: point[2] });
   }
   return { result: turns(samples, "봉우리", "안부", area), missing: samples.some(s => !Number.isFinite(s.value)) };
 }

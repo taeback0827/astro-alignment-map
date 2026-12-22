@@ -3,7 +3,7 @@ import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
-import { terrain, viewpoint, sampleAt, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
+import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
 import { comparison } from "./compare.js";
@@ -16,6 +16,7 @@ import { centerSight, project, silhouette } from "./silhouette.js";
 import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
+import { setupFujiData } from "./fuji-data.js";
 
 const $ = selector => document.querySelector(selector);
 
@@ -242,19 +243,60 @@ async function load() {
     status.textContent = "구역 좌표와 높이 입력을 확인하세요.";
     return;
   }
-  const lat = form.elements.lat.valueAsNumber;
-  const lon = form.elements.lon.valueAsNumber;
+  let lat = form.elements.lat.valueAsNumber;
+  let lon = form.elements.lon.valueAsNumber;
   const spacing = roof ? 10 : 250;
   let profiles;
-  const resolution = Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
-  $("#sampling").textContent = roof ? "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다." :
-    `국토지리원 DEM Z11 수평 간격 약 ${resolution} m · 통과한 표고 셀마다 검사 · ` +
-    "수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
+  const resolution = () => Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
+  const dataset = () => height?.sourceAt ? "후지산 DEM Z15 · 5 m급 (DEM5A) · 빈 곳 10 m급 (DEM10B)" :
+    `국토지리원 DEM Z11 수평 간격 약 ${resolution()} m`;
+  if (roof) $("#sampling").textContent = "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
-  let height;
+  let height, data, refreshTerrain, initial, sites;
+  // 기본 표본은 단일 지점 기준이다. DEM 셀 제외는 profile의 윤곽 표본에만 적용한다.
+  const sample = (east, south) => sampleAt({ ...plan, shape: undefined }, lat, lon, height, east, south,
+    tripodM.valueAsNumber, errorM.valueAsNumber);
+  const survey = () => surveyGrid(sample, spacing);
+  // 전경 편집기는 지도 클릭 시 동기 조회하므로 기준점 주변 2.5 km를 미리 읽는다.
+  async function prepareSites() {
+    if (height.sourceAt) {
+      for (let east = -2550; east <= 2550; east += 850) {
+        for (let south = -2550; south <= 2550; south += 850) {
+          height(...samplePosition(plan.latitude, plan.longitude, east, south));
+        }
+      }
+    }
+    let rows = survey();
+    while (await height.load?.()) rows = survey();
+    return rows;
+  }
   if (!roof) {
     $("#loadingState").hidden = false;
-    height = await terrain(lat, lon);
+    $("#fujiData").hidden = false;
+    const change = () => {
+      if (refreshTerrain) refreshTerrain().catch(reportError);
+      else initial?.abort();
+    };
+    data = setupFujiData($("#fujiData"), change, center => {
+      form.elements.lat.value = lat = center.lat;
+      form.elements.lon.value = lon = center.lon;
+      const url = new URL(location.href);
+      url.searchParams.set("lat", lat);
+      url.searchParams.set("lon", lon);
+      history.replaceState(history.state, "", url);
+      change();
+    });
+    await data.ready;
+    // 첫 온라인 요청 도중 ZIP을 선택해도 늦은 응답으로 덮어쓰지 않는다.
+    do {
+      initial = new AbortController();
+      try {
+        height = await terrain(lat, lon, { pack: data.pack, signal: initial.signal });
+        sites = await prepareSites();
+      } catch (error) {
+        if (!initial.signal.aborted) throw error;
+      }
+    } while (initial.signal.aborted);
   } else if (basis.value === "flat") {
     height = delftHeight(null, "flat");
     $("#sampling").textContent += " 평지 가정으로 지형 검사를 생략합니다.";
@@ -270,20 +312,15 @@ async function load() {
   errorM.disabled = roof;
   criterion.disabled = !moon;
   tolerance.disabled = $("#contact").hidden;
-  const zone = new Astronomy.Observer(lat, lon, 0);
-  // 기본 표본은 단일 지점 기준이다. DEM 셀 제외는 profile의 윤곽 표본에만 적용한다.
-  const sample = (east, south) => sampleAt({ ...plan, shape: undefined }, lat, lon, height, east, south,
-    tripodM.valueAsNumber, errorM.valueAsNumber);
-  const survey = () => surveyGrid(sample, spacing);
-  let sites = survey();
-  if (await height.load?.()) sites = survey();
+  let zone = new Astronomy.Observer(lat, lon, 0);
+  if (roof) sites = survey();
   function heights(site) {
     if (direct) return `카메라 해발 ${plan.cameraM} m 직접 입력 · 지상 높이 미합산`;
     if (roof && basis.value === "ground" && Number.isFinite(site.eye)) {
       return `지면 NAP ${site.ground} m + 지상 높이 ${site.tripodM} m = 카메라 NAP ${Number(site.eye.toFixed(4))} m`;
     }
     return Number.isFinite(site.eye)
-      ? `지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
+      ? `${height.sourceAt ? height.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
       : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
   }
   function clearance(name, trace) {
@@ -292,7 +329,7 @@ async function load() {
     const value = trace.missing || !Number.isFinite(gap) ? "미확인" : `${gap.toFixed(3)}\u00a0m`;
     const range = trace.range === "경계" ? "경계 (통과·가림 모두 가능)" : trace.range;
     const scope = trace.estimated ? "전경 셀 제외 · 추정" : "기준";
-    return `${name} 시선 여유 ${value} · ${scope} ${trace.state} · ` +
+    return `${name} 시선 여유 ${value}${trace.sources?.length ? " · " + trace.sources.join(" / ") : ""} · ${scope} ${trace.state} · ` +
       (range ? `±${errorM.valueAsNumber}\u00a0m 가정 시 ${range}` : "수직 오차 미확인");
   }
   const coordinates = s => `${s.lat.toFixed(6)}°, ${s.lon.toFixed(6)}°`;
@@ -326,7 +363,10 @@ async function load() {
       }
       if (!roof && plan.shape?.source !== "manual") {
         for (const { top } of result.columns) {
-          if (Math.atan2(resolution / 2, top.distance) * 180 / Math.PI > plan.contactToleranceDeg) top.uncertain = true;
+          const source = top.point && height.sourceAt?.(top.point.latitude, top.point.longitude);
+          const spacingM = height.sourceAt ? (source === "DEM5A" ? 5 : 10) : resolution();
+          if (height.sourceAt && !source) top.uncertain = true;
+          if (Math.atan2(spacingM / 2, top.distance) * 180 / Math.PI > plan.contactToleranceDeg) top.uncertain = true;
         }
       }
     }
@@ -390,7 +430,7 @@ async function load() {
     const matches = corners.filter(i => frame[i].error !== undefined).length;
     const unchecked = corners.filter(i => ["자료 부족", "반경 밖"].includes(frame[i].state)).length;
     $("#coarse").textContent = `최초 250 m 간격 · 표본 4곳 · 검사 완료 ${4 - unchecked}곳 · 일치 ${matches}곳 · ` +
-      `미검사 ${unchecked}곳 · 원본 DEM 간격 약 ${resolution}\u00a0m`;
+      `미검사 ${unchecked}곳 · ${height.sourceAt ? dataset() : `원본 DEM 간격 약 ${resolution()}\u00a0m`}`;
     refine.onclick = async () => {
       if (pendingCell) return clearCell();
       pause();
@@ -882,7 +922,7 @@ async function load() {
         ctx.stroke();
       }
     }
-    const sampling = roof ? "" : ` · 원본 격자 약 ${resolution} m · 사진 표시용 방위 ${scene.rays.length}개`;
+    const sampling = roof ? "" : ` · ${height.sourceAt ? dataset() : `원본 격자 약 ${resolution()} m`} · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.foreground;
     const center = centerSight(a, r, moon && plan.moonCriterion === "lower");
@@ -1011,15 +1051,19 @@ async function load() {
     event.preventDefault();
     grid.children[next].focus();
   };
-  for (const [i, site] of sites.entries()) {
-    const dot = document.createElement("button");
-    dot.tabIndex = -1;
-    dot.onfocus = () => pointTo(i);
+  function shadeCell(dot, site) {
     const shade = Math.max(55, 98 - site.ground / 70);
     // 야간에도 짙을수록 높은 지형이 되도록 명도 순서를 유지한 채 어둡게 옮긴다.
     dot.style.setProperty("--cell", Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec");
     dot.style.setProperty("--cell-night", Number.isFinite(shade) ? `hsl(150 18% ${12 + (shade - 55) / 2}%)` : "#2b3a3f");
+  }
+  for (const i of sites.keys()) {
+    const dot = document.createElement("button");
+    dot.tabIndex = -1;
+    dot.onfocus = () => pointTo(i);
+    shadeCell(dot, sites[i]);
     dot.onclick = () => {
+      const site = sites[i];
       pause();
       if (cursor !== i) pointTo(i);
       if (selected !== i) {
@@ -1190,7 +1234,9 @@ async function load() {
       }
     }
   };
-  const drawMap = shapeMap(plan, sites, (lat, lon) => height(lat, lon), revise);
+  const readHeight = (lat, lon) => height(lat, lon);
+  Object.defineProperty(readHeight, "zoom", { get: () => height.zoom });
+  const drawMap = shapeMap(plan, sites, readHeight, revise);
   const showDirection = directionEditor(plan, revise, option?.roof, query.get("viewBearing"));
   if (query.has("viewBearing")) {
     const url = new URL(location.href);
@@ -1265,13 +1311,25 @@ async function load() {
     $("#ridgeSuggestions").inert = true;
     drawMap(null);
     const shape = currentShape() || moon && plan.moonCriterion === "contour";
-    profiles = shape ? sites.map(cameraProfile) : null;
     let lastPaint = performance.now();
+    profiles = shape ? [] : null;
+    if (shape) {
+      for (const site of sites) {
+        profiles.push(cameraProfile(site));
+        if (height.sourceAt && performance.now() - lastPaint > 45) {
+          status.textContent = `전경 표고 검사 중 · ${profiles.length} / ${sites.length}곳`;
+          slider.disabled = $("#play").disabled = true;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (job !== generation) return;
+          lastPaint = performance.now();
+        }
+      }
+    }
     for (let m = start; m <= end; m++) {
       const row = [];
       for (const i of sites.keys()) {
         row.push(resultAt(i, day[m].time));
-      if ((shape || !moon && plan.mode === "outline") && performance.now() - lastPaint > 45) {
+      if ((height.sourceAt || shape || !moon && plan.mode === "outline") && performance.now() - lastPaint > 45) {
           slider.disabled = $("#play").disabled = true;
           $("#fixed").hidden = $("#light").hidden = true;
           grid.style.visibility = "hidden";
@@ -1470,35 +1528,52 @@ async function load() {
   };
   if (!roof) {
     const sampling = $("#sampling");
-    const description = sampling.textContent;
+    const description = " · 통과한 표고 셀마다 검사 · 수직 오차는 입력한 가정값만 사용합니다. 설정 화면의 카메라 해발은 더하지 않습니다.";
     const retry = document.createElement("button");
     retry.type = "button";
     retry.textContent = "다시 요청";
     function showTerrain() {
-      sampling.textContent = description + (height.notice ? ` 표고: ${height.notice}. ` : "");
+      sampling.textContent = dataset() + description + (height.notice ? ` 표고: ${height.notice}. ` : "");
       if (height.retry) sampling.append(retry);
     }
-    retry.onclick = async () => {
-      retry.disabled = true;
+    refreshTerrain = async () => {
+      const job = ++generation;
+      const minute = Math.max(Number(period.value), slider.valueAsNumber);
+      pause();
       clearDates();
+      resetScan();
+      clearCell();
+      selected = previous = undefined;
+      compare(null, true);
+      $("#loadingState").hidden = false;
+      $("#fixed").hidden = $("#samplePicker").hidden = true;
+      grid.style.visibility = "hidden";
+      slider.disabled = $("#play").disabled = true;
+      $("#survey").inert = true;
+      $("#fujiData").inert = true;
+      height.onLoad = null;
       try {
-        $("#loadingState").hidden = false;
-        height = await terrain(lat, lon);
+        const next = await terrain(lat, lon, {pack:data.pack});
+        if (job !== generation) return;
+        height = next;
+        zone = new Astronomy.Observer(lat, lon, 0);
         height.onLoad = showTerrain;
-        clearDates();
-        sites = survey();
-        resetScan();
-        previous = undefined;
+        const rows = await prepareSites();
+        if (job !== generation) return;
+        sites = rows;
+        drawMap.refreshElevation();
+        sites.forEach((site, i) => shadeCell(grid.children[i], site));
         showTerrain();
-        await calculate(slider.valueAsNumber);
-      } catch (error) {
-        reportError(error);
+        await calculate(minute);
       } finally {
-        retry.disabled = false;
+        $("#survey").inert = false;
+        $("#fujiData").inert = false;
       }
     };
+    retry.onclick = () => refreshTerrain().catch(reportError);
     height.onLoad = showTerrain;
     showTerrain();
+    initial = null;
   }
   await calculate();
 }

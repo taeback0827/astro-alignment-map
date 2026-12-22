@@ -1,5 +1,6 @@
 import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
+import { decodeTerrain } from "./terrain-png.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -50,10 +51,84 @@ export function pixel(lat, lon, zoom = 11) {
 }
 
 const tileCache = new Map();
+const sources = { 5: "DEM5A", 10: "DEM10B" };
+const meters = word => word & 255 ? (word >> 8) / 10 : undefined;
+
+// ZIP별 캐시. 일반 조회와 시선 검사가 같은 RGB 바이트를 사용한다.
+async function packedTerrain(lat, lon, pack, signal) {
+  const { zoom, tile_size: size } = pack.manifest.terrain;
+  if (zoom !== 15 || size !== 256) throw new Error("Z15 표고 격자 형식 오류");
+  const width = 256 * 2 ** zoom;
+  const tiles = new Map(), needed = new Set(), issues = new Set();
+  let current, active, loading;
+  function wordAt(x, y) {
+    if (!(x >= 0 && x < width && y >= 0 && y < width)) return 0;
+    const key = (y >> 8) * 32768 + (x >> 8);
+    if (key !== current) {
+      current = key;
+      active = tiles.get(key);
+      if (active === undefined) needed.add(key);
+    }
+    if (!active) return 0;
+    const i = ((y & 255) * 256 + (x & 255)) * 3;
+    return active[i] << 16 | active[i + 1] << 8 | active[i + 2];
+  }
+  const height = (a, b) => meters(wordAt(...pixel(a, b, zoom)));
+  height.zoom = zoom;
+  height.wordAt = wordAt;
+  // 사진을 그리기 전 같은 대권을 타일 단위로 먼저 순회
+  height.queueRays = (site, azimuths) => {
+    const queue = (start, stop, x, y) => wordAt(x * size, y * size);
+    for (const az of azimuths) walkCells(site, az, skyLimit(site), queue, zoom - 8);
+    return needed.size > 0 || !!loading;
+  };
+  height.sourceAt = (a, b) => sources[wordAt(...pixel(a, b, zoom)) & 255];
+  height.cellAt = (a, b) => {
+    const [x, y] = pixel(a, b, zoom);
+    return y * width + x;
+  };
+  async function worker() {
+    while (needed.size) {
+      signal?.throwIfAborted();
+      const key = needed.values().next().value;
+      needed.delete(key);
+      tiles.set(key, null);
+      let rgb = null;
+      try {
+        const bytes = await pack.readTerrain(key % 32768, Math.floor(key / 32768), signal);
+        signal?.throwIfAborted();
+        if (bytes) rgb = await decodeTerrain(bytes, signal);
+        else issues.add("자료 구역 밖");
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (error.name === "AbortError") throw error;
+        height.retry = true;
+        issues.add("표고 타일 읽기 오류");
+      }
+      tiles.set(key, rgb);
+      current = undefined;
+    }
+  }
+  height.load = () => {
+    if (loading) return loading;
+    if (!needed.size) return;
+    loading = Promise.all(Array.from({ length: 4 }, worker)).then(() => {
+      height.notice = [...issues].join(" · ");
+      height.onLoad?.();
+      return true;
+    }).finally(() => { loading = undefined; });
+    return loading;
+  };
+  signal?.throwIfAborted();
+  height(lat, lon);
+  await height.load();
+  return height;
+}
 
 export async function terrain(lat, lon, {
-  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11, signal,
+  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11, signal, pack,
 } = {}) {
+  if (pack) return packedTerrain(lat, lon, pack, signal);
   const width = 256 * 2 ** zoom;
   const [x, y] = pixel(lat, lon, zoom).map(v => Math.floor(v / 256));
   const tiles = new Map();
@@ -94,6 +169,7 @@ export async function terrain(lat, lon, {
     const tile = tiles.get(key);
     return tile?.[v % 256 * 256 + u % 256];
   };
+  height.zoom = zoom;
   height.cellAt = (latitude, longitude) => {
     const [u, v] = pixel(latitude, longitude, zoom);
     return v * width + u;
@@ -126,8 +202,53 @@ function elevation(angle, height, eye) {
     (earth + height) * Math.sin(angle)) / rad;
 }
 
-// 대권과 Z11 격자선의 교차 거리를 구한다. 위도는 정점을 지나며 두 번 교차할 수 있다.
-function crossings(phi, lon, bearing, end, grid) {
+// Z15는 경선과 위선의 다음 교차점만 유지한다. 수천 개의 사진 열마다 정렬·좌표 재투영 방지
+function walkCells(site, az, end, visit, zoom = site.height.zoom) {
+  const { lat, lon } = site;
+  const width = 256 * 2 ** zoom, step = 2 * Math.PI / width;
+  const phi = lat * rad, sin = Math.sin(phi), cos = Math.cos(phi);
+  const east = Math.sin(az * rad), north = Math.cos(az * rad);
+  const rise = cos * north, x0 = (lon + 180) * rad / step;
+  const dx = east < 0 ? -1 : 1;
+  let dy = rise > 0 ? -1 : 1;
+  let [x, y] = pixel(lat, lon, zoom);
+  function longitude() {
+    if (Math.abs(east) < 1e-14) return Infinity;
+    const t = Math.tan((x + (dx > 0 ? 1 : 0) - x0) * step);
+    const m = earth * Math.atan(cos * t / (east + sin * north * t));
+    return m < -1e-6 ? Infinity : m;
+  }
+
+  // sin(위도) = sin(phi) cos(a) + rise sin(a). 정점 이후 두 번째 근 사용
+  const turn = earth * Math.atan(rise / sin);
+  let returning = false;
+  function latitude() {
+    const level = Math.tanh((width / 2 - y - (dy > 0 ? 1 : 0)) * step);
+    const det = rise * rise - (level - sin) * (level + sin);
+    if (det < 0) return Infinity;
+    const q = rise + (rise > 0 ? 1 : -1) * Math.sqrt(det);
+    const t = returning ? q / (level + sin) : (level - sin) / q;
+    const m = 2 * earth * Math.atan(t);
+    return m < -1e-6 || !Number.isFinite(m) ? Infinity : m;
+  }
+  let a = longitude(), b = latitude(), start = 0;
+  while (start < end) {
+    if (!returning && turn > 0 && turn < end && b >= turn) {
+      returning = true;
+      dy = -dy;
+      b = latitude();
+    }
+    const stop = Math.min(a, b, end);
+    if (stop - start > 1e-6 && visit(start, stop, x, y, y * width + x) === false) break;
+    if (stop === end) break;
+    if (a <= stop + 1e-6) { x += dx; a = longitude(); }
+    if (b <= stop + 1e-6) { y += dy; b = latitude(); }
+    start = Math.max(start, stop);
+  }
+}
+
+// 대권과 격자선의 교차 거리를 구한다. 위도는 정점을 지나며 두 번 교차할 수 있다.
+function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   const arc = end / earth;
   const sin = Math.sin(phi), cos = Math.cos(phi);
   const north = cos * Math.cos(bearing);
@@ -137,7 +258,7 @@ function crossings(phi, lon, bearing, end, grid) {
   if (grid) {
     for (let m = 30; m < end; m += 30) cuts.push(m);
   }
-  const step = Math.PI / 262144;
+  const step = 2 * Math.PI / (256 * 2 ** zoom);
   const x0 = lon * rad / step;
   const x1 = x0 + Math.atan2(east * Math.sin(arc),
     cos * Math.cos(arc) - sin * Math.cos(bearing) * Math.sin(arc)) / step;
@@ -192,6 +313,15 @@ function* depthPoints(limit) {
   yield [end, end];
 }
 
+function rayPosition(site, bearing, b) {
+  const phi = site.lat * rad;
+  const lat = Math.asin(Math.sin(phi) * Math.cos(b) +
+    Math.cos(phi) * Math.sin(b) * Math.cos(bearing));
+  const lon = site.lon + Math.atan2(Math.sin(bearing) * Math.sin(b) * Math.cos(phi),
+    Math.cos(b) - Math.sin(phi) * Math.sin(lat)) / rad;
+  return { lat: lat / rad, lon };
+}
+
 // 셀 내부에서 표고를 읽고 그 구간에서 시선이 가장 낮은 위치와 비교한다.
 export function sight(site, az, alt, limit, checkTargetCell, errorM = site.errorM, previous, samples, points) {
   if (site.buildingTrace) {
@@ -208,40 +338,30 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   const slope = Math.tan(alt * rad);
   let checkedM = 0;
   const lowest = -earth * Math.atan(slope);
-  function position(b) {
-    const lat = Math.asin(Math.sin(phi) * Math.cos(b) +
-      Math.cos(phi) * Math.sin(b) * Math.cos(bearing));
-    const lon = site.lon + Math.atan2(Math.sin(bearing) * Math.sin(b) * Math.cos(phi),
-      Math.cos(b) - Math.sin(phi) * Math.sin(lat)) / rad;
-    return { lat: lat / rad, lon };
-  }
-  points ??= sightPoints(crossings(phi, site.lon, bearing, end, site.height.cellAt), lowest, site.height.cellAt);
-  for (const [m, inside] of points) {
+  function check(m, h, cell, source) {
     const a = m / earth;
-    const { lat, lon } = position(inside / earth);
-    const h = site.height(lat, lon, true);
     if (!Number.isFinite(h)) {
       samples?.push({ m, unknown: true });
       if (!trace.partial || m < trace.partial.start) trace.partial = { checkedM, start: m, limit };
       trace.missing = true;
       if (trace.state === "통과") Object.assign(trace, { state: "자료 부족", lastM: m, reason: "표고 누락" });
       // 뒤쪽의 확실한 가림은 앞의 결측과 별도로 판정한다.
-      continue;
+      return;
     }
     checkedM = m;
     // 시선과 표본의 지구 중심 방향 직선이 만나는 해발에서 지형 해발을 뺀다.
     const scale = Math.cos(a) - slope * Math.sin(a);
-    if (scale <= 0) break;
+    if (scale <= 0) return false;
     const gap = (earth + site.eye) / scale - earth - h;
-    const same = checkTargetCell && site.targetCell != null && site.height.cellAt(lat, lon) === site.targetCell;
-    samples?.push({ m, ...position(a), height: h, line: h + gap, unknown: same && gap <= 0,
-      estimated: same && site.sampled });
+    const same = checkTargetCell && site.targetCell != null && cell === site.targetCell;
+    samples?.push({ m, ...rayPosition(site, bearing, a), height: h, line: h + gap, unknown: same && gap <= 0,
+      estimated: same && site.sampled, ...(source && { source }) });
     if (same) trace.sameCellM = Math.min(trace.sameCellM, gap);
     else trace.clearanceM = Math.min(trace.clearanceM, gap);
     if (same && site.sampled) {
       site.uncertain = true;
       trace.estimated = true;
-      continue;
+      return;
     }
     if (gap <= 0 && trace.state !== "가림") {
       if (!same) Object.assign(trace, { state: "가림", lastM: m, reason: "확인된 가림 표본" });
@@ -249,6 +369,32 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
         Object.assign(trace, { state: "자료 부족", lastM: m, reason: "전경과 같은 표고 셀" });
         trace.missing = true;
       }
+    }
+  }
+  if (site.height.wordAt && (!points || points === "depth")) {
+    let flags = 0;
+    walkCells(site, az, end, (start, stop, x, y, cell) => {
+      const word = site.height.wordAt(x, y);
+      flags |= word & 255;
+      const m = points === "depth" ? (start + stop) / 2 : Math.max(start, Math.min(stop, lowest));
+      const before = trace.clearanceM;
+      const result = check(m, meters(word), cell, samples && sources[word & 255]);
+      if (trace.clearanceM <= 0 && trace.clearanceM < before) {
+        trace.blocker = m + (m === stop ? -1 : 1) * Math.min((stop - start) / 2, 0.01);
+      }
+      return result;
+    });
+    trace.sources ??= [];
+    for (const code of [5, 10]) {
+      if ((flags & code) && !trace.sources.includes(sources[code])) trace.sources.push(sources[code]);
+    }
+  } else {
+    const { cellAt, zoom } = site.height;
+    points ??= sightPoints(crossings(phi, site.lon, bearing, end, cellAt, zoom), lowest, cellAt);
+    for (const [m, inside] of points) {
+      const { lat, lon } = rayPosition(site, bearing, inside / earth);
+      const cell = checkTargetCell && site.targetCell != null ? cellAt(lat, lon) : null;
+      if (check(m, site.height(lat, lon, true), cell) === false) break;
     }
   }
   if (Number.isFinite(errorM)) {
@@ -285,7 +431,7 @@ export const skyLimit = site => Math.max(15000, site.distance + 2000);
 export function terrainDepths(site, { az, alt }, point) {
   const samples = [{ m: 0, lat: site.lat, lon: site.lon, height: site.ground, line: site.eye }];
   const limit = Math.max(skyLimit(site), (point?.m ?? 0) + 30);
-  sight(site, az, alt, limit, false, undefined, undefined, samples, depthPoints(limit));
+  sight(site, az, alt, limit, false, undefined, undefined, samples, site.height.wordAt ? "depth" : depthPoints(limit));
   if (point) {
     const i = samples.findIndex(s => s.m >= point.m - 1e-6);
     samples.splice(i, Math.abs(samples[i].m - point.m) < 1e-6 ? 1 : 0, { ...point, line: point.height });
@@ -313,6 +459,27 @@ export function terrainDepths(site, { az, alt }, point) {
 
 // 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
 export function ridge(site, az) {
+  if (site.height.wordAt) {
+    let missing = false, peak, slope = -Infinity;
+    const eye = earth + site.eye;
+    walkCells(site, az, skyLimit(site), (start, stop, x, y) => {
+      const word = site.height.wordAt(x, y);
+      const h = meters(word);
+      if (h === undefined) { missing = true; return; }
+      // 눈높이 아래의 셀은 끝점 또는 접선에서 고도각 최대
+      if (h <= site.eye && slope >= 0) return;
+      const angle = h > site.eye ? start / earth :
+        Math.max(start / earth, Math.min(stop / earth, Math.acos((earth + h) / eye)));
+      const value = (Math.cos(angle) - eye / (earth + h)) / Math.sin(angle);
+      if (value > slope) {
+        slope = value;
+        peak = { inside: (start + stop) / (2 * earth), h, source: sources[word & 255] };
+      }
+    });
+    if (!peak) return { missing, edges: [] };
+    const { lat, lon } = rayPosition(site, az * rad, peak.inside);
+    return { missing, edges: [Math.atan(slope) / rad], point: [lat, lon, peak.h], source: peak.source };
+  }
   const samples = [];
   const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
   let alt = -90, point;
@@ -364,7 +531,7 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
   return [front, section(target.azimuth, target.altitude, limitM, target.overlap || contact)];
 }
 
-export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
+export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM, blocker) {
   const from = lat * rad;
   const to = plan.latitude * rad;
   const delta = (plan.longitude - lon) * rad;
@@ -396,6 +563,13 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM) {
       // DEM 격자 순회는 구면 호를 따라 실제 전경 좌표에 도달해야 한다.
       site.terrainAz = (Math.atan2(east, north) / rad + 360) % 360;
       site.terrainAlt = elevation(arc, plan.elevationM, eye);
+      // 같은 화면 열의 앞선 가림 거리를 새 시선으로 재검사. 가려진 후보를 버릴 때만 사용
+      if (blocker > 0 && blocker < distance - 1e-6 && height.wordAt) {
+        const point = rayPosition(site, site.terrainAz * rad, blocker / earth);
+        const h = height(point.lat, point.lon, true);
+        if (height.cellAt(point.lat, point.lon) !== targetCell &&
+            elevation(blocker / earth, h, eye) >= site.terrainAlt) return null;
+      }
       site.trace = sight(site, site.terrainAz, site.terrainAlt, distance, true);
     }
     site.foreground = site.trace.state;

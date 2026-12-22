@@ -1,5 +1,6 @@
 import { alignment, skyPosition, viewpoint } from "./alignment.js";
-import { centerLimits } from "./alignment.mjs";
+import { centerLimits, foregroundAngles } from "./alignment.mjs";
+import { interiorFractions } from "./ridge.js";
 import { buildings, localPoint, obstruction, skyObstruction } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -57,13 +58,18 @@ export function profile(plan, camera, height, blocks = buildings) {
     depth: a.depth + t * (b.depth - a.depth),
     z: Number.isFinite(a.z) && Number.isFinite(b.z) ? a.z + t * (b.z - a.z) : null,
   });
-  function sample(point) {
+  function elevation(point) {
+    const correction = shape.vertexData?.[point.index]?.correction;
+    return shape.source === "dem" && !correction && !(segment && point === fixedPin && height.zoom !== 15)
+      ? height(point.latitude, point.longitude) : point.z;
+  }
+  function sample(point, blocker) {
     const { latitude, longitude } = point;
     const correction = shape.vertexData?.[point.index]?.correction;
-    const elevationM = shape.source === "dem" && !correction && !(segment && point === fixedPin)
-      ? height(latitude, longitude) : point.z;
+    const elevationM = elevation(point);
     if (!Number.isFinite(elevationM)) return { ...missing, point: { ...point, z: null } };
-    const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM);
+    const site = viewpoint({ ...plan, latitude, longitude, elevationM }, lat, lon, height, camera.tripodM, camera.errorM, blocker);
+    if (!site) return null;
     site.point = { ...point, z: elevationM };
     site.heightErrorM = correction?.errorM ?? shape.errorM;
     if (!site.observer || !roof || site.scene) {
@@ -113,15 +119,43 @@ export function profile(plan, camera, height, blocks = buildings) {
       crossings.sort((a, b) => a.depth - b.depth);
       for (let i = 1; i < crossings.length; i += 2) {
         const a = crossings[i - 1], b = crossings[i];
-        for (let m = 30; m < b.depth - a.depth; m += 30) hits.push(interpolate(a, b, m / (b.depth - a.depth)));
+        if (height.zoom === 15) {
+          const t = interiorFractions([a.latitude, a.longitude], [b.latitude, b.longitude], height.zoom);
+          if (!t || hits.length + t.length > 512) return { u, sites: [], top: missing, limited: true };
+          for (const ratio of t) hits.push(interpolate(a, b, ratio));
+        } else {
+          for (let m = 30; m < b.depth - a.depth; m += 30) hits.push(interpolate(a, b, m / (b.depth - a.depth)));
+        }
       }
     }
-    const sites = hits.map(sample);
+    // 고정점이 없는 Z15 면 열은 모든 표고를 먼저 읽고 높은 고도각부터 가림 검사
+    if (height.zoom === 15 && area && shape.source === "dem" && Number.isFinite(camera.eye) &&
+        !hits.some(p => p === fixedPin || p === vertices[shape.index] && selected)) {
+      const ranked = hits.map(point => {
+        const elevationM = elevation(point);
+        const alt = Number.isFinite(elevationM) ? foregroundAngles({ ...point, elevationM }, lat, lon, camera.eye).altitude
+          : Infinity;
+        return { point, alt };
+      });
+      ranked.sort((a, b) => b.alt - a.alt || a.point.depth - b.point.depth);
+      const sites = [];
+      let blocker;
+      for (const { point } of ranked) {
+        const top = sample(point, blocker);
+        if (!top) continue;
+        blocker = top.trace?.blocker;
+        if (!sites.length || top.foreground !== "가림") sites.push(top);
+        if (top.foreground !== "가림") return { u, sites, top };
+      }
+      return { u, sites, top: sites[0] ?? missing };
+    }
+    const sites = hits.map(p => sample(p));
     const visible = sites.filter(s => s.foreground === "통과").sort((a, b) => b.alt - a.alt || a.distance - b.distance);
     const unknown = sites.find(s => s.foreground === "자료 부족");
     return { u, sites, top: unknown ?? visible[0] ?? sites[0] ?? missing };
   }
   const columns = [...positions].sort((a, b) => a - b).map(columnAt);
+  if (columns.some(c => c.limited)) return { columns: [], anchors: [missing] };
   const visible = columns.map(c => c.top).filter(s => s.foreground === "통과");
   let anchors;
   if (shape.rule === "fixed" || segment) {

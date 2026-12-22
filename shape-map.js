@@ -515,7 +515,7 @@ export function shapeMap(plan, sites, height, change) {
   render();
   if (problem) delete plan.shape;
   else plan.shape = structuredClone(draft);
-  return (frame, selected, view, currentSites) => {
+  function draw(frame, selected, view, currentSites) {
     if (!plan.shape || problem) return;
     results.clearLayers();
     if (!frame) return;
@@ -543,5 +543,11 @@ export function shapeMap(plan, sites, height, change) {
     const fixed = plan.shape.rule === "fixed" && (plan.shape.index === -1 ? plan.shape.pin : plan.shape.vertices[plan.shape.index]);
     if (point || fixed) L.circleMarker(fixed || [point.latitude, point.longitude],
       { radius: 5, color: "#362600", fillColor: "#ffdf38", fillOpacity: 1, interactive: false }).addTo(results);
+  }
+  draw.refreshElevation = () => {
+    if (draft?.source !== "dem") return;
+    render();
+    if (!problem) plan.shape = structuredClone(draft);
   };
+  return draw;
 }

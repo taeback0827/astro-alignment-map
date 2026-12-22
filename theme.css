@@ -22,6 +22,26 @@
 }
 
 body { overflow-wrap: anywhere; }
+#fujiData {
+  margin: 12px 0; border: 1px solid var(--edge); border-radius: 10px;
+  color: var(--ink-text); background: var(--panel); text-align: left;
+}
+#fujiData summary { padding: 12px 16px; line-height: 1.5; font-weight: 600; color: var(--accent); word-break: keep-all; }
+#fujiData .packBody { padding: 0 16px 12px; }
+#fujiData .packTools:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+}
+#fujiData .packTools:has(> :not([hidden], :empty)) { margin-block: 8px; }
+#fujiData :is(button, a, progress) {
+  width: auto; max-width: 100%; min-width: 0; box-sizing: border-box;
+}
+#fujiData :is(button, a) { min-height: 44px; line-height: 1.5; word-break: keep-all; }
+#fujiData a { display: inline-flex; align-items: center; color: var(--accent); }
+#fujiData button { padding: 8px 12px; font-size: 1rem; }
+#fujiData :is(p, [role=status]) { font-size: .9rem; line-height: 1.6; color: var(--muted); }
+#fujiData p { margin: 8px 0 0; }
+#fujiData #deletePack { color: var(--error); background: var(--panel); border: 1px solid currentColor; }
+#fujiData #packZones button, #fujiData #choosePack { background: var(--soft); color: var(--accent); border: 1px solid var(--edge); }
 header { margin-bottom: 16px; }
 header h1 { margin: 0; }
 #modes > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

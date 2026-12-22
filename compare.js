@@ -138,7 +138,8 @@ export function comparison(slider, pause, label, equipment, edit) {
   }
   open.onclick = launch;
   if (edit) edit.single.onclick = launch;
-  return site => {
+  return (site, reset = false) => {
+    if (reset) sites.clear();
     current = site;
     update();
   };

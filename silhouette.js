@@ -83,8 +83,11 @@ export function silhouette(site, width, height, focal, lens) {
   const origin = site.scene?.origin ?? (site.buildingTrace && localPoint(site.lat, site.lon));
   // 지형은 사진 한 열당 두 구간으로 방위를 나눈다. 이웃한 능선의 높이는 섞지 않는다.
   const count = Math.ceil(span) * (origin ? 1 : 2);
-  const rays = Array.from({ length: count + 1 }, (_, i) => {
-    const az = site.az + (2 * i / count - 1) * half / rad;
+  const azimuths = Array.from({ length: count + 1 }, (_, i) => site.az + (2 * i / count - 1) * half / rad);
+  if (!origin && site.height.queueRays?.(site, azimuths)) {
+    return { layer, caption: "시선 방향 표고를 읽는 중", rays: [] };
+  }
+  const rays = azimuths.map(az => {
     const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);
     return { az, ...ray };
   });
