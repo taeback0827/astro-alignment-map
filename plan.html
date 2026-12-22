@@ -376,7 +376,15 @@
           </pattern>
         </defs>
       </svg>
-      <div id="geo" aria-label="촬영 지점과 구도 일치 예상 구역 지도"></div>
+      <div id="sampleLegend" hidden aria-label="검사한 촬영 표본 범례">
+        <span><b data-state="passed">✓</b>구도·지형·건물 통과</span>
+        <span><b data-state="blocked">×</b>지형 가림</span>
+        <span><b data-state="building">▥</b>건물 가림</span>
+        <span><b data-state="missing">?</b>자료 부족</span>
+        <span><b data-state="unchecked">○</b>미검사</span>
+        <span><b data-state="outside">−</b>구도 밖</span>
+      </div>
+      <div id="geo" aria-label="촬영 표본과 구도 일치 예상 구역 지도"></div>
       <div class="scrub">
         <strong id="when"></strong>
         <button id="animate">재생</button>
@@ -395,7 +403,7 @@
       </div>
       <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
       <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
-      <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형 검사</button>
+      <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형·건물 검사</button>
       <form id="survey" hidden>
         <div class="dateFields">
           <button type="button" id="cancelSurvey" hidden>지형 검사 취소</button>
@@ -417,7 +425,7 @@
           <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
-        <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</p>
+        <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
         <div id="sampleInfo"></div>
         <details id="samplePicker" hidden>
           <summary>좌표별 표본 선택</summary>

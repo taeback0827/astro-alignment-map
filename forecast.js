@@ -5,7 +5,7 @@ import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
-import { setupFujiData } from "./fuji-data.js";
+import { fujiVerdict, inspectFujiSky, setupFujiData } from "./fuji-data.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -377,8 +377,8 @@ export function showForecast(settings) {
     }
     el("holdSite").onclick = () => { pause(); holdTime = false; comparePin(index()); };
     el("holdTime").onclick = () => { pause(); holdTime = true; comparePin(index()); };
-    function pick(ll, append = false, preferred = plan.date) {
-      pause();
+    function pick(ll, append = false, preferred = plan.date, refresh = false) {
+      if (!refresh) pause();
       if (ll) {
         for (const result of results) {
           for (const day of result.days?.slice(append ? -1 : 0) ?? []) {
@@ -410,7 +410,9 @@ export function showForecast(settings) {
         day.ranges = pin && !fixed ? day.windows : intervals(data, r => {
           if (!fixed) return r.c?.error;
           const result = alignment(terrainPlan,fixed,r.time);
-          if (result.state.includes("가림") || result.state === "자료 부족") states.add(result.state);
+          if (result.state.includes("가림") || result.state === "자료 부족") {
+            states.add(fixed.height.sourceAt ? fujiVerdict(fixed,result)[2] : result.state);
+          }
           if (result.state === "반경 밖") states.add("미검사 · 반경 밖");
           return result.error;
         });
@@ -499,6 +501,7 @@ export function showForecast(settings) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
     }
     function sampleVerdict(site,result) {
+      if (site.height.sourceAt) return fujiVerdict(site,result);
       if (result.error != null) return ["✓","passed","통과"];
       if (result.state.includes("가림")) return ["×","blocked",result.state];
       if (result.state==="반경 밖") return ["○","unchecked","미검사 · 반경 밖"];
@@ -507,9 +510,18 @@ export function showForecast(settings) {
       if (result.state==="방향 불일치") return ["−","outside",`${result.state} · ${site.az.toFixed(3)}°`];
       return ["−","outside","구도 밖"];
     }
+    function surveyRule() {
+      const packed = !delft && !!fujiData?.pack;
+      el("surveyRule").textContent = delft ? `델프트 · ${basis} · 건물 135 m · ${plan.mode === "outline" ? "전체 윤곽" : "중심"}` :
+        (packed ? "Z15 지형·건물 검사" : "지형 검사") + " · 지면 + 1.6 m · " +
+        (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : `${body} 중심`) +
+        (packed ? " · 표본 사이 미검사" : " · 건물 가림 미확인");
+      el("basicLegend").hidden = packed;
+    }
     function drawSamples() {
       const zoomedOut = map.getZoom() < (delft ? 18 : 14);
       picker.hidden = form.hidden || !detail.visible || !survey?.sites;
+      el("sampleLegend").hidden = picker.hidden || !survey?.dem?.sourceAt;
       if (picker.hidden) {
         picker.open = false;
         list.replaceChildren();
@@ -530,29 +542,32 @@ export function showForecast(settings) {
       }
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
-      const dem = survey.dem?.sourceAt ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : "";
+      const packed = !!survey.dem?.sourceAt;
+      const dem = packed ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : "";
       if (survey.failed) {
-        info.textContent = `${label}${dem} · 선택 구역 미검사 · 표고: ${survey.dem?.notice || "요청 실패"} · 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label}${dem} · 선택 구역 미검사 · ${survey.dem?.notice || "자료 요청 실패"} · 구역 검사를 다시 시도하세요.`;
         return;
       }
       if (!survey.sites) {
         info.textContent = `${label} · 표고를 읽는 중 · 미검사`;
         return;
       }
+      let fixedResult;
       let sampleDetail = pin && !fixed ? " · 고정 위치 미검사" : "";
-      const counts = {passed:0, blocked:0, missing:0, unchecked:0, outside:0};
+      const counts = {passed:0, blocked:0, building:0, missing:0, unchecked:0, outside:0};
       survey.sites.forEach((site,i) => {
         const ll = [site.lat,site.lon];
         const selected = pin?.[0]===site.lat && pin[1]===site.lon;
         const result = alignment(terrainPlan,site,time);
         const [symbol,style,state] = sampleVerdict(site,result);
+        if (selected) fixedResult = inspectFujiSky(site,result);
         counts[style]++;
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
           ? `${survey.dem?.sourceAt ? survey.dem.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · ${accessAt(evidence,ll,time).text} · ` +
-          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result) +
-          coverage(site.trace) + coverage(result.trace);
+          (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,selected ? fixedResult : result) +
+          coverage(site.trace) + coverage(result.trace ?? result.skyTrace);
         if (selected) {
           sampleDetail = description;
           if (detail.terrain) detail.terrain.textContent = `${symbol} ${state}`;
@@ -565,6 +580,7 @@ export function showForecast(settings) {
           list.append(choice);
         }
         choice.textContent = `${symbol} ${state} · ${coords(ll)}`;
+        choice.dataset.state = style;
         choice.setAttribute("aria-pressed",selected);
         if (zoomedOut) return;
         if (!markers[i]) {
@@ -594,20 +610,28 @@ export function showForecast(settings) {
         node.setAttribute("aria-label",title);
         node.setAttribute("aria-pressed",selected);
       });
-      info.textContent = `${label}${dem} · 선택 구역 ${delft ? "구도·가림 검사" : "지형"} 통과 ${counts.passed}/${survey.sites.length}` +
-        ` · 구도 밖 ${counts.outside}곳 · 가림 ${counts.blocked}곳 · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
+      const rule = delft ? "구도·가림 검사" : packed ? "구도·지형·건물" : "지형";
+      const blocked = packed ? `지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳` : `가림 ${counts.blocked}곳`;
+      info.textContent = `${label}${dem} · 선택 구역 ${rule} 통과 ${counts.passed}/${survey.sites.length}` +
+        ` · 구도 밖 ${counts.outside}곳 · ${blocked} · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
         " · 표본 사이와 구역 밖은 미검사" + sampleDetail.replaceAll(" m","\u00a0m") +
-        (survey.dem?.notice ? ` · 표고: ${survey.dem.notice}` : "") +
+        (survey.dem?.notice ? ` · ${packed ? "자료" : "표고"}: ${survey.dem.notice}` : "") +
         (survey.dem?.retry ? " · 구역 검사를 다시 시도하세요." : "") +
         (zoomedOut ? " · 지도를 확대하면 표본이 표시됩니다." : "");
       const current = survey;
-      survey.dem?.load()?.then(() => {
+      if (current.loading) return fixedResult;
+      current.loading = current.dem?.load();
+      current.loading?.then(() => {
         if (survey !== current) return;
-        if (fixed) pick(pin);
+        current.loading = undefined;
+        if (fixed) pick(pin,false,plan.date,true);
         else drawSamples();
       }).catch(error => {
-        if (survey === current) info.textContent = `미검사 · ${error.message}`;
+        if (survey !== current) return;
+        clearSurvey();
+        info.textContent = `미검사 · ${error.message} · 구역 검사를 다시 시도하세요.`;
       });
+      return fixedResult;
     }
     map.on("zoomend",drawSamples);
     function previewArea(focus) {
@@ -656,7 +680,7 @@ export function showForecast(settings) {
       const { signal } = pending.controller;
       const points = surveyGrid((east,south) => [east,south], delft ? 10 : 250);
       function progress(count) {
-        surveyProgress.textContent = `지형 표본 ${count}/${points.length}곳 완료 · 미검사 ${points.length-count}곳`;
+        surveyProgress.textContent = `${!delft && fujiData?.pack ? "지형·건물" : "지형"} 표본 ${count}/${points.length}곳 완료 · 미검사 ${points.length-count}곳`;
       }
       cancelSurvey.hidden = false;
       progress(0);
@@ -674,11 +698,13 @@ export function showForecast(settings) {
         for (let i = 0; i < points.length; i += 11) {
           const row = points.slice(i,i+11);
           const sample = ([east,south]) => sampleAt(terrainPlan,lat,lon,height,east,south,pending.tripod);
-          let batch = row.map(sample);
-          while (await height.load?.()) {
+          let batch;
+          do {
             if (signal.aborted) return;
             batch = row.map(sample);
-          }
+            if (height.sourceAt) for (const site of batch) alignment(terrainPlan,site,rows[index()].time);
+          } while (await height.load?.());
+          if (signal.aborted) return;
           sites.push(...batch);
           progress(sites.length);
           if (sites.length < points.length) {
@@ -740,8 +766,11 @@ export function showForecast(settings) {
       if (delft && !form.hidden && !survey) return checkArea();
       if (!delft && !form.hidden && !fujiData) {
         fujiData = setupFujiData(el("fujiData"), () => {
-          if (!delft) clearSurvey();
+          if (delft || survey === null) return;
+          surveyRule();
+          clearSurvey();
         }, ({lat, lon}) => useCenter([lat, lon]));
+        fujiData.ready.then(() => { if (survey !== null) surveyRule(); });
       }
       if (!delft && !form.hidden && !areaSelected) return useView();
       previewArea(false);
@@ -806,7 +835,7 @@ export function showForecast(settings) {
           item.terrain = document.createElement("span");
           item.terrain.textContent = "○ 미검사";
           const estimate = mismatch(item.plan) || (hit ? "일치" : "밖");
-          verdict.append(`${item.label} · 기하 추정 ${estimate} · 지형 `,item.terrain);
+          verdict.append(`${item.label} · 기하 추정 ${estimate} · ${survey?.dem?.sourceAt ? "지형·건물" : "지형"} `,item.terrain);
           el("verdicts").append(verdict);
         }
         if (!estimated || !row.c) continue;
@@ -862,14 +891,14 @@ export function showForecast(settings) {
         el("candidate").textContent = `${label} 기하 추정 · 반경 ${plan.radiusKm} km · ${reason}`;
       }
       if (detail.visible) dot(anchor,"white",7,"#183d50").bindTooltip(name,{permanent:true,direction:"top",offset:[0,-8]});
-      drawSamples();
+      const fixedResult = drawSamples();
       if (fixed) {
         dot(display(pin),"white",5,"#6a2ead");
-        const result = alignment(terrainPlan,fixed,time);
+        const result = fixedResult ?? alignment(terrainPlan,fixed,time);
         const estimate = mismatch(plan) || (model.matches(sky,pin) ? "구도 일치" : "구도 밖");
         const [symbol,,state] = sampleVerdict(fixed,result);
         el("pinText").textContent = `고정 위치 ${coords(pin)} · ${symbol} ${state} · ${accessAt(evidence,pin,time).text} · ` +
-          `기하 추정(해발 ${plan.cameraM} m) ${estimate} · ${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
+          `기하 추정(해발 ${plan.cameraM} m) ${estimate} · ${fixed.height.sourceAt ? "전경 지형 " : ""}${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
           `${buildingText(result.buildings,fixed,result)} · 검사 일치 시간대`;
       } else if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
@@ -934,7 +963,7 @@ export function showForecast(settings) {
       terrainPlan = { ...plan, ...terrainRule, dateDirection:direction };
       estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-expanded",false);
-      toggle.textContent = delft ? "델프트 지형·건물 검사" : "후지산 지형 검사";
+      toggle.textContent = delft ? "델프트 지형·건물 검사" : "후지산 지형·건물 검사";
       areaSelected = false;
       area.clearLayers();
       el("areaTools").hidden = delft;
@@ -947,9 +976,7 @@ export function showForecast(settings) {
       el("fujiSource").hidden = delft;
       el("fujiData").hidden = delft;
       el("delftSource").hidden = !delft;
-      el("surveyRule").textContent = delft ? `델프트 · ${basis} · 건물 135 m · ${plan.mode === "outline" ? "전체 윤곽" : "중심"}` :
-        "지형 검사 · 지면 + 1.6 m · " +
-      (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : `${body} 중심`) + " · 건물 가림 미확인";
+      surveyRule();
       form.hidden = true;
       clearSurvey();
       anchor = [plan.latitude,plan.longitude];
@@ -967,7 +994,7 @@ export function showForecast(settings) {
     const layers = el("layers");
     layers.hidden = !compare;
     el("forecasts").replaceChildren(...(compare ? ["상세 기준"] : []));
-    el("key").firstElementChild.textContent = compare ? "색칠 · 지형 미확인 예상 구역" : "청록 사선 · 지형 미확인 예상 구역";
+    el("key").firstElementChild.textContent = (compare ? "색칠" : "청록 사선") + " · 기하 추정 구역 (지형·건물 미검사)";
     const all = document.createElement("button");
     all.textContent = "전체";
     function updateLayers() {

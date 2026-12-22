@@ -128,7 +128,11 @@ test("배포 ZIP의 검봉 격자와 전경 기준점을 구별하고 두 원자
   while (await height.load());
   assert.equal(site.ground, 840.6);
   assert.equal(site.eye, 842.2);
-  assert.equal(site.foreground, "통과");
+  assert.equal(site.trace.state, "통과");
+  assert.equal(site.foreground, "가림");
+  assert.equal(site.fujiBuilding.hit.id, 16);
+  assert.equal(site.fujiBuilding.hit.h_m, 11.18);
+  assert.ok(Math.abs(site.distance - site.fujiBuilding.hit.distance - 16.97) < 0.02);
   assert.deepEqual(site.trace.sources, ["DEM5A", "DEM10B"]);
   assert.ok(site.trace.sameCellM > 8);
 

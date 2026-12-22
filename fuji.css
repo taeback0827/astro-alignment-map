@@ -36,15 +36,23 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #samplePicker p { margin: 8px 0 0; font-size: 14px; text-align: left; line-height: 1.5; }
 #samplePicker #sampleInfo { font-size: 16px; font-variant-numeric: tabular-nums; }
 #survey .legend { font-size: 14px; }
+#survey #status { line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+#survey #status::before { display: none; }
 #survey .timeline { min-width: 0; }
 #minute { height: 44px; }
-#grid button::before, .legend .blocked::before, .legend .unknown::before, .legend .outside::before {
+.legend span[hidden] { display: none; }
+#grid button::before, .legend :is(.match, .mismatch, .blocked, .building, .unknown, .outside)::before {
   content: ""; width: 12px; height: 12px; border: 1px solid #465f62; border-radius: 50%; background: #fff;
 }
 #grid button:hover::before { outline: 1px solid #153a40; outline-offset: 2px; }
 #grid [aria-pressed="true"]::before { outline: 3px solid #97380a; outline-offset: 2px; }
-#grid .match::before { width: 55%; height: 55%; background: #00ceb9; border: 2px solid #00534e; }
+#grid .match::before, .legend .match::before { background: #00ceb9; border: 2px solid #00534e; }
+#grid .match::before { width: 55%; height: 55%; }
 #grid .blocked::before, .legend .blocked::before { border-radius: 2px; background: #73504a; }
+#grid .building::before, .legend .building::before {
+  border-radius: 2px; border-color: #284ba1;
+  background: repeating-linear-gradient(90deg, #284ba1 0 3px, white 3px 4px);
+}
 #grid .unknown::before, .legend .unknown::before { background: repeating-linear-gradient(135deg, white 0 3px, #475f66 3px 5px); }
 #grid .outside::before, .legend .outside::before { height: 1px; border: 0; background: #465f62; }
 #detail { font-size: .875rem; line-height: 1.7; margin-top: 8px; }

@@ -16,7 +16,7 @@ import { centerSight, project, silhouette } from "./silhouette.js";
 import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
-import { setupFujiData } from "./fuji-data.js";
+import { fujiVerdict, inspectFujiSky, setupFujiData } from "./fuji-data.js";
 
 const $ = selector => document.querySelector(selector);
 
@@ -195,7 +195,7 @@ async function load() {
   const roof = inDelft(plan);
   const basis = $("#delftMode");
   if (plan.foreground === "building" && !roof) {
-    summary.textContent = "건물 가림 자료는 델프트 예제에만 있습니다. 촬영 구도 설정에서 델프트 지붕 끝을 선택하세요.";
+    summary.textContent = "지붕 끝 전경은 델프트 예제에서 지원합니다. 촬영 구도 설정에서 델프트 지붕 끝을 선택하세요.";
     return;
   }
   if (roof) {
@@ -248,7 +248,7 @@ async function load() {
   const spacing = roof ? 10 : 250;
   let profiles;
   const resolution = () => Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
-  const dataset = () => height?.sourceAt ? "후지산 DEM Z15 · 5 m급 (DEM5A) · 빈 곳 10 m급 (DEM10B)" :
+  const dataset = () => height?.sourceAt ? "후지산 DEM Z15 · 5 m급 (DEM5A) · 빈 곳 10 m급 (DEM10B) · 건물 포함" :
     `국토지리원 DEM Z11 수평 간격 약 ${resolution()} m`;
   if (roof) $("#sampling").textContent = "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
@@ -630,8 +630,8 @@ async function load() {
       for (let s = first; s < until; s++) {
         const time = new Date(midnight + s * 1000);
         let result = resultAt(selected, time);
-        const loading = height.load?.();
-        if (loading) {
+        let loading;
+        while ((loading = height.load?.())) {
           await loading;
           if (pendingScan !== batch) return;
           result = resultAt(selected, time);
@@ -924,7 +924,7 @@ async function load() {
     }
     const sampling = roof ? "" : ` · ${height.sourceAt ? dataset() : `원본 격자 약 ${resolution()} m`} · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
-    const front = a.trace?.reason ?? a.foreground;
+    const front = a.trace?.reason ?? a.trace?.state ?? a.foreground;
     const center = centerSight(a, r, moon && plan.moonCriterion === "lower");
     const loading = height.load?.();
     if (canvas === preview) save.disabled = !!loading;
@@ -936,7 +936,8 @@ async function load() {
       }).catch(reportError);
       return "시선 방향 표고를 읽는 중";
     }
-    return `${r.frame} · ${scene.caption}${sampling}${estimate} · 전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
+    const scope = height.sourceAt ? "지형 단면 · 건물 판정은 상세에서 확인 · " : "";
+    return `${r.frame} · ${scene.caption}${sampling}${estimate} · ${scope}전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
   function errors(r, site) {
     const axes = `정렬 오차 좌우 ${(r.x - (r.target?.x ?? plan.offsetXDeg)).toFixed(3)}° / 상하 ${(r.y - (r.target?.y ?? plan.offsetYDeg)).toFixed(3)}°`;
@@ -1074,7 +1075,8 @@ async function load() {
       selected = i;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
-        accessAt: m => access(i,m).text + " · " + (roof ? "델프트 3DBAG 발췌 구역" : "건물 미확인"),
+        accessAt: m => access(i,m).text + " · " + (roof ? "델프트 3DBAG 발췌 구역" :
+          height.sourceAt ? "후지산 Z15 · 건물 포함" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
         paint: (canvas, m, refresh) => paint(canvas, i, frames.get(m)[i], refresh),
         view(m) {
@@ -1087,7 +1089,7 @@ async function load() {
           const { x, y } = centerPosition(site, r);
           const inside = x !== undefined;
           const sky = r.trace?.state === "자료 부족" ? " · 천체 방향 " + (roof ? "건물" : "지형") + " 미확인" : "";
-    const light = !moon ? " · " + lighting(site.observer, day[m].time) : "";
+          const light = !moon ? " · " + lighting(site.observer, day[m].time) : "";
           return {
             state: r.state, x: inside ? x : undefined, y,
             direction: `${direction} / 고도 ${site.alt.toFixed(3)}° · ` +
@@ -1185,8 +1187,8 @@ async function load() {
         for (let i = 0; i < count; i++) {
           const time = new Date(midnight + i * step * 1000);
           let r = resultAt(selected, time);
-          const loading = height.load?.();
-          if (loading) {
+          let loading;
+          while ((loading = height.load?.())) {
             update(i);
             await loading;
             if (pendingDates !== job) return;
@@ -1207,7 +1209,8 @@ async function load() {
         row.className = "dayRow";
         const heading = document.createElement("strong");
         heading.textContent = `${d} · ${stampAt(0)}–${stampAt(count - 1)} · ${step}초 간격 · ` +
-          (roof ? "델프트 표본 건물" : "지형 검사") + (states.size ? ` · ${[...states].join(" · ")}` : "");
+          (roof ? "델프트 표본 건물" : height.sourceAt ? "지형·건물 검사" : "지형 검사") +
+          (states.size ? ` · ${[...states].join(" · ")}` : "");
         row.append(heading);
         if (!windows.length && !states.size) row.append("검사한 범위에서 일치 없음");
         for (const w of windows) {
@@ -1368,17 +1371,27 @@ async function load() {
     const frame = frames.get(m);
     let count = 0;
     let unknown = 0;
+    const counts = { blocked:0, building:0, outside:0, unchecked:0 };
     for (const [i, result] of frame.entries()) {
       const dot = grid.children[i];
       const { state, error } = result;
-      dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-        : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림"].includes(state) ? "" : "unknown";
+      const verdict = height.sourceAt && fujiVerdict(sites[i], result);
+      if (verdict) {
+        const code = verdict[1];
+        dot.dataset.state = code;
+        dot.className = { passed:"match", missing:"unknown", unchecked:"outside", outside:"" }[code] ?? code;
+        if (code in counts) counts[code]++;
+      } else {
+        delete dot.dataset.state;
+        dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
+          : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림"].includes(state) ? "" : "unknown";
+      }
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
       const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
       dot.classList.toggle("boundary", boundary);
-      dot.title = `${coordinates(sites[i])} · ${state}` + (boundary ? " · 경계" : "") +
+      dot.title = `${coordinates(sites[i])} · ${verdict ? verdict[2] : state}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
       dot.setAttribute("aria-label", `${position(i)} · ${dot.title}`);
       dot.setAttribute("aria-pressed", String(selected === i));
@@ -1387,11 +1400,13 @@ async function load() {
     pointTo(cursor);
     showCell(frame, m);
     status.classList.toggle("active", count > 0);
-    status.textContent = (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") +
-      (unknown ? ` · 미확인 ${unknown}곳` : "");
+    status.textContent = height.sourceAt
+      ? `후보 ${count}곳 · 지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳 · 자료 부족 ${unknown}곳 · 미검사 ${counts.unchecked}곳 · 구도 밖 ${counts.outside}곳`
+      : (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") + (unknown ? ` · 미확인 ${unknown}곳` : "");
     drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
+    const inspected = site && inspectFujiSky(site, frame[selected]);
     save.hidden = !site;
     $("#cardStatus").textContent = "";
     showDirection(site);
@@ -1403,7 +1418,8 @@ async function load() {
       const observer = site?.observer ?? zone;
       $("#light").hidden = false;
       $("#light").textContent = `${site?.observer ? "고정 위치" : "구역 중심"} 기준 ${lighting(observer, day[m].time)} · ` +
-        `후보는 기하학적 정렬만 뜻합니다. 낮이나 박명에는 ${target}이 보이지 않을 수 있습니다.`;
+        (height.sourceAt ? "후보는 구도·지형·건물 검사를 통과한 표본입니다. " : "후보는 기하학적 정렬만 뜻합니다. ") +
+        `낮이나 박명에는 ${target}이 보이지 않을 수 있습니다.`;
     }
     $("#clear").disabled = !site;
     checkDates.hidden = !site;
@@ -1441,9 +1457,9 @@ async function load() {
     scan.hidden = !moon || !site;
     $("#localTime").textContent = site ? `고정 ${selected + 1}번 · ${label(m)} ${zoneLabel(plan.timeZone, day[m].time)}` : "";
     $("#sight").textContent = sections
-      ? `전경 ${obstruction(sections[0])} · ${target} 중심 ${obstruction(sections[1])}`
+      ? (height.sourceAt ? "지형 · " : "") + `전경 ${obstruction(sections[0])} · ${target} 중심 ${obstruction(sections[1])}`
       : site && !roof ? "전경·천체 시선 미확인" : "";
-    $("#location").textContent = site ? `${coordinates(site)} · ${frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
+    $("#location").textContent = site ? `${coordinates(site)} · ${height.sourceAt ? fujiVerdict(site,frame[selected])[2] : frame[selected].state}` : "표본을 눌러 위치를 고정하세요.";
     if (frame[selected]?.state === "방향 불일치") {
       $("#location").textContent += ` · 실제 방위 ${site.az.toFixed(3)}° · 위치를 바꾸거나 촬영 방향 제한을 해제하세요.`;
     }
@@ -1458,7 +1474,7 @@ async function load() {
       const r = frame[selected];
       const sky = r.trace ?? r.skyTrace;
       $("#clearance").textContent += "\n" + clearance("전경", site.trace) +
-        (sky ? "\n" + clearance(target, sky) : "") + "\n" + buildingText(r.buildings, site, r);
+        (sky ? "\n" + clearance(target, sky) : "") + "\n" + buildingText(r.buildings, site, inspected);
       $("#detail").textContent = `전경 ${site.foreground} ` +
         `(방위 ${site.az.toFixed(3)}° / 고도 ${site.alt.toFixed(3)}°) · ${target} 방위 ${r.azimuth.toFixed(3)}° / 고도 ${r.altitude.toFixed(3)}° · ` +
         `좌우 ${r.x.toFixed(3)}° / 상하 ${r.y.toFixed(3)}° · ${localText(plan.timeZone, day[m].time)}`;
@@ -1533,6 +1549,8 @@ async function load() {
     retry.type = "button";
     retry.textContent = "다시 요청";
     function showTerrain() {
+      $(".legend .blocked").textContent = height.sourceAt ? "지형 가림" : "가림";
+      $(".legend .building").hidden = !height.sourceAt;
       sampling.textContent = dataset() + description + (height.notice ? ` 표고: ${height.notice}. ` : "");
       if (height.retry) sampling.append(retry);
     }
@@ -1545,6 +1563,9 @@ async function load() {
       clearCell();
       selected = previous = undefined;
       compare(null, true);
+      drawMap(null);
+      status.classList.remove("active");
+      status.textContent = "자료 변경 중 · 미검사";
       $("#loadingState").hidden = false;
       $("#fixed").hidden = $("#samplePicker").hidden = true;
       grid.style.visibility = "hidden";

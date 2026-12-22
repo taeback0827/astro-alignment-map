@@ -1,5 +1,6 @@
 import { buildings, latLon } from "./roof.js";
 import { viewpoint } from "./alignment.js";
+import { fujiVerdict } from "./fuji-data.js";
 import { segmentPoint } from "./foreground.js";
 import { terrainSuggestions, outlineSuggestions } from "./ridge.js";
 
@@ -529,14 +530,20 @@ export function shapeMap(plan, sites, height, change) {
     sites.forEach((site, i) => {
       const r = frame[i];
       const uncertain = !!r.anchor?.uncertain;
-      const label = r.state + (uncertain ? " · 높이 불확실" : "");
+      const verdict = site.height.sourceAt && fujiVerdict(site, r);
+      const label = (verdict ? verdict[2] : r.state) + (uncertain ? " · 높이 불확실" : "");
+      const tooltip = document.createElement("span");
+      tooltip.textContent = label;
+      const fillColor = verdict
+        ? { passed:"#00ceb9", blocked:"#73504a", building:"#284ba1", missing:"#859394", unchecked:"#d4dbdc", outside:"white" }[verdict[1]]
+        : r.error !== undefined ? "#00ceb9" : r.state.endsWith("가림") ? "#73504a"
+          : r.state === "자료 부족" ? "#859394" : "white";
       const marker = L.circleMarker([site.lat, site.lon], {
         radius: i === selected ? 8 : 5, color: i === selected ? "#102122" : "#16665f",
         dashArray: uncertain ? "4 2" : null,
-        fillColor: r.error !== undefined ? "#00ceb9" : r.state.endsWith("가림") ? "#73504a"
-          : r.state === "자료 부족" ? "#859394" : "white",
-        fillOpacity: 1, weight: 2, bubblingMouseEvents: false,
-      }).addTo(results).bindTooltip(label).on("click", () => $("grid").children[i].click());
+        fillColor, fillOpacity: 1, weight: 2, bubblingMouseEvents: false,
+      }).addTo(results).bindTooltip(tooltip).on("click", () => $("grid").children[i].click());
+      if (verdict) marker.getElement().dataset.state = verdict[1];
       marker.getElement().setAttribute("aria-label", `촬영 표본 ${i + 1} · ${label}`);
     });
     const point = frame[selected]?.anchor?.point;

@@ -1,4 +1,5 @@
 import { deleteFujiPack, fujiRelease, importFujiPack, restoreFujiPack } from "./fuji-pack.js";
+import { skyLimit } from "./alignment.js";
 
 const preference = "fujiTerrainVersion";
 const size = (fujiRelease.bytes / 1e6).toFixed(1) + " MB";
@@ -46,7 +47,7 @@ export function setupFujiData(container, change, move) {
         <button type="button" id="switchPack" hidden></button>
         <button type="button" id="deletePack" hidden>저장본 삭제</button>
       </div>
-      <p>압축을 풀지 않고 불러옵니다. A~D는 검사 중심을 옮깁니다. 자료 밖은 미확인으로 남으며 건물 가림은 아직 계산하지 않습니다.</p>
+      <p>압축을 풀지 않고 불러옵니다. A~D는 검사 중심을 옮깁니다. ZIP을 사용하면 전경과 천체까지의 건물 가림도 검사합니다. 구역 밖이나 높이를 모르는 건물은 미확인으로 남깁니다.</p>
     </div>`;
   const get = selector => container.querySelector(selector);
   const input = get("#packFile"), meter = get("progress"), status = get("#packStatus");
@@ -57,7 +58,7 @@ export function setupFujiData(container, change, move) {
   let preferenceValue;
   try { preferenceValue = localStorage.getItem(preference); } catch { /* 저장 제한 */ }
   function display() {
-    get("summary span").textContent = active ? "5 m급 · 10 m급 보완" : "온라인 Z11 · 자료 변경";
+    get("summary span").textContent = active ? "5 m급 · 10 m급 보완 · 건물 포함" : "온라인 Z11 · 자료 변경";
     zones.hidden = !active;
     zones.replaceChildren();
     for (const zone of active?.zones ?? []) {
@@ -142,4 +143,39 @@ export function setupFujiData(container, change, move) {
   display();
   const ready = preferenceValue ? run("restore", true) : Promise.resolve();
   return { ready, get pack() { return active; }, cancel: () => controller?.abort() };
+}
+
+// 구도 불일치 시각에도 선택한 지점의 천체 중심은 별도 검사
+export function inspectFujiSky(site, result) {
+  if (!site.observer || !site.height.fujiRay || result.fujiBuilding) return result;
+  const ray = site.height.fujiRay(site, result.azimuth, result.altitude, skyLimit(site));
+  return { ...result, fujiBuilding: ray };
+}
+
+// 지도·정렬 격자에서 같은 시선 판정과 사유 사용
+export function fujiVerdict(site, result) {
+  const front = result.anchor ?? site;
+  const sky = result.trace ?? result.skyTrace;
+  const { state } = result;
+  if (state === "반경 밖") return ["○", "unchecked", "미검사 · 반경 밖"];
+  if (state === "방향 불일치") return ["−", "outside", `방향 불일치 · ${front.az.toFixed(3)}°`];
+  if (state.endsWith("가림")) {
+    const terrain = (state === "전경 가림" ? front.trace : sky)?.state === "가림";
+    const building = (state === "전경 가림" ? front.fujiBuilding : result.fujiBuilding)?.state === "가림";
+    if (building && !terrain) return ["▥", "building", `${state} · 건물 가림`];
+    return ["×", "blocked", `${state} · ${building ? "지형·건물" : "지형"} 가림`];
+  }
+  if (state === "자료 부족") {
+    const missing = [front.fujiBuilding, front.trace, result.fujiBuilding, sky]
+      .find(check => check?.state === "자료 부족");
+    const reason = missing?.reason || (!Number.isFinite(front.ground) ? "지면 표고 없음" : "시선·기준점 미확인");
+    return ["?", "missing", `자료 부족 · ${reason}`];
+  }
+  if (Number.isFinite(result.error)) {
+    if ([front.trace, sky, front.fujiBuilding, result.fujiBuilding].every(check => check?.state === "통과")) {
+      return ["✓", "passed", "통과 · 구도·지형·건물"];
+    }
+    return ["?", "missing", "자료 부족 · 시선 미확인"];
+  }
+  return ["−", "outside", state === "불일치" ? "구도 밖" : state];
 }
