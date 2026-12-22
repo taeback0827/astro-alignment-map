@@ -5,6 +5,7 @@ import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
+import { setupFujiData } from "./fuji-data.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -135,6 +136,7 @@ export function showForecast(settings) {
   const basis = roof.mode === "flat" ? "평지 가정" : roof.mode === "direct" ?
     `직접 입력 NAP ${plan.cameraM} m` : `AHN + ${roof.tripod} m`;
   const form = el("survey");
+  let fujiData;
   const surveyProgress = el("surveyProgress");
   const cancelSurvey = el("cancelSurvey");
   const [startLat, startLon] = latLon([-104, -73]);
@@ -166,6 +168,7 @@ export function showForecast(settings) {
     stopDates();
     pause();
     survey?.controller.abort();
+    fujiData?.cancel();
     survey = null;
     map?.remove();
     el("forecast").hidden = true;
@@ -527,8 +530,9 @@ export function showForecast(settings) {
       }
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
+      const dem = survey.dem?.sourceAt ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : "";
       if (survey.failed) {
-        info.textContent = `${label} · 선택 구역 미검사 · 표고: ${survey.dem?.notice || "요청 실패"} · 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label}${dem} · 선택 구역 미검사 · 표고: ${survey.dem?.notice || "요청 실패"} · 구역 검사를 다시 시도하세요.`;
         return;
       }
       if (!survey.sites) {
@@ -544,7 +548,7 @@ export function showForecast(settings) {
         const [symbol,style,state] = sampleVerdict(site,result);
         counts[style]++;
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
-          ? `지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
+          ? `${survey.dem?.sourceAt ? survey.dem.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · ${accessAt(evidence,ll,time).text} · ` +
           (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,result) +
@@ -590,7 +594,7 @@ export function showForecast(settings) {
         node.setAttribute("aria-label",title);
         node.setAttribute("aria-pressed",selected);
       });
-      info.textContent = `${label} · 선택 구역 ${delft ? "구도·가림 검사" : "지형"} 통과 ${counts.passed}/${survey.sites.length}` +
+      info.textContent = `${label}${dem} · 선택 구역 ${delft ? "구도·가림 검사" : "지형"} 통과 ${counts.passed}/${survey.sites.length}` +
         ` · 구도 밖 ${counts.outside}곳 · 가림 ${counts.blocked}곳 · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
         " · 표본 사이와 구역 밖은 미검사" + sampleDetail.replaceAll(" m","\u00a0m") +
         (survey.dem?.notice ? ` · 표고: ${survey.dem.notice}` : "") +
@@ -663,7 +667,7 @@ export function showForecast(settings) {
       let height;
       try {
         height = delft ? delftHeight(roof.mode === "flat" ? null : await loadDelftGrid(signal), roof.mode, plan.cameraM)
-          : await terrain(lat,lon,{signal});
+          : await terrain(lat,lon,{signal, pack:fujiData?.pack});
         if (signal.aborted) return;
         pending.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
         const sites = [];
@@ -671,7 +675,7 @@ export function showForecast(settings) {
           const row = points.slice(i,i+11);
           const sample = ([east,south]) => sampleAt(terrainPlan,lat,lon,height,east,south,pending.tripod);
           let batch = row.map(sample);
-          if (await height.load?.()) {
+          while (await height.load?.()) {
             if (signal.aborted) return;
             batch = row.map(sample);
           }
@@ -685,7 +689,7 @@ export function showForecast(settings) {
         if (delft) survey.height = height;
         else survey.dem = height;
         // 일본 표고 타일의 결측값(NaN)과 타일 요청 실패(undefined)를 구분한다.
-        if (!delft && sites.every(site => site.ground===undefined)) {
+        if (!delft && !height.sourceAt && sites.every(site => site.ground===undefined)) {
           survey.failed = true;
           progress(0);
         } else survey.sites = sites;
@@ -719,16 +723,26 @@ export function showForecast(settings) {
     }
     el("useView").onclick = useView;
     el("usePin").onclick = () => useCenter(pin);
-    form.oninput = changeArea;
+    form.oninput = event => {
+      if (!el("fujiData").contains(event.target)) changeArea();
+    };
     form.onsubmit = event => {
       event.preventDefault();
-      checkArea();
+      if (!delft && fujiData) fujiData.ready.then(() => {
+        if (!delft && !form.hidden) checkArea();
+      });
+      else checkArea();
     };
     toggle.onclick = () => {
       form.hidden = !form.hidden;
       if (form.hidden && !cancelSurvey.hidden) clearSurvey();
       toggle.setAttribute("aria-expanded",!form.hidden);
       if (delft && !form.hidden && !survey) return checkArea();
+      if (!delft && !form.hidden && !fujiData) {
+        fujiData = setupFujiData(el("fujiData"), () => {
+          if (!delft) clearSurvey();
+        }, ({lat, lon}) => useCenter([lat, lon]));
+      }
       if (!delft && !form.hidden && !areaSelected) return useView();
       previewArea(false);
       if (pin) pick(pin);
@@ -931,6 +945,7 @@ export function showForecast(settings) {
       Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:35,max:35.7,value:35.345});
       Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:138.4,max:139.1,value:138.85});
       el("fujiSource").hidden = delft;
+      el("fujiData").hidden = delft;
       el("delftSource").hidden = !delft;
       el("surveyRule").textContent = delft ? `델프트 · ${basis} · 건물 135 m · ${plan.mode === "outline" ? "전체 윤곽" : "중심"}` :
         "지형 검사 · 지면 + 1.6 m · " +

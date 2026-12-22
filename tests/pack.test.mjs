@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openAsBlob } from "node:fs";
+import { createHash } from "node:crypto";
+import { fujiRelease, importFujiPack, restoreFujiPack, deleteFujiPack } from "../fuji-pack.js";
+
+// 브라우저 없이 저장소 경계와 커밋 실패 재현
+function storage(t, initial, failCommit = false) {
+  const original = globalThis.indexedDB;
+  t.after(() => {
+    if (original === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = original;
+  });
+  const records = new Map();
+  if (initial) records.set(fujiRelease.name, initial);
+  const store = {
+    get: key => ({ result: records.get(key) }),
+    put(value, key) {
+      if (!failCommit) records.set(key, value);
+      return { result: key };
+    },
+    delete: key => ({ result: records.delete(key) }),
+  };
+  globalThis.indexedDB = {
+    open() {
+      const request = { result: {
+        close() {},
+        transaction() {
+          const tx = { objectStore: () => store };
+          queueMicrotask(() => {
+            if (!failCommit) return tx.oncomplete();
+            tx.error = new DOMException("quota", "QuotaExceededError");
+            tx.onabort();
+          });
+          return tx;
+        },
+      } };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+  return records;
+}
+
+test("잘못된 입력과 취소 요청은 기존 자료를 덮어쓰지 않는다", async t => {
+  const previous = new Blob(["previous"]);
+  const records = storage(t, previous);
+  await assert.rejects(importFujiPack(null), /파일 크기/);
+  await assert.rejects(importFujiPack(new Blob()), /파일 크기/);
+  await assert.rejects(importFujiPack(null, undefined, AbortSignal.abort()), { name: "AbortError" });
+  await assert.rejects(restoreFujiPack(), /파일 크기/);
+  assert.equal(records.get(fujiRelease.name), previous);
+  await deleteFujiPack();
+  assert.equal(await restoreFujiPack(), null);
+});
+
+test("배포본과 크기가 같은 손상된 ZIP도 색인 해석 전에 거부한다", async t => {
+  const records = storage(t);
+  const file = new Blob([new Uint8Array(fujiRelease.bytes)]);
+  const steps = [];
+  await assert.rejects(importFujiPack(file, (text, percent) => steps.push(percent)), /SHA-256이 일치하지/);
+  assert.deepEqual(steps, [5, 35]);
+  assert.equal(records.size, 0);
+});
+
+test("저장소가 차단되면 복원·삭제 성공으로 오인하지 않는다", async t => {
+  storage(t);
+  globalThis.indexedDB.open = () => { throw new DOMException("denied", "SecurityError"); };
+  await assert.rejects(restoreFujiPack(), /확인할 수 없습니다/);
+  await assert.rejects(deleteFujiPack(), /삭제하지 못했습니다/);
+});
+
+const zip = process.env.FUJI_PACK_ZIP;
+test("공식 ZIP의 구역·정상 타일을 불러오고 복원과 삭제를 검증한다", { skip: !zip }, async t => {
+  const records = storage(t);
+  const steps = [];
+  const pack = await importFujiPack(await openAsBlob(zip), (text, percent) => steps.push(percent));
+  assert.equal(pack.saved, true);
+  assert.equal(pack.warning, "");
+  assert.equal(records.get(fujiRelease.name).size, fujiRelease.bytes);
+  assert.deepEqual(steps, [5, 35, 65, 85, 100]);
+  assert.equal(pack.manifest.terrain.tiles, 1094);
+  assert.deepEqual(pack.zones.map(z => z.id), ["A", "B", "C", "D"]);
+  for (const { bbox: [west, south, east, north], center: { lat, lon } } of pack.zones) {
+    assert.ok(west < lon && lon < east && south < lat && lat < north);
+  }
+  const png = await pack.readTerrain(29011, 12939);
+  assert.equal(createHash("sha256").update(png).digest("hex"),
+    "2701b0ffac688cadec1095f7808432f79c7ee6c572b401b9a76477b95222fe72");
+  png.fill(0);
+  assert.equal((await pack.readTerrain(29011, 12939))[0], 137);
+  assert.equal(await pack.readTerrain(0, 0), null);
+  await assert.rejects(pack.readTerrain(29011, 12939, AbortSignal.abort()), { name: "AbortError" });
+  const restored = await restoreFujiPack();
+  assert.deepEqual(restored.zones, pack.zones);
+  assert.deepEqual(await restored.readTerrain(29011, 12939), await pack.readTerrain(29011, 12939));
+  await deleteFujiPack();
+  assert.equal(await restoreFujiPack(), null);
+});
+
+test("저장 용량이 부족해도 검증된 ZIP은 현재 화면에서 유지한다", { skip: !zip }, async t => {
+  const records = storage(t, undefined, true);
+  const pack = await importFujiPack(await openAsBlob(zip));
+  assert.equal(records.size, 0);
+  assert.equal(pack.saved, false);
+  assert.match(pack.warning, /현재 화면/);
+  assert.ok(await pack.readTerrain(29011, 12939));
+});
