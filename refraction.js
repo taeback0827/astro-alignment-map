@@ -59,9 +59,7 @@ export function refractionPanel(pause) {
       pause();
       clear();
       const lower = criterion.value === "lower";
-      const tolerance = plan.contactToleranceDeg ?? 0.02;
-      const settings = { ...plan, moonCriterion: criterion.value, contactToleranceDeg: tolerance,
-        placement: undefined };
+      const settings = { ...plan, moonCriterion: criterion.value, placement: undefined };
       const weather = { pressure: pressure.valueAsNumber, temperature: temperature.valueAsNumber };
       const comparison = contactComparison(settings, pin, { rows, index, weather });
       function line(text) {
@@ -75,7 +73,7 @@ export function refractionPanel(pause) {
       }
       const { current, label, span, before, after, changed } = comparison;
       const limits = centerLimits(plan);
-      const rule = lower ? `아래 끝과 전경점의 각거리 ≤ ${tolerance}°` :
+      const rule = lower ? `아래 끝과 전경점의 각거리 ≤ ${plan.contactToleranceDeg}°` :
         `중심 좌우 ${plan.offsetXDeg}° ±${limits.x}°, 상하 ${plan.offsetYDeg}° ±${limits.y}°`;
       line(`${plan.date} ${span} · 1초 간격 · ${rule}`);
       const ranges = values => values.map(({ start, end }) =>

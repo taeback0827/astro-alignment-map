@@ -930,7 +930,7 @@ export function showForecast(settings, useFujiData) {
       clock.value = i;
       compareTrips(i);
       if (showSky) showSky(skySite, rows, ranges, i);
-      showRefraction({ ...plan, dateDirection: direction }, pin, rows, i);
+      showRefraction({ ...plan, dateDirection: direction, contactToleranceDeg: terrainRule.contactToleranceDeg }, pin, rows, i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
       const sun = model.sunAltitude(time);

@@ -2347,6 +2347,11 @@ class MapTests(unittest.TestCase):
 
     def test_moon_refraction_at_pin(self):
         self.settings()
+        self.page.evaluate("""() => {
+            const saved = JSON.parse(localStorage.shootingPlan);
+            localStorage.shootingPlan = JSON.stringify({...saved, contactToleranceDeg: 3});
+        }""")
+        self.page.reload()
         self.q("[name=elevationM]").fill("200")
         self.q("[name=cameraM]").fill("50")
         self.q("[name=startTime]").fill("02:04")
@@ -2361,6 +2366,7 @@ class MapTests(unittest.TestCase):
         self.q("#refractionRule").select_option("lower")
         self.q("#compareRefraction").click()
         result = self.q("#refractionResult")
+        expect(result).to_contain_text("≤ 0.02°")
         expect(result).to_contain_text("02:03:53–02:04:01")
         expect(result).to_contain_text("확인 구간 내 없음")
         expect(result).to_contain_text("일치 여부가 달라집니다")
