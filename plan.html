@@ -393,6 +393,19 @@
         <button id="previous" aria-label="1분 전">−1분</button>
         <button id="forward" aria-label="1분 후">+1분</button>
       </div>
+      <div class="tools">
+        <label for="timeStep">전후 경계 비교</label>
+        <select id="timeStep">
+          <option value="0">끄기</option>
+          <option value="1">앞뒤 1분</option>
+          <option value="5">앞뒤 5분</option>
+        </select>
+        <button id="fitTimes" hidden>세 시각 함께 보기</button>
+      </div>
+      <div id="timeComparison" hidden>
+        <div id="timeRows"></div>
+        <small>기하 추정만 비교합니다. 대표점 간 직선거리는 필수 이동량이나 보행 경로가 아닙니다.</small>
+      </div>
       <p id="pinText"></p>
       <ul id="verdicts"></ul>
       <div id="candidate"></div>

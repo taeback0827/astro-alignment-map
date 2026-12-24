@@ -381,7 +381,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   cursor: crosshair;
   font-family: inherit;
 }
+#geo .leaflet-control-scale-line { white-space: nowrap; overflow: visible; }
 #geo .degree {
+  white-space: nowrap;
   color: #3f6066;
   text-align: center;
   text-shadow: 0 0 3px white, 0 0 4px white;
@@ -392,7 +394,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   font-size: .875rem;
   line-height: 1.4;
 }
-.night-mode #geo .degree {
+.night-mode #geo .leaflet-control-scale-line { white-space: nowrap; overflow: visible; }
+#geo .degree {
+  white-space: nowrap;
   color: var(--ink-text);
   text-shadow: 0 0 3px var(--panel), 0 0 4px var(--panel);
   filter: invert(1) hue-rotate(180deg);
@@ -464,6 +468,17 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #forecast .tools, #key, #geo, #samplePicker, #forecast #accessPanel { margin-top: 16px; }
 #forecast summary { line-height: 1.5; }
+#timeStep { width: auto; min-height: 44px; font-size: 1rem; }
+#timeComparison { margin-top: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+#timeRows { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+#timeRows > div { background: var(--panel); padding: 8px 12px; border-radius: 6px; }
+#timeRows strong { display: block; }
+#timeRows strong::before {
+  content: ""; display: inline-block; width: 1.6em; margin-right: .5em;
+  vertical-align: middle; border-top: 3px var(--line) var(--tone);
+}
+.night-mode #timeRows strong::before { border-color: currentColor; }
+#timeComparison small { display: block; color: var(--muted); margin-top: 6px; font-size: .875rem; }
 #forecast #clock { accent-color: #00645e; }
 #geo .leaflet-control-zoom { display: flex; gap: 8px; border: 0; }
 #geo .leaflet-control-zoom a + a { margin-top: 0; }
@@ -476,7 +491,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #geo .leaflet-control-attribution, #geo .leaflet-control-scale-line { font-size: 14px; color: #274951; }
 #geo .leaflet-control-attribution a { color: #00524e; }
-#geo:has(.sample) .degree { visibility: hidden; }
+#geo:has(.sample, .edge-label) .degree { visibility: hidden; }
 #sampleList {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(100%, 19rem),1fr));
