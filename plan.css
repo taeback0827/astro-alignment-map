@@ -345,6 +345,14 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #survey p { margin: 10px 0 5px; }
 #survey p, #sampleInfo { word-break: keep-all; line-height: 1.6; }
 #sampleInfo { font-weight: 600; }
+#siteMargin { line-height: 1.6; font-variant-numeric: tabular-nums; color: var(--ink-text); }
+#marginCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 12px; margin: 12px 0 6px; }
+#marginCards article { background: var(--panel); border-radius: 10px; padding: 12px; }
+#marginCards ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 4px 12px;
+  margin: 8px 0 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--edge);
+}
+#siteMargin small, #marginCards ul { color: var(--muted); font-size: .875rem; }
 #sampleLegend:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -369,6 +377,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 :is(#geo, #sampleLegend) [data-state="missing"] { color: #703900; background: #ffdf92; }
 :is(#geo, #sampleLegend) [data-state="unchecked"] { color: white; background: #52646c; }
 #geo .sample[aria-pressed=true] { box-shadow: 0 0 0 1px white, 0 0 0 4px #6a2ead; }
+#geo .reference-site::after {
+  content: ""; position: absolute; inset: -7px; border: 2px dashed #172f37; border-radius: 50%; pointer-events: none;
+}
 #geo .sample:focus-visible { outline: 2px solid #172f37; outline-offset: 4px; }
 #key span[hidden] { display: none; }
 #summary, #candidate, #pinText { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -381,7 +392,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   cursor: crosshair;
   font-family: inherit;
 }
+#geo .leaflet-control-scale-line { white-space: nowrap; overflow: visible; }
 #geo .degree {
+  white-space: nowrap;
   color: #3f6066;
   text-align: center;
   text-shadow: 0 0 3px white, 0 0 4px white;
@@ -392,7 +405,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   font-size: .875rem;
   line-height: 1.4;
 }
-.night-mode #geo .degree {
+.night-mode #geo .leaflet-control-scale-line { white-space: nowrap; overflow: visible; }
+#geo .degree {
+  white-space: nowrap;
   color: var(--ink-text);
   text-shadow: 0 0 3px var(--panel), 0 0 4px var(--panel);
   filter: invert(1) hue-rotate(180deg);
@@ -464,6 +479,17 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #forecast .tools, #key, #geo, #samplePicker, #forecast #accessPanel { margin-top: 16px; }
 #forecast summary { line-height: 1.5; }
+#timeStep { width: auto; min-height: 44px; font-size: 1rem; }
+#timeComparison { margin-top: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+#timeRows { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+#timeRows > div { background: var(--panel); padding: 8px 12px; border-radius: 6px; }
+#timeRows strong { display: block; }
+#timeRows strong::before {
+  content: ""; display: inline-block; width: 1.6em; margin-right: .5em;
+  vertical-align: middle; border-top: 3px var(--line) var(--tone);
+}
+.night-mode #timeRows strong::before { border-color: currentColor; }
+#timeComparison small { display: block; color: var(--muted); margin-top: 6px; font-size: .875rem; }
 #forecast #clock { accent-color: #00645e; }
 #geo .leaflet-control-zoom { display: flex; gap: 8px; border: 0; }
 #geo .leaflet-control-zoom a + a { margin-top: 0; }
@@ -476,7 +502,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #geo .leaflet-control-attribution, #geo .leaflet-control-scale-line { font-size: 14px; color: #274951; }
 #geo .leaflet-control-attribution a { color: #00524e; }
-#geo:has(.sample) .degree { visibility: hidden; }
+#geo:has(.sample, .edge-label) .degree { visibility: hidden; }
 #sampleList {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(100%, 19rem),1fr));
