@@ -1178,6 +1178,31 @@ class MapTests(unittest.TestCase):
         self.page.reload()
         expect(self.q('[name="longitude"]')).to_have_value("138.727373")
 
+    def test_stale_sensor_edit_keeps_calibration_and_lens_together(self):
+        self.settings()
+        other = self.context.new_page()
+        other.goto(self.page.url)
+        expect(other.locator("#angles")).to_contain_text("10.29°", timeout=READY_MS)
+        self.q("#equipment > summary").click()
+        self.q("#recordArea").select_option("crop")
+        self.q("#cropWidth").fill("24")
+        self.q("#cropHeight").fill("16")
+        self.q("#equipment details summary").click()
+        self.q("#referenceDistance").fill("1000")
+        self.q("#referenceWidth").fill("100")
+        self.q("#applyMeasured").click()
+        expect(self.q("#angles")).to_contain_text("5.72°")
+        other.locator("[name=sensorHeightMm]").fill("20")
+        expect(other.locator("#latestValues")).to_contain_text("240")
+        expect(other.locator("#draftValues")).to_contain_text("200")
+        other.locator("#applyChanges").click()
+        expect(other.locator("#conflict")).to_be_hidden()
+        expect(other.locator("#angles")).to_contain_text("10.29°")
+        saved = other.evaluate("JSON.parse(localStorage.shootingPlan)")
+        self.assertEqual((saved["sensorWidthMm"], saved["sensorHeightMm"], saved["focalLengthMm"]),
+                         (36, 20, 200))
+        self.assertNotIn("camera", saved)
+
     def test_stale_lens_edit_keeps_latest_foreground(self):
         self.settings()
         other = self.context.new_page()

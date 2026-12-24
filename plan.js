@@ -231,7 +231,9 @@ if (form) {
       names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
       const lens = ["sensorWidthMm", "sensorHeightMm", "focalLengthMm"];
-      if (!same(plan.camera, base?.camera) || (plan.camera || base?.camera) && lens.some(key => changed.includes(key))) {
+      // 상대 탭에서만 보정했더라도 계산값과 원래 장비를 섞지 않는다.
+      const grouped = base?.camera || draft.camera || latest?.camera;
+      if (!same(plan.camera, base?.camera) || (grouped && lens.some(key => changed.includes(key)))) {
         changed.push("camera", ...lens.filter(key => !changed.includes(key)));
       }
       if (changed.some(name => target.includes(name)) &&
@@ -284,8 +286,6 @@ if (form) {
       }
       const merged = latest ? { ...latest } : draft;
       for (const name of mine) merged[name] = draft[name];
-      if (mine.some(key => ["sensorWidthMm", "sensorHeightMm", "focalLengthMm"].includes(key)))
-        merged.camera = draft.camera;
       if (mine.some(name => ["target", "offsetXDeg", "offsetYDeg"].includes(name))) {
         merged.placement = draft.placement;
         merged.moonCriterion = draft.moonCriterion;
