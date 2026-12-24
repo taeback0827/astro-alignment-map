@@ -1,36 +1,39 @@
-import { displacement } from "./alignment.mjs";
+import { createSearch, displacement } from "./alignment.mjs";
 import { alignment, viewpoint } from "./alignment.js";
 
 const el = id => document.getElementById(id);
-const coordText = ll => ll.map(n => n.toFixed(6)).join(", ");
-const valid = ([lat,lon]) => Number.isFinite(lat) && Math.abs(lat)<=90 &&
+export const coordText = ll => ll.map(n => n.toFixed(6)).join(", ");
+export const valid = ([lat,lon]) => Number.isFinite(lat) && Math.abs(lat)<=90 &&
   Number.isFinite(lon) && Math.abs(lon)<=180;
 
-function offset(from,to,compass) {
+export function offset(from,to,compass) {
   const {metres,bearing} = displacement(from,to);
   return metres < .05 ? "0 m" : `${compass(bearing)} ${metres.toFixed(1)} m`;
 }
 
 // 온라인 표고는 이미 읽은 셀만 사용. 현장 좌표로 타일 요청을 예약하지 않는다.
-function fieldHeight(survey) {
+export function fieldHeight(survey) {
   const height = survey?.height ?? survey?.dem;
   if (!height || height.sourceAt || height.delft) return height;
   return Object.assign((lat,lon) => height(lat,lon),height);
 }
 
-function evaluate(context,ll,time,height,tripod) {
-  const {model,terrainPlan,sampleVerdict} = context;
+export function evaluate(context,ll,time,height,tripod,cameraM) {
+  const {terrainPlan,sampleVerdict} = context;
   if (!height) {
+    const model = cameraM == null ? context.model :
+      createSearch({...context.plan,cameraM,mode:"center",dateDirection:terrainPlan.dateDirection});
     const result = model.inspect(model.sky(time),ll);
-    return {state:result?.matched ? "일치" : "구도 밖", result, eye:context.plan.cameraM};
+    return {state:result?.matched ? "일치" : "구도 밖", result, eye:cameraM ?? context.plan.cameraM};
   }
+  if (cameraM != null) height = Object.assign(height.bind(null),height,{cameraM});
   const site = viewpoint(terrainPlan,...ll,height,tripod);
   const result = alignment(terrainPlan,site,time);
   const [,style,state] = sampleVerdict(site,result);
   return {state:style === "passed" ? "통과" : state, result, eye:site.eye};
 }
 
-function scope(height) {
+export function scope(height) {
   if (!height) return "기하 추정 · 가림 미검사";
   if (height.sourceAt) return "구도·지형·건물 검사";
   return height.delft ? "델프트 구도·가림 검사" : "구도·지형 검사 · 건물 미확인";
@@ -135,8 +138,9 @@ export function fieldCheck(L,map,context,pause) {
         const age = Date.now()-timestamp;
         if (!Number.isFinite(timestamp) || age > 60000 || age < -5000) return fail("측위 시각 오류 또는 1분 초과 · 다시 측위하세요");
         if (!Number.isFinite(coords.accuracy) || coords.accuracy < 0) return fail("위치 정확도 미확인");
-        const stamp = new Date(timestamp).toISOString();
-        setPoint([coords.latitude,coords.longitude],`기기 측위 ${stamp}`,coords.accuracy);
+        const {timeZone} = context().plan;
+        const stamp = new Intl.DateTimeFormat("sv-SE",{timeZone,dateStyle:"short",timeStyle:"medium"}).format(timestamp);
+        setPoint([coords.latitude,coords.longitude],`기기 측위 ${stamp} ${timeZone}`,coords.accuracy);
       },error => fail(({1:"위치 권한 거부",3:"측위 시간 초과"})[error.code] ?? "위치 확인 실패"),
       {maximumAge:0,timeout:12000,enableHighAccuracy:true});
     } catch { fail("기기 위치 사용 불가"); }

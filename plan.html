@@ -430,6 +430,33 @@
         </form>
         <div id="fieldStatus" role="status"></div>
       </details>
+      <details id="shootingRecords" class="field-panel">
+        <summary>계획과 실제 촬영 기록 비교</summary>
+        <strong id="recordPlan"></strong>
+        <form id="recordForm" autocomplete="off" hidden>
+          <p>실제로 촬영한 값을 입력하세요. 현장 확인 위치는 가져오지 않습니다. 저장을 누르면 이 브라우저에만 기록합니다.</p>
+          <div class="dateFields">
+            <label>실제 위도<input type="number" name="lat" min="-90" max="90" step="any" required></label>
+            <label>실제 경도<input type="number" name="lon" min="-180" max="180" step="any" required></label>
+            <label>카메라 높이 기준<select name="heightMode"><option value="eye">해발 (m)</option><option value="tripod">지면에서 (m)</option></select></label>
+            <label>실제 높이 (m)<input type="number" name="heightM" min="-500" max="10000" step="any" required></label>
+          </div>
+          <div class="dateFields">
+            <label>촬영 날짜<input type="date" name="actualDate" min="1900-01-01" max="2100-12-31" required></label>
+            <label>촬영 시각 (시:분:초)<input type="text" name="clock" placeholder="01:13:30" pattern="([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]" required></label>
+            <label>기록 시간대<select name="zone"><option value="">미확인</option><option value="plan">계획 시간대</option><option value="UTC">UTC</option></select></label>
+            <label hidden>반복된 시각<select name="fold"><option value="">선택</option><option value="0">첫 번째</option><option value="1">두 번째</option></select></label>
+          </div>
+          <div class="dateFields">
+            <label>입력 근거<input name="source" maxlength="100" placeholder="예시 · 촬영 메모" required></label>
+            <label>직접 관측 결과 (선택)<input name="observation" maxlength="240" placeholder="예시 · 구름에 가림"></label>
+            <button>실제 조건으로 다시 계산</button>
+          </div>
+        </form>
+        <div id="recordPreview" role="status"></div>
+        <button type="button" id="saveRecord" hidden>이 기기에 기록 저장</button>
+        <div id="recordHistory"></div>
+      </details>
       <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
       <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
       <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형·건물 검사</button>

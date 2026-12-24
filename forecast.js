@@ -1,4 +1,5 @@
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
+import { shootingRecords } from "./shooting-records.js";
 import { fieldCheck } from "./field.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
@@ -123,7 +124,7 @@ export function showForecast(settings, useFujiData) {
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
-  let survey, fixed, field;
+  let survey, fixed, field, records;
   const markers = [];
   const tolerance = plan.contactToleranceDeg;
   let terrainPlan;
@@ -173,6 +174,7 @@ export function showForecast(settings, useFujiData) {
     stopDates();
     pause();
     field?.reset();
+    records?.reset();
     survey?.controller.abort();
     fujiData?.cancel();
     fujiData?.connect();
@@ -229,6 +231,7 @@ export function showForecast(settings, useFujiData) {
       sampleVerdict, display, compass
     });
     field = fieldCheck(L,map,fieldContext,pause);
+    records = shootingRecords(fieldContext,pause);
     let evidence = [];
     evidenceInput(records => {
       evidence = records;
@@ -746,7 +749,7 @@ export function showForecast(settings, useFujiData) {
       surveyProgress.textContent = "";
       info.textContent = "";
       if (fixed) pick(pin);
-      else field.update();
+      else { field.update(); records.update(); }
       drawSamples();
     }
     cancelSurvey.onclick = () => {
@@ -1064,6 +1067,7 @@ export function showForecast(settings, useFujiData) {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
       field.update();
+      records.update();
       if (!timer) announce();
     }
 
