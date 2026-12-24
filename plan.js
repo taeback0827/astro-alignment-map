@@ -7,6 +7,7 @@ import { lastCard } from "./field-card.js";
 import { planFiles } from "./plan-file.js";
 import { setupFujiData } from "./fuji-data.js";
 import { summitPicker } from "./summit.js";
+import { setupEquipment } from "./equipment.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -200,7 +201,7 @@ if (form) {
   const library = setupLibrary();
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));
-  const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
+  const fields = [...form.querySelectorAll("input[name], select[name]:not([data-axes])")];
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const position = document.querySelector("#framePosition");
@@ -229,6 +230,12 @@ if (form) {
       // 좌우 값은 공통 입력칸을 쓰지만 축별 계획에서는 별도 키로 복원한다.
       names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
+      const lens = ["sensorWidthMm", "sensorHeightMm", "focalLengthMm"];
+      // 상대 탭에서만 보정했더라도 계산값과 원래 장비를 섞지 않는다.
+      const grouped = base?.camera || draft.camera || latest?.camera;
+      if (!same(plan.camera, base?.camera) || (grouped && lens.some(key => changed.includes(key)))) {
+        changed.push("camera", ...lens.filter(key => !changed.includes(key)));
+      }
       if (changed.some(name => target.includes(name)) &&
           [base, draft, latest].some(item => item?.target === "custom")) {
         changed.push(...target.filter(name => !changed.includes(name)));
@@ -307,6 +314,7 @@ if (form) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
+  const equipment = setupEquipment(form, saved, update);
   const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update);
   // 정상부 선택기와 시간별 촬영지에서 같은 ZIP과 불러오기 상태를 공유
@@ -462,6 +470,9 @@ if (form) {
       error.textContent = `오류: ${reason}`;
       errors.push(`${field.labels[0].firstChild.textContent}: ${reason}`);
     }
+    const lensValues = equipment();
+    if (lensValues) Object.assign(plan, lensValues);
+    else if (!errors.length) errors.push("기록 영역의 가로·세로를 0.001 mm 이상, 센서 크기 이내로 입력하세요.");
     frame.hidden = errors.length > 0;
     hint.hidden = frame.hidden;
     position.textContent = "";
@@ -608,8 +619,8 @@ if (form) {
     };
   }
   vertical.onclick = () => {
-    const {sensorHeightMm, focalLengthMm} = form.elements;
-    const half = angle(sensorHeightMm.valueAsNumber / 2, focalLengthMm.valueAsNumber);
+    const lens = equipment();
+    const half = lens && angle(lens.sensorHeightMm / 2, lens.focalLengthMm);
     center(half > 0 ? Math.min(2, half * 0.7).toFixed(5) : 2);
   };
   form.addEventListener("submit", event => {

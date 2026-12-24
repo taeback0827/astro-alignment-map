@@ -189,6 +189,15 @@ input, select {
   gap: 16px;
 }
 #plan fieldset > :is(.tools, .hint, .zone) { grid-column: 1 / -1; margin: 0; }
+#equipment { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+#equipment summary { cursor: pointer; padding: 12px 0; font-weight: bold; }
+#equipment label { display: block; margin-top: 12px; }
+#equipment .lensPair:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  gap: 12px;
+}
 #plan label { min-width: 0; }
 #plan label :is(input, select) { display: block; margin-top: 8px; }
 #plan .zone .hint { display: block; color: #415c60; margin: 4px 0; }
