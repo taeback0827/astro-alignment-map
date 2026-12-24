@@ -79,10 +79,44 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
+  fuji:
+    name: 후지산 실자료 · A~D와 촬영지 역산
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: 후지산 ZIP 한 번 받기 및 무결성 확인
+        run: |
+          zip="$RUNNER_TEMP/fuji.zip"
+          curl --fail --silent --show-error --location --proto '=https' \
+            --retry 3 --connect-timeout 10 --max-time 90 --retry-max-time 150 \
+            --max-filesize 62319784 --output "$zip" \
+            https://github.com/taeback0827/astro-alignment-map/releases/download/fuji-data-v1.0.0/fuji-abcd-v1.0.0.zip
+          echo "797d4c353c0bdc007d5378a546ba0d403fa0a05f852d3111de8a95e974dc04d5  $zip" | sha256sum --check
+          echo "FUJI_PACK_ZIP=$zip" >> "$GITHUB_ENV"
+      - name: 지형·건물과 촬영지·시간대 교차 검사
+        run: |
+          test -s "$FUJI_PACK_ZIP"
+          node --test
+      - name: 실제 ZIP으로 전경 지정과 두 지도 검사
+        run: |
+          python -m pip install -r tests/requirements.txt
+          python -m playwright install --with-deps chromium
+          python -m unittest discover -s tests -p 'test_*.py' -k test_fuji_pack_ -v
+
   required:
     name: CI 통합 결과
     if: always()
-    needs: [core, ui]
+    needs: [core, ui, fuji]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -90,6 +124,7 @@ jobs:
         env:
           CORE: ${{ needs.core.result }}
           UI: ${{ needs.ui.result }}
+          FUJI: ${{ needs.fuji.result }}
         run: |
-          echo "core=$CORE ui=$UI"
-          test "$CORE" = success && test "$UI" = success
+          echo "core=$CORE ui=$UI fuji=$FUJI"
+          test "$CORE" = success && test "$UI" = success && test "$FUJI" = success

@@ -59,9 +59,9 @@ export function setupFujiData(container, change, move) {
   try { preferenceValue = localStorage.getItem(preference); } catch { /* 저장 제한 */ }
   function display() {
     get("summary span").textContent = active ? "5 m급 · 10 m급 보완 · 건물 포함" : "온라인 Z11 · 자료 변경";
-    zones.hidden = !active;
+    zones.hidden = !active || !move;
     zones.replaceChildren();
-    for (const zone of active?.zones ?? []) {
+    for (const zone of zones.hidden ? [] : active.zones) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = zone.id + " · " + zone.name;
@@ -125,7 +125,7 @@ export function setupFujiData(container, change, move) {
       for (const control of [choose, toggle, reset, direct, zones]) control.inert = false;
       display();
     }
-    if (!initial && before !== active) change(active);
+    if (!initial && before !== active) change?.(active);
   }
   cancel.onclick = () => controller?.abort();
   choose.onclick = () => input.click();
@@ -142,7 +142,14 @@ export function setupFujiData(container, change, move) {
   };
   display();
   const ready = preferenceValue ? run("restore", true) : Promise.resolve();
-  return { ready, get pack() { return active; }, cancel: () => controller?.abort() };
+  return {
+    ready, get pack() { return active; }, cancel: () => controller?.abort(),
+    connect(onChange, onMove) {
+      change = onChange;
+      move = onMove;
+      display();
+    },
+  };
 }
 
 // 구도 불일치 시각에도 선택한 지점의 천체 중심은 별도 검사

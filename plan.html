@@ -72,6 +72,7 @@
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">
         <h2 id="optionsTitle" tabindex="-1">전경 선택</h2>
+        <button type="button" id="openSummit" aria-haspopup="dialog">후지산 정상부에서 선택</button>
         <select id="searchMode" aria-label="전경 탐색 방식">
           <option value="single">한 곳만</option>
           <option value="each">선택별 계산</option>
@@ -485,6 +486,47 @@
       </div>
     </section>
   </main>
+  <dialog id="summitPicker" aria-labelledby="summitTitle">
+    <div class="pickerBody">
+      <h2 id="summitTitle">후지산 정상부 · 전경 한 점 고정</h2>
+      <p id="summitWarning" hidden>확정하면 편집 중인 전경의 선·면과 선택 규칙이 이 점으로 바뀝니다.</p>
+      <div id="summitLayout">
+        <div id="summitTerrain" hidden>
+          <canvas id="summitMap" width="960" height="960" tabindex="0"
+            aria-label="후지산 분화구 표고 지도" aria-describedby="summitKeys"></canvas>
+          <div class="tools">
+            <label>확대 <select id="summitZoom"><option value="1">1배</option><option value="2">2배</option><option value="4">4배</option></select></label>
+            <span id="summitScale"></span>
+          </div>
+          <p id="summitKeys">분화구 가장자리나 안쪽 능선을 누르세요. 방향키로 한 칸씩 이동합니다. 십자는 선택점, 삼각형은 검봉입니다.</p>
+        </div>
+        <div>
+          <button type="button" id="summitPeak">검봉(剣ヶ峰) 기준점 선택</button>
+          <p id="summitPeakInfo"></p>
+          <p id="summitStatus" role="status"></p>
+          <div id="summitPack"></div>
+          <label>계산에 쓸 해발
+            <select id="summitHeight" disabled>
+              <option value="dem">선택한 격자 표고</option>
+              <option value="reference">검봉 기준 3,776 m</option>
+              <option value="manual">직접 입력</option>
+            </select>
+          </label>
+          <label hidden>직접 입력한 해발 (m)
+            <input id="summitManual" type="number" step="any" min="-500" max="10000" required>
+          </label>
+          <p>촬영지나 시각이 바뀌어도 같은 좌표와 해발을 사용합니다.</p>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <p id="summitReadout" role="status"></p>
+      <div class="tools">
+        <button id="summitCancel">취소</button>
+        <button id="summitApply" class="primary" disabled>이 점으로 확정</button>
+      </div>
+    </footer>
+  </dialog>
   <dialog id="placeDialog" aria-labelledby="placeTitle">
     <div class="pickerBody">
     <h2 id="placeTitle">지도에서 전경 찾기</h2>

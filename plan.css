@@ -1,11 +1,25 @@
 a, #angles, #result { color: #00645e; }
-#placeDialog {
+#placeDialog, #summitPicker {
   width: min(696px, 94vw); max-height: 94dvh;
   border: 0; border-radius: 12px; color: #153a40;
 }
-#placeDialog::backdrop { background: #102b36a8; }
-#placeDialog h2 { margin: 0 0 12px; }
-#placeDialog p { margin: 8px 0; overflow-wrap: anywhere; }
+:is(#placeDialog, #summitPicker)::backdrop { background: #102b36a8; }
+:is(#placeDialog, #summitPicker) h2 { margin: 0 0 12px; }
+:is(#placeDialog, #summitPicker) p { margin: 8px 0; overflow-wrap: anywhere; }
+#summitPicker { width: min(908px, 96vw); word-break: keep-all; }
+#summitPicker:has(#summitTerrain[hidden]) { width: min(570px, 96vw); }
+#summitLayout:has(#summitTerrain:not([hidden])) {
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px;
+}
+#summitMap { display: block; width: 100%; cursor: crosshair; border-radius: 8px; background: var(--panel); }
+#summitZoom { width: auto; margin: 0; }
+#summitPicker :is(input,select) { color: var(--ink-text); background: var(--panel); }
+#summitPicker #summitWarning { color: var(--error); }
+#summitPicker .packBody > p { display: none; }
+#summitReadout { font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  #summitLayout:has(#summitTerrain:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+}
 #placeSearch { display: flex; flex-wrap: wrap; gap: 8px; }
 #placeSearch input { flex: 1 1 13rem; min-width: 0; margin: 0; }
 #placeResults { display: grid; gap: 8px; }
@@ -25,23 +39,23 @@ a, #angles, #result { color: #00645e; }
   width: 18px; height: 18px; border: 3px solid #153a40; border-radius: 50%;
   box-shadow: 0 0 0 2px white; pointer-events: none; z-index: 500;
 }
-:is(#placeDialog, #areaEditor)[open] {
+:is(#placeDialog, #areaEditor, #summitPicker)[open] {
   display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
   padding: 0; overflow-wrap: anywhere;
 }
 .pickerBody { overflow: auto; padding: 16px; scroll-padding: 8px; }
-:is(#placeDialog, #areaEditor) footer {
+:is(#placeDialog, #areaEditor, #summitPicker) footer {
   flex: none; border-top: 1px solid #607779; padding: 12px 16px;
 }
-:is(#placeDialog, #areaEditor) footer .tools { margin: 0; justify-content: end; }
-:is(#placeDialog, #areaEditor, #roofs) :is(button, input:not([type=checkbox]), select, summary) {
+:is(#placeDialog, #areaEditor, #summitPicker) footer .tools { margin: 0; justify-content: end; }
+:is(#placeDialog, #areaEditor, #roofs, #summitPicker) :is(button, input:not([type=checkbox]), select, summary) {
   min-width: 44px; min-height: 44px; height: auto; max-width: 100%;
   font-size: 1rem; overflow-wrap: anywhere; border-color: #537375;
 }
-:is(#placeDialog, #areaEditor, #roofs) button:disabled {
+:is(#placeDialog, #areaEditor, #roofs, #summitPicker) button:disabled {
   opacity: 1; color: #475c60; background: #e4ebeb; border: 1px dashed #537375;
 }
-:is(#placeDialog, #areaEditor, #roofs) :focus-visible {
+:is(#placeDialog, #areaEditor, #roofs, #summitPicker) :focus-visible {
   outline: 3px solid #973600; outline-offset: 2px;
 }
 :is(#placeDialog, #areaEditor, #roofs) p, #roofTime { font-size: 1rem; }
@@ -69,10 +83,10 @@ a, #angles, #result { color: #00645e; }
 #areaEditor header { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 #areaSource { width: auto; }
 #areaSelection, #placePicked { color: #153a40; font-size: 1rem; font-weight: bold; }
-#areaEditor footer, #placeDialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#areaEditor footer p, #placeDialog footer p { flex: 1 1 18rem; margin: 0; }
+:is(#areaEditor, #placeDialog, #summitPicker) footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:is(#areaEditor, #placeDialog, #summitPicker) footer p { flex: 1 1 18rem; margin: 0; }
 #placePicked:empty { display: none; }
-#areaEditor footer .tools, #placeDialog footer .tools { margin-left: auto; }
+:is(#areaEditor, #placeDialog, #summitPicker) footer .tools { margin-left: auto; }
 #areaDetails { margin-block: 16px; }
 #areaDetails summary { color: #00645e; font-weight: bold; cursor: pointer; line-height: 1.6; }
 #areaEditor p { margin: 8px 0; overflow-wrap: anywhere; }
@@ -504,20 +518,20 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   fieldset { grid-template-columns: minmax(0, 1fr); }
 }
 
-.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor)
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor, #summitPicker)
   :is(input:not([type=checkbox], [type=radio], [type=range]), select):not([aria-invalid=true]) {
   color: var(--ink-text);
   background-color: var(--panel);
   border-color: var(--edge);
 }
-.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) button:disabled {
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor, #summitPicker) button:disabled {
   color: var(--muted);
   background: var(--panel);
   border-color: var(--edge);
 }
 .night-mode #forecast #journey :is(input, select) { border-color: var(--edge); }
 .night-mode #plan input[aria-invalid] { border-color: var(--error); }
-.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) :focus-visible { outline-color: var(--focus); }
+.night-mode :is(#editor, #forecast, #placeDialog, #areaEditor, #summitPicker) :focus-visible { outline-color: var(--focus); }
 .night-mode :is(#editor, #forecast, #placeDialog, #areaEditor) button:not(.primary, :disabled),
 .night-mode #forecast :is(#edit, #previous, #forward, .tools button:not([aria-pressed=true], .primary, :disabled)) {
   border-color: var(--edge);

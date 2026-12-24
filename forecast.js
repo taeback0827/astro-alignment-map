@@ -5,7 +5,7 @@ import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
-import { fujiVerdict, inspectFujiSky, setupFujiData } from "./fuji-data.js";
+import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -60,7 +60,7 @@ function drawGrid(L, map, grid) {
   ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([42,0]).lng],lat));
 }
 
-export function showForecast(settings) {
+export function showForecast(settings, useFujiData) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
   const selected = settings.options ? settings.options.points.filter(p => p.active) : [{ number: 1 }];
@@ -169,6 +169,7 @@ export function showForecast(settings) {
     pause();
     survey?.controller.abort();
     fujiData?.cancel();
+    fujiData?.connect();
     survey = null;
     map?.remove();
     el("forecast").hidden = true;
@@ -253,6 +254,7 @@ export function showForecast(settings) {
       for (const d of days) d.button.setAttribute("aria-pressed", d === day);
       const limits = centerLimits(plan);
       el("summary").textContent = `${detail.label} · ${plan.date} · ${zoneLabel(plan.timeZone, day.rows[0]?.time ?? new Date(plan.date))}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
+        (plan.foreground === "mountain" ? ` · 전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m` : "") +
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
       draw(i);
     }
@@ -765,7 +767,7 @@ export function showForecast(settings) {
       toggle.setAttribute("aria-expanded",!form.hidden);
       if (delft && !form.hidden && !survey) return checkArea();
       if (!delft && !form.hidden && !fujiData) {
-        fujiData = setupFujiData(el("fujiData"), () => {
+        fujiData = useFujiData(() => {
           if (delft || survey === null) return;
           surveyRule();
           clearSurvey();
@@ -980,7 +982,7 @@ export function showForecast(settings) {
       form.hidden = true;
       clearSurvey();
       anchor = [plan.latitude,plan.longitude];
-      name = plan.foreground==="building" ? "지붕 끝" : "산 정상";
+      name = plan.foreground==="building" ? "지붕 끝" : plan.source?.startsWith("후지산 ") && plan.manual ? "후지산 선택점" : "산 정상";
       for (const item of results) item.button.setAttribute("aria-pressed",item === result);
       const camera = plan.foreground === "building" && settings.roofPin || savedCamera;
       const restore = camera && ["id","latitude","longitude","elevationM","cameraM"]

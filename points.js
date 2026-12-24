@@ -33,6 +33,7 @@ export function editPoints(form, saved, update) {
     const point = current();
     el("searchMode").value = mode;
     el("addPoint").disabled = points.length === 4;
+    el("openSummit").disabled = !point;
     el("pointTools").hidden = !point;
     if (point) {
       el("editing").textContent = numbers[point.number - 1];
@@ -98,13 +99,15 @@ export function editPoints(form, saved, update) {
     update();
   }
   el("options").hidden = false;
-  placePicker(current, values => {
+  function setPoint(values) {
     remember();
     const point = current();
     delete point.roof;
-    Object.assign(point, values, { manual: true, source: "지도에서 지정" });
+    delete point.shape;
+    Object.assign(point, values, { manual: true });
     refresh();
-  });
+  }
+  placePicker(current, values => setPoint({ ...values, source: "지도에서 지정" }));
   el("searchMode").onchange = event => {
     if (!validPoint()) {
       event.target.value = state.mode;
@@ -161,6 +164,7 @@ export function editPoints(form, saved, update) {
   document.addEventListener("focusout", () => { editingField = null; });
   loadPoint();
   return {
+    setPoint,
     get state() { return state; },
     get current() { return current(); },
     sync(event) {

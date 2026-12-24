@@ -5,6 +5,8 @@ import { verifiedRoof } from "./roof-pick.js";
 import { drawTolerance, toleranceEditor } from "./placement.js";
 import { lastCard } from "./field-card.js";
 import { planFiles } from "./plan-file.js";
+import { setupFujiData } from "./fuji-data.js";
+import { summitPicker } from "./summit.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -307,6 +309,14 @@ if (form) {
 
   const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update);
+  // 정상부 선택기와 시간별 촬영지에서 같은 ZIP과 불러오기 상태를 공유
+  let fujiData;
+  function useFujiData(change, move) {
+    if (fujiData) fujiData.connect(change, move);
+    else fujiData = setupFujiData(document.querySelector("#fujiData"), change, move);
+    return fujiData;
+  }
+  summitPicker(points, useFujiData);
   if (location.hash === "#optionsTitle") document.querySelector("#optionsTitle").focus();
   const shapeResults = document.querySelector("#shapeResults");
   const editShape = document.querySelector("#editShape");
@@ -399,7 +409,7 @@ if (form) {
       ? "정렬 지도에서 전경을 편집하고 촬영 시간대와 카메라 지상 높이를 선택하세요."
       : (form.elements.foreground.value === "building"
         ? "지붕 끝의 해발은 대지 해발에 건물 높이를 더한 값입니다."
-        : "정상 표지점의 위도·경도와 해발을 사용하세요.") +
+        : "산에서 기준으로 삼을 한 점의 위도·경도와 해발을 사용하세요.") +
         " 카메라 해발은 촬영지 지면 해발에 삼각대 높이를 더한 값입니다. 탐색 구역 전체에 같은 값을 적용합니다.";
     const zone = form.elements.timeZone;
     try {
@@ -640,7 +650,7 @@ if (form) {
   });
   function calculate(selected) {
     try {
-      showForecast({ ...currentPlan, options: { ...points.state, points: selected } });
+      showForecast({ ...currentPlan, options: { ...points.state, points: selected } }, useFujiData);
     } catch (error) {
       problem.textContent = error.message || "지도와 계산 설정을 확인하세요.";
     }
