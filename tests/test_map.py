@@ -1725,6 +1725,62 @@ class MapTests(unittest.TestCase):
         expect(edges).to_have_count(0)
         expect(rows.filter(has_text="계산 고도 밖")).to_have_count(3)
 
+    def test_field_location_is_opt_in_and_ephemeral(self):
+        self.page.add_init_script("""Object.defineProperty(navigator, "geolocation", {value: {
+            getCurrentPosition(success, fail, options) {
+                window.calls = (window.calls || 0) + 1;
+                window.options = options;
+                window.deny = () => fail({code:1});
+                window.located = (age=0) => success({coords: {
+                    latitude:35.335462, longitude:138.896367, accuracy:20
+                }, timestamp:Date.now()-age});
+            }
+        }});""")
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        self.q("#fieldCheck summary").click()
+        pin = self.q("#pinText").inner_text()
+        saved = self.page.evaluate("JSON.stringify(localStorage)")
+        self.assertIsNone(self.page.evaluate("window.calls"))
+        locate = self.q("#locateOnce")
+        status = self.q("#fieldStatus")
+        locate.click()
+        self.page.evaluate("located()")
+        expect(status).to_contain_text("현장에서 핀까지 직선 서쪽 12.0 m")
+        expect(status).to_contain_text("중심 일치")
+        expect(status).to_contain_text("정확도 반경 20.0 m")
+        expect(status).to_contain_text("전체의 일치 여부는 미확인")
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        self.q("#clock").fill("400")
+        expect(status).to_contain_text("중심 구도 밖")
+        self.q("#clock").fill("72")
+        self.assertEqual(self.page.evaluate("window.calls"), 1)
+        self.assertEqual(self.page.evaluate("window.options.maximumAge"), 0)
+        locate.click()
+        self.page.evaluate("located(65000)")
+        expect(status).to_contain_text("1분 초과")
+        locate.click()
+        self.page.evaluate("deny()")
+        expect(status).to_contain_text("권한 거부")
+        self.q("#fieldCoords [name=lat]").fill("35.335462")
+        self.q("#fieldCoords [name=lon]").fill("138.896367")
+        self.q("#fieldCoords button").click()
+        expect(status).to_contain_text("직접 입력")
+        self.q("#markField").click()
+        self.q("#geo").click(position={"x": 170, "y": 175})
+        expect(status).to_contain_text("지도 지정")
+        locate.click()
+        self.q("#endField").click()
+        self.page.evaluate("located()")
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        expect(status).to_be_empty()
+        expect(self.q("#fieldCoords [name=lat]")).to_have_value("")
+        self.assertEqual(self.q("#pinText").inner_text(), pin)
+        expect(self.q("#when")).to_have_text("01:12")
+        self.assertEqual(self.page.evaluate("JSON.stringify(localStorage)"), saved)
+
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()
@@ -3423,6 +3479,17 @@ class MapTests(unittest.TestCase):
         choices.nth(17).press("Space")
         expect(passed).to_have_attribute("aria-pressed", "true")
         expect(self.q("#pinText")).to_contain_text("35.349497, 138.852756 · ✓ 통과")
+        self.page.evaluate("""Object.defineProperty(navigator, "geolocation", {value: {
+            getCurrentPosition(ok) {
+                ok({coords: {latitude:35.349497, longitude:138.852756, accuracy:260}, timestamp:Date.now()});
+            }
+        }})""")
+        self.q("#fieldCheck summary").click()
+        self.q("#locateOnce").click()
+        expect(self.q("#fieldStatus")).to_contain_text("중심 통과")
+        expect(self.q("#fieldStatus")).to_contain_text("전경 가림")
+        expect(self.q("#fieldStatus")).to_contain_text("전체의 일치 여부는 미확인")
+        self.q("#endField").click()
         choices.nth(18).press("Enter")
         expect(self.q("#pinText")).to_contain_text("× 전경 가림")
         expect(self.q("#marginCards")).to_contain_text("동 250 m · ? 자료 부족")

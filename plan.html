@@ -415,6 +415,21 @@
         <button id="nextMatch">다음 후보 시각</button>
         <button id="unfix" hidden>고정 해제</button>
       </div>
+      <details id="fieldCheck" class="field-panel" hidden>
+        <summary>현장에서 고정 위치와 비교</summary>
+        <p>기기 위치는 요청할 때 한 번만 읽습니다. 앱에서 위치를 저장하거나 전송하지 않습니다. 닫으면 현장 위치를 지웁니다.</p>
+        <div class="tools">
+          <button id="locateOnce" type="button">현재 위치 한 번 확인</button>
+          <button id="markField" type="button" aria-pressed="false">지도에서 현장 위치 지정</button>
+          <button id="endField" type="button">확인 종료</button>
+        </div>
+        <form id="fieldCoords" class="dateFields" autocomplete="off">
+          <label>현장 위도<input type="number" name="lat" min="-90" max="90" step="any" required></label>
+          <label>현장 경도<input type="number" name="lon" min="-180" max="180" step="any" required></label>
+          <button>입력 좌표 비교</button>
+        </form>
+        <div id="fieldStatus" role="status"></div>
+      </details>
       <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
       <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
       <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형·건물 검사</button>

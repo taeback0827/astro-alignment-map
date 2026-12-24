@@ -1,4 +1,5 @@
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
+import { fieldCheck } from "./field.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
@@ -122,7 +123,7 @@ export function showForecast(settings, useFujiData) {
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
-  let survey, fixed;
+  let survey, fixed, field;
   const markers = [];
   const tolerance = plan.contactToleranceDeg;
   let terrainPlan;
@@ -171,6 +172,7 @@ export function showForecast(settings, useFujiData) {
   function close() {
     stopDates();
     pause();
+    field?.reset();
     survey?.controller.abort();
     fujiData?.cancel();
     fujiData?.connect();
@@ -221,6 +223,12 @@ export function showForecast(settings, useFujiData) {
     const follow = on => el("track").setAttribute("aria-pressed",on);
     const tracking = () => el("track").getAttribute("aria-pressed")==="true";
     const index = () => Number(clock.value);
+    const fieldContext = () => ({
+      pin, plan, model, terrainPlan, row:rows[index()], label:detail.label,
+      survey:detail.visible && !form.hidden && survey?.sites ? survey : null,
+      sampleVerdict, display, compass
+    });
+    field = fieldCheck(L,map,fieldContext,pause);
     let evidence = [];
     evidenceInput(records => {
       evidence = records;
@@ -391,6 +399,7 @@ export function showForecast(settings, useFujiData) {
     }
     function pick(ll, append = false, preferred = plan.date, refresh = false) {
       if (!refresh) pause();
+      if (ll !== pin) field.reset();
       if (ll) {
         for (const result of results) {
           for (const day of result.days?.slice(append ? -1 : 0) ?? []) {
@@ -737,6 +746,7 @@ export function showForecast(settings, useFujiData) {
       surveyProgress.textContent = "";
       info.textContent = "";
       if (fixed) pick(pin);
+      else field.update();
       drawSamples();
     }
     cancelSurvey.onclick = () => {
@@ -1053,10 +1063,14 @@ export function showForecast(settings, useFujiData) {
       } else {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
+      field.update();
       if (!timer) announce();
     }
 
-    map.on("click",e => pick([e.latlng.lat,world(e.latlng.lng)]));
+    map.on("click",e => {
+      const ll = [e.latlng.lat,world(e.latlng.lng)];
+      if (!field.mark(ll)) pick(ll);
+    });
     map.on("dragstart",() => follow(false));
     el("edit").onclick = close;
     el("near").onclick = near;
@@ -1100,6 +1114,7 @@ export function showForecast(settings, useFujiData) {
     function select(result) {
       if (result.button.getAttribute("aria-pressed")==="true") return;
       stopDates();
+      field.reset();
       detail = result;
       ({ days, model, delft } = result);
       plan = days.find(day => day.plan.date === plan.date).plan;
