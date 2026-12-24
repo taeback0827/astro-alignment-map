@@ -436,6 +436,16 @@ export function surveyGrid(sample, spacing) {
     sample((i % 11 - 5) * spacing, (Math.floor(i / 11) - 3) * spacing));
 }
 
+// 북쪽부터 시계 방향. 행 끝과 다음 행의 시작은 이웃이 아니다.
+export function surveyNeighbors(index, spacing) {
+  const x = index % 11, y = Math.floor(index / 11);
+  return [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]].map(([dx,dy],i) => ({
+    direction: ["북","북동","동","남동","남","남서","서","북서"][i],
+    metres: Math.hypot(dx,dy)*spacing,
+    index: x+dx < 0 || x+dx >= 11 || y+dy < 0 || y+dy >= 7 ? null : index + 11*dy + dx,
+  }));
+}
+
 export const skyLimit = site => Math.max(15000, site.distance + 2000);
 
 // 표본 사이의 진입과 이탈을 모두 남긴다. 지도에서 지정한 실제 지점은

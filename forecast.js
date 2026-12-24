@@ -3,7 +3,7 @@ import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
-import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, terrain, viewpoint } from "./alignment.js";
+import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
 
@@ -161,7 +161,7 @@ export function showForecast(settings, useFujiData) {
   function announce() {
     const judgment = pin ? el("pinText").textContent : el("candidate").textContent;
     status.textContent = [el("when").textContent, judgment, el("timeRows").textContent,
-      ...Array.from(el("verdicts").children, item => item.textContent)].join(" · ");
+      ...Array.from(el("verdicts").children, item => item.textContent)].filter(Boolean).join(" · ");
   }
   function pause() {
     clearInterval(timer);
@@ -383,6 +383,12 @@ export function showForecast(settings, useFujiData) {
     }
     el("holdSite").onclick = () => { pause(); holdTime = false; comparePin(index()); };
     el("holdTime").onclick = () => { pause(); holdTime = true; comparePin(index()); };
+    function sampleScore(site, time, states) {
+      const result = alignment(terrainPlan,site,time);
+      const [,style,state] = sampleVerdict(site,result);
+      if (style === "passed") return result.error;
+      if (states && style !== "outside") states.add(state);
+    }
     function pick(ll, append = false, preferred = plan.date, refresh = false) {
       if (!refresh) pause();
       if (ll) {
@@ -413,15 +419,8 @@ export function showForecast(settings, useFujiData) {
       for (const day of append ? days.slice(-1) : days) {
         const data = day.rows;
         const states = new Set();
-        day.ranges = pin && !fixed ? day.windows : intervals(data, r => {
-          if (!fixed) return r.c?.error;
-          const result = alignment(terrainPlan,fixed,r.time);
-          if (result.state.includes("가림") || result.state === "자료 부족") {
-            states.add(fixed.height.sourceAt ? fujiVerdict(fixed,result)[2] : result.state);
-          }
-          if (result.state === "반경 밖") states.add("미검사 · 반경 밖");
-          return result.error;
-        });
+        day.ranges = pin && !fixed ? day.windows :
+          intervals(data, r => fixed ? sampleScore(fixed,r.time,states) : r.c?.error);
         const button = document.createElement("button");
         day.button = button;
         button.textContent = day.plan.date;
@@ -525,7 +524,70 @@ export function showForecast(settings, useFujiData) {
         (packed ? " · 표본 사이 미검사" : " · 건물 가림 미확인");
       el("basicLegend").hidden = packed;
     }
+    const margin = el("siteMargin");
+    const keepSite = el("keepSite");
+    const clearSite = el("clearSite");
+    keepSite.onclick = () => {
+      pause();
+      survey.reference = {site:fixed, rows, ranges};
+      drawSamples();
+      clearSite.focus();
+    };
+    clearSite.onclick = () => {
+      pause();
+      survey.reference = null;
+      drawSamples();
+      keepSite.focus();
+    };
+    function showMargin(checks, selected) {
+      const spacing = delft ? 10 : 250;
+      const minute = index();
+      const reference = survey.reference;
+      margin.hidden = false;
+      keepSite.disabled = reference?.site === fixed;
+      clearSite.hidden = !reference;
+      el("marginHeading").textContent = `${rows[minute].label} · 위치와 시간 여유 · 표본 간격 ${spacing} m`;
+      const cards = el("marginCards");
+      cards.replaceChildren();
+      function card(title, position, windows) {
+        const site = survey.sites[position];
+        const check = checks[position];
+        const neighbors = surveyNeighbors(position, spacing);
+        const passed = neighbors.filter(n => n.index !== null && checks[n.index].style === "passed").length;
+        const node = document.createElement("article");
+        const heading = document.createElement("strong");
+        heading.textContent = `${title} · ${coords([site.lat,site.lon])}`;
+        const error = check.style === "passed" ? `${check.error.toFixed(3)}°` : "—";
+        node.append(heading, document.createElement("br"), `${check.symbol} ${check.state}`,
+          document.createElement("br"), `구도 오차 ${error} · 주변 통과 ${passed}곳`);
+        const span = check.style === "passed" && windows.find(w => w.start <= minute && minute <= w.end);
+        const timing = !span ? "—" : span.start === span.end ? `${rows[minute].label} 한 시각만 통과` :
+          `${rows[span.start].label}–${rows[span.end].label} · 이전 ${minute-span.start}분 / 이후 ${span.end-minute}분`;
+        node.append(document.createElement("br"), "시간 여유 " + timing);
+        const list = document.createElement("ul");
+        for (const n of neighbors) {
+          const li = document.createElement("li");
+          const neighbor = n.index === null ? null : checks[n.index];
+          const label = !neighbor ? "구역 밖" : neighbor.style === "passed" ? "✓ 통과" :
+            `${neighbor.symbol} ${neighbor.state}`;
+          li.textContent = `${n.direction} ${Number(n.metres.toFixed(1))} m · ${label}`;
+          list.append(li);
+        }
+        node.append(list);
+        cards.append(node);
+      }
+      card(reference?.site === fixed ? "고정 위치 · 비교 기준" : "고정 위치",selected,ranges);
+      if (reference && reference.site !== fixed) {
+        if (reference.rows !== rows) {
+          reference.rows = rows;
+          reference.ranges = intervals(rows, row => sampleScore(reference.site,row.time));
+        }
+        card("비교 기준",survey.sites.indexOf(reference.site),reference.ranges);
+      }
+    }
     function drawSamples() {
+      const selectedIndex = survey?.sites?.indexOf(fixed) ?? -1;
+      margin.hidden = form.hidden || !detail.visible || selectedIndex < 0;
       const zoomedOut = map.getZoom() < (delft ? 18 : 14);
       picker.hidden = form.hidden || !detail.visible || !survey?.sites;
       el("sampleLegend").hidden = picker.hidden || !survey?.dem?.sourceAt;
@@ -560,6 +622,7 @@ export function showForecast(settings, useFujiData) {
         return;
       }
       let fixedResult;
+      const checks = [];
       let sampleDetail = pin && !fixed ? " · 고정 위치 미검사" : "";
       const counts = {passed:0, blocked:0, building:0, missing:0, unchecked:0, outside:0};
       survey.sites.forEach((site,i) => {
@@ -569,6 +632,7 @@ export function showForecast(settings, useFujiData) {
         const [symbol,style,state] = sampleVerdict(site,result);
         if (selected) fixedResult = inspectFujiSky(site,result);
         counts[style]++;
+        checks.push({symbol,style,state,error:result.error});
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
           ? `${survey.dem?.sourceAt ? survey.dem.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
@@ -586,7 +650,8 @@ export function showForecast(settings, useFujiData) {
           choice.onclick = () => pick(ll);
           list.append(choice);
         }
-        choice.textContent = `${symbol} ${state} · ${coords(ll)}`;
+        const reference = survey.reference?.site === site;
+        choice.textContent = (reference ? "비교 기준 · " : "") + `${symbol} ${state} · ${coords(ll)}`;
         choice.dataset.state = style;
         choice.setAttribute("aria-pressed",selected);
         if (zoomedOut) return;
@@ -610,13 +675,15 @@ export function showForecast(settings, useFujiData) {
         }
         const node = markers[i];
         node.tabIndex = selected || (i===0 && !survey.sites.includes(fixed)) ? 0 : -1;
-        const title = label + description;
+        node.classList.toggle("reference-site",reference);
+        const title = (reference ? "비교 기준 · " : "") + label + description;
         node.title = title;
         node.textContent = symbol;
         node.dataset.state = style;
         node.setAttribute("aria-label",title);
         node.setAttribute("aria-pressed",selected);
       });
+      if (selectedIndex >= 0) showMargin(checks,selectedIndex);
       const rule = delft ? "구도·가림 검사" : packed ? "구도·지형·건물" : "지형";
       const blocked = packed ? `지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳` : `가림 ${counts.blocked}곳`;
       info.textContent = `${label}${dem} · 선택 구역 ${rule} 통과 ${counts.passed}/${survey.sites.length}` +
@@ -631,6 +698,7 @@ export function showForecast(settings, useFujiData) {
       current.loading?.then(() => {
         if (survey !== current) return;
         current.loading = undefined;
+        if (current.reference) current.reference.rows = null;
         if (fixed) pick(pin,false,plan.date,true);
         else drawSamples();
       }).catch(error => {

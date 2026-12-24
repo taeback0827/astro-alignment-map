@@ -345,6 +345,14 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #survey p { margin: 10px 0 5px; }
 #survey p, #sampleInfo { word-break: keep-all; line-height: 1.6; }
 #sampleInfo { font-weight: 600; }
+#siteMargin { line-height: 1.6; font-variant-numeric: tabular-nums; color: var(--ink-text); }
+#marginCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 12px; margin: 12px 0 6px; }
+#marginCards article { background: var(--panel); border-radius: 10px; padding: 12px; }
+#marginCards ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 4px 12px;
+  margin: 8px 0 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--edge);
+}
+#siteMargin small, #marginCards ul { color: var(--muted); font-size: .875rem; }
 #sampleLegend:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -369,6 +377,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 :is(#geo, #sampleLegend) [data-state="missing"] { color: #703900; background: #ffdf92; }
 :is(#geo, #sampleLegend) [data-state="unchecked"] { color: white; background: #52646c; }
 #geo .sample[aria-pressed=true] { box-shadow: 0 0 0 1px white, 0 0 0 4px #6a2ead; }
+#geo .reference-site::after {
+  content: ""; position: absolute; inset: -7px; border: 2px dashed #172f37; border-radius: 50%; pointer-events: none;
+}
 #geo .sample:focus-visible { outline: 2px solid #172f37; outline-offset: 4px; }
 #key span[hidden] { display: none; }
 #summary, #candidate, #pinText { font-variant-numeric: tabular-nums; font-weight: 600; }

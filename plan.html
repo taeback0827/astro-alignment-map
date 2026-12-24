@@ -441,6 +441,15 @@
         </div>
         <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
         <div id="sampleInfo"></div>
+        <section id="siteMargin" hidden aria-label="위치와 시간 여유">
+          <div class="tools">
+            <strong id="marginHeading"></strong>
+            <button type="button" id="keepSite">비교 기준으로 고정</button>
+            <button type="button" id="clearSite" hidden>비교 기준 해제</button>
+          </div>
+          <div id="marginCards"></div>
+          <small>지도에서 점선 원은 비교 기준입니다. 주변 8방향은 같은 시각, 시간 여유는 같은 자리에서 당일 1분 간격으로 검사합니다. 표본 사이와 구역 밖은 미검사입니다.</small>
+        </section>
         <details id="samplePicker" hidden>
           <summary>좌표별 표본 선택</summary>
           <div id="sampleList"></div>
