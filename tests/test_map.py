@@ -2413,6 +2413,43 @@ class MapTests(unittest.TestCase):
         self.q("#calculate").click()
         expect(self.q("#when")).to_have_text("02:30 (두 번째)")
 
+    def test_moon_refraction_at_pin(self):
+        self.settings()
+        self.page.evaluate("""() => {
+            const saved = JSON.parse(localStorage.shootingPlan);
+            localStorage.shootingPlan = JSON.stringify({...saved, contactToleranceDeg: 3});
+        }""")
+        self.page.reload()
+        self.q("[name=elevationM]").fill("200")
+        self.q("[name=cameraM]").fill("50")
+        self.q("[name=startTime]").fill("02:04")
+        self.q("[name=offsetYDeg]").fill("0.25")
+        self.q("[name=toleranceDeg]").fill("0.02")
+        self.q("#calculate").click()
+        expect(self.q("#refraction")).to_be_hidden()
+        self.q("#fixCandidate").click()
+        pin = self.q("#pinText").inner_text()
+        ranges = self.q("#ranges").inner_text()
+        self.q("#refraction summary").click()
+        self.q("#refractionRule").select_option("lower")
+        self.q("#compareRefraction").click()
+        result = self.q("#refractionResult")
+        expect(result).to_contain_text("≤ 0.02°")
+        expect(result).to_contain_text("02:03:53–02:04:01")
+        expect(result).to_contain_text("확인 구간 내 없음")
+        expect(result).to_contain_text("일치 여부가 달라집니다")
+        self.q("#airPressure").fill("0")
+        expect(result).to_be_empty()
+        self.q("#compareRefraction").click()
+        expect(result).to_contain_text("보정 미확인")
+        expect(result).not_to_contain_text("확인 구간 내 없음")
+        self.assertEqual(self.q("#pinText").inner_text(), pin)
+        self.assertEqual(self.q("#ranges").inner_text(), ranges)
+        self.q("#forward").click()
+        expect(result).to_be_empty()
+        self.q("#unfix").click()
+        expect(self.q("#refraction")).to_be_hidden()
+
     def test_m31_sky_at_pin(self):
         self.settings()
         self.q('[name="target"]').select_option("M31")

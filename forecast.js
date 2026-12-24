@@ -6,6 +6,7 @@ import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, terrain, viewpoint } from "./alignment.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
+import { refractionPanel } from "./refraction.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
@@ -241,6 +242,7 @@ export function showForecast(settings, useFujiData) {
     }
     el("m31Sky").hidden = true;
     const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), stopAndGo);
+    const showRefraction = refractionPanel(pause);
     let skySite;
     const coordinates = el("coordinates");
     coordinates.onsubmit = event => {
@@ -928,6 +930,7 @@ export function showForecast(settings, useFujiData) {
       clock.value = i;
       compareTrips(i);
       if (showSky) showSky(skySite, rows, ranges, i);
+      showRefraction({ ...plan, dateDirection: direction, contactToleranceDeg: terrainRule.contactToleranceDeg }, pin, rows, i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
       const sun = model.sunAltitude(time);

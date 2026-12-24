@@ -488,6 +488,11 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #forecast .tools, #key, #geo, #samplePicker, #forecast #accessPanel { margin-top: 16px; }
 #forecast summary { line-height: 1.5; }
+#refraction { margin: 16px 0; line-height: 1.6; font-variant-numeric: tabular-nums; }
+#refraction summary { cursor: pointer; font-weight: bold; padding: 12px 0; }
+#refraction .tools { align-items: end; }
+#refraction .tools label { flex: 1 1 8rem; min-width: 0; }
+#refraction :is(input, select) { display: block; margin-top: 4px; min-height: 44px; }
 #timeStep { width: auto; min-height: 44px; font-size: 1rem; }
 #timeComparison { margin-top: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 #timeRows { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
