@@ -54,6 +54,7 @@ export function setupFujiData(container, change, move) {
   const choose = get("#choosePack");
   const direct = get("#downloadPack"), cancel = get("#cancelPack"), reset = get("#deletePack");
   const toggle = get("#switchPack"), zones = get("#packZones");
+  direct.hidden = document.querySelector('meta[name="fuji-pack"]')?.content !== fujiRelease.name;
   let active, cached, controller;
   let preferenceValue;
   try { preferenceValue = localStorage.getItem(preference); } catch { /* 저장 제한 */ }
