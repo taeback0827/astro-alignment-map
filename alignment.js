@@ -803,10 +803,10 @@ export function contourContact({ azimuth, altitude, radiusDeg }, columns) {
   return { gap: distance - radiusDeg, angle, edge: direction(radiusDeg * rad), point: direction(distance * rad) };
 }
 
-export function alignment(plan, site, date, position, columns = []) {
-  if (!site.observer) return { state: site.foreground };
+// 지형·건물 검사와 분리해 대기 가정만 바꾼 같은 자리의 구도도 비교한다.
+export function pointGeometry(plan, site, position, columns = []) {
   const moon = plan.target === "moon";
-  const { azimuth, altitude, dist, light } = position ?? skyPosition(plan, site, date);
+  const { azimuth, altitude, dist, light } = position;
   const da = (azimuth - site.az) * rad;
   const h = altitude * rad;
   const f = site.alt * rad;
@@ -855,7 +855,7 @@ export function alignment(plan, site, date, position, columns = []) {
     if (plan.moonCriterion === "contour") {
       const contact = contourContact(result, columns);
       result.contact = contact;
-      if (!contact && site.foreground === "통과") return { ...result, state: "자료 부족" };
+      if (!contact && site.foreground === "통과") return { result: { ...result, state: "자료 부족" } };
       error = Math.abs(contact?.gap - target.gap);
       matches &&= error <= plan.contactToleranceDeg + epsilon;
     } else if (plan.moonCriterion === "disk") {
@@ -881,7 +881,20 @@ export function alignment(plan, site, date, position, columns = []) {
         Math.cos(light.angle - angle) > 1e-12;
     }
   }
-  if (!inDirection(site.az, plan.direction, plan.dateDirection)) return { ...result, state: "방향 불일치" };
+  if (!inDirection(site.az, plan.direction, plan.dateDirection))
+    return { result: { ...result, state: "방향 불일치" } };
+  const inside = forward > 0 && result.frame !== "중심 화면 밖" && !(outline && result.frame === "원반 일부 잘림");
+  return { result, matches, error: inside && matches ? error : undefined };
+}
+
+export function alignment(plan, site, date, position, columns = []) {
+  if (!site.observer) return { state: site.foreground };
+  const { result, matches, error } = pointGeometry(plan, site, position ?? skyPosition(plan, site, date), columns);
+  if (result.state !== "불일치") return result;
+  const { azimuth, altitude, radiusDeg: radius, target } = result;
+  const h = altitude * rad;
+  const moon = plan.target === "moon";
+  const outline = plan.mode === "outline" && (moon || result.ellipse !== null);
   if (site.scene) {
     const contact = moon && matches && (plan.moonCriterion === "lower" || plan.moonCriterion === "disk");
     const check = buildingCheck(site.scene, result, outline, contact, false);
@@ -892,8 +905,7 @@ export function alignment(plan, site, date, position, columns = []) {
     result.state = site.foreground === "가림" ? "전경 가림" : site.foreground;
     return result;
   }
-  if (forward <= 0 || !matches) return result;
-  if (result.frame === "중심 화면 밖" || (outline && result.frame === "원반 일부 잘림")) return result;
+  if (error === undefined) return result;
   const overlap = moon && result.overlap;
   const limit = skyLimit(site);
   // 타원 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
@@ -909,7 +921,8 @@ export function alignment(plan, site, date, position, columns = []) {
     }
     return sight(site, az, alt, limit, overlap || contact, site.errorM, trace);
   }
-  const sky = !moon && outline ? ellipseOutline(plan, site, azimuth, h, da, f, limit, result.ellipse, lens, inspect)
+  const sky = !moon && outline ? ellipseOutline(plan, site, azimuth, h,
+    (azimuth - site.az) * rad, site.alt * rad, limit, result.ellipse, framing(plan), inspect)
     : site.scene ? {} : { trace: inspect(azimuth, altitude) };
   if (sky.state) return { ...result, ...sky, frame: sky.state };
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";

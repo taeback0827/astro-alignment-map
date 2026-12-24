@@ -407,6 +407,21 @@
         <small>기하 추정만 비교합니다. 대표점 간 직선거리는 필수 이동량이나 보행 경로가 아닙니다.</small>
       </div>
       <p id="pinText"></p>
+      <details id="refraction" hidden>
+        <summary>고정 위치에서 달의 대기 굴절 비교</summary>
+        <p class="hint">지도는 무굴절 그대로입니다. 카메라 해발 기준으로 선택 시각 전후 5분을 비교합니다. 지형·건물 가림과 지표 시선 굴절은 검사하지 않습니다.</p>
+        <label>비교 기준<select id="refractionRule">
+          <option value="center">계획의 달 중심 간격</option>
+          <option value="lower">달 아래 끝과 전경점 접촉</option>
+        </select></label>
+        <div class="tools">
+          <label>기압 (hPa)<input type="number" id="airPressure" min="300" max="1100" step="any" value="1010" required></label>
+          <label>기온 (°C)<input type="number" id="airTemperature" min="-80" max="60" step="any" value="10" required></label>
+          <button type="button" id="compareRefraction">두 시간대 비교</button>
+        </div>
+        <p class="hint">Saemundsson 근사 · 무굴절 고도 0~15°, 기압 300~1100 hPa, 기온 −80~60 °C. 기본값은 1010 hPa, 10 °C입니다. 중심만 올리고 원반 변형은 계산하지 않습니다.</p>
+        <div id="refractionResult" role="status"></div>
+      </details>
       <ul id="verdicts"></ul>
       <div id="candidate"></div>
       <div id="forecastStatus" role="status"></div>

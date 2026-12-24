@@ -74,6 +74,30 @@ export function foregroundAngles(plan, lat, lon, eye) {
   return {bearing,altitude};
 }
 
+// Astronomy Engine "normal"의 Saemundsson 근사. 지평선 아래 외삽은 쓰지 않는다.
+// 낮은 달 비교용 범위만 허용하며 1010 hPa, 10 °C 기준에서 기압·기온을 보정한다.
+export function moonRefraction(altitude, { pressure, temperature }) {
+  if (![altitude, pressure, temperature].every(Number.isFinite) ||
+      altitude < 0 || altitude > 15 || pressure < 300 || pressure > 1100 ||
+      temperature < -80 || temperature > 60) return null;
+  return globalThis.Astronomy.Refraction("normal", altitude) * (pressure / 1010) * (283 / (273 + temperature));
+}
+
+// 같은 촬영지에서 천체 중심만 이동한다. 전경 시선과 원반의 각반지름은 그대로다.
+export function compareMoon(position, evaluate, correction) {
+  const before = evaluate(position);
+  if (!Number.isFinite(correction)) return { before, after: null };
+  const after = evaluate({ ...position, altitude: position.altitude + correction });
+  return { before, after };
+}
+
+export function moonSite(plan, [lat, lon]) {
+  const anchor = ecef(plan.latitude, plan.longitude, plan.elevationM);
+  const { bearing, altitude, metres } = sightline(anchor, lat, lon, plan.cameraM);
+  if (!(metres > 0.01 && metres <= plan.radiusKm * 1000 && altitude > 0)) return null;
+  return { az: bearing, alt: altitude, observer: new globalThis.Astronomy.Observer(lat, lon, plan.cameraM) };
+}
+
 // 고정점에서 대표 후보까지의 WGS84 직선거리와 진북 기준 방위각
 export function displacement(from, to) {
   const delta = add(ecef(...to,0),ecef(...from,0),-1);
