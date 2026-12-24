@@ -21,11 +21,26 @@ async function openArchive(bytes) {
   const u16 = offset => view.getUint16(offset, true);
   const u32 = offset => view.getUint32(offset, true);
   const end = bytes.length - 22;
-  const invalid = new Error("후지산 ZIP의 구역 정보나 지형 색인을 읽을 수 없습니다.");
+  const invalid = new Error("후지산 ZIP의 구역 정보나 지형·건물 색인을 읽을 수 없습니다.");
   if (u32(end) !== 0x06054b50) throw invalid;
   const decoder = new TextDecoder();
   const tiles = new Map();
-  let manifest, offset = u32(end + 16);
+  const compressed = new Map();
+  let offset = u32(end + 16);
+  async function readJSON(path, signal) {
+    signal?.throwIfAborted();
+    const data = compressed.get(path);
+    if (!data) return null;
+    try {
+      const stream = new Blob([data]).stream();
+      const result = await new Response(stream.pipeThrough(new DecompressionStream("deflate-raw"))).json();
+      signal?.throwIfAborted();
+      return result;
+    } catch {
+      signal?.throwIfAborted();
+      throw new Error("ZIP 압축을 풀 수 없습니다. 최신 브라우저에서 다시 시도하세요.");
+    }
+  }
   for (let i = 0; i < u16(end + 10); i++) {
     if (u32(offset) !== 0x02014b50) throw invalid;
     const start = offset + 46;
@@ -35,24 +50,36 @@ async function openArchive(bytes) {
     const data = local + 30 + u16(local + 26) + u16(local + 28);
     const next = data + u32(offset + 20);
     const method = u16(offset + 10);
-    if (path === "manifest.json" && method === 8) {
-      try {
-        const stream = new Blob([bytes.subarray(data, next)]).stream();
-        manifest = await new Response(stream.pipeThrough(new DecompressionStream("deflate-raw"))).json();
-      } catch {
-        throw new Error("ZIP 압축을 풀 수 없습니다. 최신 브라우저에서 다시 시도하세요.");
-      }
+    if (method === 8 && (path === "manifest.json" || path === "buildings/index.json" ||
+      /^buildings\/15\/\d+\/\d+\.geojson$/.test(path))) {
+      compressed.set(path, bytes.subarray(data, next));
     } else if (method === 0 && /^terrain\/15\/\d+\/\d+\.png$/.test(path)) {
       tiles.set(path, bytes.subarray(data, next));
     }
     offset = start + u16(offset + 28) + u16(offset + 30) + u16(offset + 32);
   }
+  const manifest = await readJSON("manifest.json");
+  const index = await readJSON("buildings/index.json");
+  if (index?.fields?.join() !== "x,y,zone_mask,features,west,south,east,north" ||
+    !Array.isArray(index.tiles) || index.tiles.length !== manifest?.buildings?.tiles ||
+    !index.tiles.every(([x, y]) => compressed.has(`buildings/15/${x}/${y}.geojson`))) throw invalid;
   if (manifest?.version !== version || tiles.size !== manifest.terrain?.tiles ||
     manifest.zones?.map(zone => zone.id).join("") !== "ABCD") throw invalid;
 
   return {
     manifest,
     zones: manifest.zones.map(zone => ({ ...zone, center: { ...centers[zone.id] } })),
+    async readBuildingIndex(signal) {
+      signal?.throwIfAborted();
+      return structuredClone(index);
+    },
+    async readBuildings(x, y, signal) {
+      signal?.throwIfAborted();
+      if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+      const tile = await readJSON(`buildings/15/${x}/${y}.geojson`, signal);
+      if (tile && (tile.type !== "FeatureCollection" || !Array.isArray(tile.features))) throw invalid;
+      return tile;
+    },
     async readTerrain(x, y, signal) {
       signal?.throwIfAborted();
       if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
@@ -132,7 +159,7 @@ async function load(file, restore, onProgress, signal) {
   if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== fujiRelease.sha256) {
     throw new Error(`SHA-256이 일치하지 않습니다. ${name}을 다시 다운로드하세요.`);
   }
-  onProgress?.("구역과 지형 색인 읽는 중", 65);
+  onProgress?.("구역과 지형·건물 색인 읽는 중", 65);
   const pack = await openArchive(bytes);
   signal?.throwIfAborted();
   let warning = "";

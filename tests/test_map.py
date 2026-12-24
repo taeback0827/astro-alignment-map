@@ -3142,6 +3142,19 @@ class MapTests(unittest.TestCase):
         self.q("#clock").fill("41")
         self.q("#geo .sample").nth(17).click()
         expect(self.q("#sampleInfo")).to_contain_text("855.60")
+        samples = self.q("#geo .sample")
+        expect(samples.nth(17)).to_have_attribute("data-state", "missing")
+        expect(self.q("#sampleInfo")).to_contain_text("#209964 높이 누락")
+        expect(self.q("#geo .sample[data-state=passed]")).to_have_count(0)
+        self.q("#packZones button").nth(3).click()
+        self.q("#runSurvey").click()
+        expect(samples).to_have_count(77, timeout=READY_MS)
+        expect(samples.nth(0)).to_have_attribute("data-state", "missing")
+        expect(samples.nth(3)).to_have_attribute("data-state", "building")
+        expect(samples.nth(3)).to_have_attribute("aria-label", re.compile(r"#53693 .*6\.72"))
+        expect(self.q("#geo .sample[data-state=blocked]")).to_have_count(1)
+        expect(self.q("#geo .sample[data-state=building]")).to_have_count(57)
+        expect(self.q("#geo .sample[data-state=missing]")).to_have_count(19)
         self.open_map("fuji.html", timeout=45000)
         expect(self.q("#sampling")).to_contain_text("Z15")
         self.q("#minute").fill("41")
@@ -3153,6 +3166,10 @@ class MapTests(unittest.TestCase):
             self.map_ready(timeout=45000)
             expect(self.q("#survey [name=lon]")).to_have_value(lon)
             expect(self.q("#grid button")).to_have_count(77)
+        expect(self.q("#grid button[data-state=building]")).to_have_count(57)
+        expect(self.q("#grid button[data-state=missing]")).to_have_count(19)
+        self.q("#grid button").nth(3).click()
+        expect(self.q("#clearance")).to_contain_text("#53693")
         self.open_map("fuji.html?lat=35.68&lon=139", timeout=45000)
         expect(self.q("#sampling")).to_contain_text("자료 구역 밖")
         expect(self.q("#grid .match")).to_have_count(0)
@@ -3165,6 +3182,40 @@ class MapTests(unittest.TestCase):
         self.page.reload()
         self.map_ready()
         expect(self.q("#sampling")).to_contain_text("Z11")
+
+    @unittest.skipUnless(os.environ.get("FUJI_PACK_ZIP"), "후지산 v1.0.0 ZIP 경로가 필요합니다")
+    def test_fuji_pack_moving_candidates(self):
+        self.settings()
+        # 연습용 가상 기준점, 실제 검봉 좌표가 아님
+        self.q("[name=latitude]").fill("35.3594")
+        self.q("[name=longitude]").fill("138.7303")
+        self.q("#calculate").click()
+        self.q("#clock").fill("39")
+        self.q("#terrain").click()
+        self.q("#fujiData summary").click()
+        self.q("#packFile").set_input_files(os.environ["FUJI_PACK_ZIP"])
+        expect(self.q("#packStatus")).to_contain_text("저장됨", timeout=READY_MS)
+        self.q("#packZones button").nth(2).click()
+        self.q("#runSurvey").click()
+        samples = self.q("#geo .sample")
+        expect(samples).to_have_count(77, timeout=READY_MS)
+        expect(self.q("#sampleLegend")).to_be_visible()
+        samples.nth(16).press("Enter")
+        for clock, selector in [("#clock", "#geo .sample"), ("#minute", "#grid button")]:
+            if clock == "#minute":
+                self.open_map("fuji.html", timeout=45000)
+                self.q(selector).nth(16).click()
+            markers = self.q(selector)
+            for minute, indices in [(39, [15, 16]), (40, [16, 17]), (41, []), (39, [15, 16])]:
+                self.q(clock).fill(str(minute))
+                expect(self.q(selector + "[data-state=passed]")).to_have_count(len(indices), timeout=READY_MS)
+                for i in indices:
+                    expect(markers.nth(i)).to_have_attribute("data-state", "passed", timeout=READY_MS)
+                if clock == "#clock":
+                    expect(markers.nth(16)).to_have_attribute("aria-pressed", "true")
+                    expect(self.q("#sampleInfo")).to_contain_text("35.349497, 138.850000")
+                else:
+                    expect(self.q("#location")).to_contain_text("35.349497")
 
     def test_fuji_samples_on_forecast(self):
         flat = ["858.99"] * 65536

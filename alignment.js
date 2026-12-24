@@ -1,6 +1,7 @@
 import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
 import { decodeTerrain } from "./terrain-png.js";
+import { fujiBuildings } from "./fuji-buildings.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -87,6 +88,15 @@ async function packedTerrain(lat, lon, pack, signal) {
     const [x, y] = pixel(a, b, zoom);
     return y * width + x;
   };
+  let buildings;
+  if (pack.manifest.buildings) {
+    buildings = await fujiBuildings(pack, signal, () => {
+      height.retry = true;
+      issues.add("건물 자료 읽기 오류");
+    }, (site, az, limit, visit) => walkCells(site, az, limit,
+      (a, b, x, y) => visit(a, b, meters(wordAt(x, y)))));
+    height.fujiRay = buildings.ray;
+  }
   async function worker() {
     while (needed.size) {
       signal?.throwIfAborted();
@@ -111,8 +121,10 @@ async function packedTerrain(lat, lon, pack, signal) {
   }
   height.load = () => {
     if (loading) return loading;
-    if (!needed.size) return;
-    loading = Promise.all(Array.from({ length: 4 }, worker)).then(() => {
+    if (!needed.size && !buildings?.pending.size) return;
+    const tasks = Array.from({ length: 4 }, worker);
+    if (buildings?.pending.size) tasks.push(...Array.from({ length: 2 }, buildings.worker));
+    loading = Promise.all(tasks).then(() => {
       height.notice = [...issues].join(" · ");
       height.onLoad?.();
       return true;
@@ -573,6 +585,10 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM, blocker
       site.trace = sight(site, site.terrainAz, site.terrainAlt, distance, true);
     }
     site.foreground = site.trace.state;
+    if (height.fujiRay) {
+      site.fujiBuilding = height.fujiRay(site, site.terrainAz, site.terrainAlt, distance);
+      if (site.foreground === "통과" || site.fujiBuilding.state === "가림") site.foreground = site.fujiBuilding.state;
+    }
   }
   return site;
 }
@@ -636,6 +652,15 @@ export function buildingCheck(scene, body, outline = false, contact = false, ins
 }
 
 export function buildingText(check, site, result) {
+  if (site?.fujiBuilding || result?.fujiBuilding) {
+    function describe(ray) {
+      if (!ray) return "미검사";
+      if (!ray.hit) return ray.state === "통과" ? `통과 (${Math.round(ray.limit)} m)` : `미확인 (${ray.reason})`;
+      const { id, distance, line, height, h_m } = ray.hit;
+      return `가림 #${id} · ${distance.toFixed(1)} m 지점 · 시선 해발 ${line.toFixed(1)} m / 건물 해발 ${height.toFixed(1)} m (지상 ${h_m} m)`;
+    }
+    return `전경 건물 ${describe(site?.fujiBuilding)} · 천체 건물 ${describe(result?.fujiBuilding)}`;
+  }
   if (!check) return "건물 가림 미확인";
   if (!check.extent) check = buildingCheck(site.scene, result, false, check.contact);
   const details = hit => `${hit.id} · ${hit.distance.toFixed(2)} m · 시선 ${hit.line.toFixed(2)} m / 건물 ${hit.height.toFixed(2)} m`;
@@ -644,7 +669,7 @@ export function buildingText(check, site, result) {
     (check.hit && !check.center.hit ? ` ${details(check.hit)}` : "");
 }
 
-function ellipseOutline(plan, site, azimuth, h, da, f, limit, ellipse, lens) {
+function ellipseOutline(plan, site, azimuth, h, da, f, limit, ellipse, lens, inspect) {
   const { a, ax, ay, bx, by } = ellipseAxes(site, azimuth, h, ellipse);
 
   // 중심 + 장축 cos(t) + 단축 sin(t). 네 프레임 경계까지의 여유 최솟값은
@@ -669,7 +694,7 @@ function ellipseOutline(plan, site, azimuth, h, da, f, limit, ellipse, lens) {
   }
   if (site.scene) return {};
   // 중심선과 타원 경계 모두 검사한다. 각간격을 거리로 환산한 표본 간격이다.
-  const trace = sight(site, azimuth, h / rad, limit, false);
+  const trace = inspect(azimuth, h / rad);
   const steps = Math.ceil(2 * Math.PI * a * limit / 30);
   for (let i = 0; i < steps; i++) {
     const t = 2 * Math.PI * i / steps;
@@ -679,7 +704,7 @@ function ellipseOutline(plan, site, azimuth, h, da, f, limit, ellipse, lens) {
     const vertical = Math.sin(h) + up * Math.cos(h);
     const bearing = azimuth + Math.atan2(right, horizontal) / rad;
     const alt = Math.atan2(vertical, Math.hypot(horizontal, right)) / rad;
-    sight(site, bearing, alt, limit, false, site.errorM, trace);
+    inspect(bearing, alt, trace);
   }
   return { trace };
 }
@@ -864,8 +889,18 @@ export function alignment(plan, site, date, position, columns = []) {
   // 타원 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
-  const sky = !moon && outline ? ellipseOutline(plan, site, azimuth, h, da, f, limit, result.ellipse, lens)
-    : site.scene ? {} : { trace: sight(site, azimuth, altitude, limit, overlap || contact) };
+  function inspect(az, alt, trace) {
+    if (site.height.fujiRay) {
+      const ray = site.height.fujiRay(site, az, alt, limit);
+      const previous = result.fujiBuilding;
+      if (!previous || previous.state === "통과" || ray.hit && (!previous.hit || ray.hit.distance < previous.hit.distance)) {
+        result.fujiBuilding = ray;
+      }
+    }
+    return sight(site, az, alt, limit, overlap || contact, site.errorM, trace);
+  }
+  const sky = !moon && outline ? ellipseOutline(plan, site, azimuth, h, da, f, limit, result.ellipse, lens, inspect)
+    : site.scene ? {} : { trace: inspect(azimuth, altitude) };
   if (sky.state) return { ...result, ...sky, frame: sky.state };
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";
   const excluded = result.phaseExcluded || plan.brightOnly && result.brightContact === false;
@@ -874,10 +909,12 @@ export function alignment(plan, site, date, position, columns = []) {
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
     const alt = altitude - radius * Math.sqrt(1 - t * t);
-    sight(site, az, alt, limit, overlap || contact, site.errorM, trace);
+    inspect(az, alt, trace);
   }
+  if (result.fujiBuilding?.hit) return { ...result, state: "천체 가림", trace };
   if (trace.state !== "통과") {
     return { ...result, state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
   }
+  if (result.fujiBuilding?.state === "자료 부족") return { ...result, state: "자료 부족", trace };
   return excluded ? { ...result, skyTrace: trace } : { ...result, skyTrace: trace, state, error };
 }
