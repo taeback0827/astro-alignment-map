@@ -113,6 +113,14 @@ jobs:
           python -m playwright install --with-deps chromium
           python -m unittest discover -s tests -p 'test_*.py' -k test_fuji_pack_ -v
 
+      - name: 공개 지도 파일 준비
+        run: node scripts/pages.mjs
+      - name: 검증한 지도와 후지산 자료 업로드
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist
+
   required:
     name: CI 통합 결과
     if: always()
@@ -128,3 +136,19 @@ jobs:
         run: |
           echo "core=$CORE ui=$UI fuji=$FUJI"
           test "$CORE" = success && test "$UI" = success && test "$FUJI" = success
+
+  pages:
+    name: GitHub Pages 배포
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [fuji, required]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
