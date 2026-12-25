@@ -17,6 +17,7 @@ import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
 import { fujiVerdict, inspectFujiSky, setupFujiData } from "./fuji-data.js";
+import { secondaryForeground } from "./secondary.js";
 
 const $ = selector => document.querySelector(selector);
 
@@ -37,7 +38,26 @@ const period = $("#period");
 const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
+const secondaryPanel = $("#secondaryPhoto");
+const secondarySelect = $("#secondaryPoint");
+const secondaryResult = $("#secondaryResult");
+const secondaryAMark = $("#secondaryAMark");
+const secondaryBMark = $("#secondaryBMark");
 lastCard(readPlan);
+
+// 형상 후보는 두 번째 전경의 단일 위치를 정의하지 않으므로 제외한다.
+function secondarySupported(point) {
+  return !point?.shape;
+}
+
+function clearSecondary() {
+  secondaryResult.replaceChildren();
+  secondaryAMark.hidden = secondaryBMark.hidden = true;
+  secondaryAMark.removeAttribute("style");
+  secondaryBMark.removeAttribute("style");
+  secondaryBMark.removeAttribute("data-state");
+  secondaryAMark.title = secondaryBMark.title = "";
+}
 window.addEventListener("storage", () => lastCard(readPlan));
 
 function obstruction({ shapeBlock, blocks, gaps, first }) {
@@ -148,6 +168,14 @@ async function load() {
     summary.textContent = "천문 계산 자료를 불러오지 못했습니다. 연결을 확인하세요.";
     return;
   }
+  function fillSecondaryOptions() {
+    const alternatives = (plan.options?.points ?? []).filter(point =>
+      point.id !== option?.id && secondarySupported(point));
+    secondarySelect.replaceChildren(new Option("사용 안 함", ""),
+      ...alternatives.map(point => new Option(`${pointLabel(point)} · ID ${point.id}`, point.id)));
+    secondaryPanel.hidden = true;
+  }
+  fillSecondaryOptions();
   let day = localMinutes(plan.date, plan.timeZone);
   let searchPlan = plan;
   const target = targetLabel(plan);
@@ -1291,6 +1319,8 @@ async function load() {
     searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
     checkDates.disabled = !pendingDates;
     clearLow();
+    clearSecondary();
+    secondaryPanel.hidden = true;
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
     clearCell();
@@ -1427,11 +1457,26 @@ async function load() {
     showLow(m);
     const photo = $("#fixedPhoto"), caption = $("#fixedCaption");
     photo.hidden = !site?.observer;
+    clearSecondary();
+    secondaryPanel.hidden = photo.hidden || secondarySelect.options.length < 2;
     $("#editPhoto").hidden = !moon || photo.hidden;
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {
       save.disabled = false;
+      let secondary;
+      const bPoint = !photo.hidden && !slider.disabled && secondarySelect.value !== ""
+        ? plan.options?.points.find(point => String(point.id) === secondarySelect.value &&
+            point.id !== option?.id && secondarySupported(point))
+        : undefined;
+      if (bPoint) {
+        const result = frame[selected];
+        const verdict = height.sourceAt ? fujiVerdict(site, result) : null;
+        const passed = verdict ? verdict[1] === "passed" : result.error !== undefined;
+        // 두 번째 전경의 타일 요청도 paint의 height.load가 함께 읽도록 먼저 계산한다.
+        const outcome = secondaryForeground(plan, { site, passed }, bPoint);
+        secondary = { bPoint, verdict, outcome };
+      }
       const text = paint(preview, selected, frame[selected], show);
       save.onclick = () => {
         pause();
@@ -1452,6 +1497,38 @@ async function load() {
       if (!marker.hidden) {
         marker.style.left = `${x}%`;
         marker.style.top = `${y}%`;
+      }
+      if (secondary) {
+        const { bPoint, verdict, outcome } = secondary;
+        const aId = option?.id;
+        const aText = verdict ? verdict[2] : frame[selected].state;
+        const parts = [
+          ["a", `A${aId === undefined ? "" : ` #${aId}`} · ${aText}`],
+          ["b", `B #${bPoint.id} · ${outcome.state}`],
+          ["together", `함께 ${outcome.together ? "통과" : "통과 불가"}`],
+        ];
+        secondaryResult.replaceChildren();
+        for (const [index, [part, text]] of parts.entries()) {
+          if (index) secondaryResult.append(" · ");
+          const span = document.createElement("span");
+          span.dataset.part = part;
+          span.textContent = text;
+          secondaryResult.append(span);
+        }
+        secondaryAMark.hidden = false;
+        secondaryAMark.textContent = "A";
+        secondaryAMark.title = `A${aId === undefined ? "" : ` #${aId}`} · ${aText}`;
+        secondaryAMark.style.left = `${plan.frameX ?? 50}%`;
+        secondaryAMark.style.top = `${plan.frameY ?? 50}%`;
+        const inside = Number.isFinite(outcome.x) && Number.isFinite(outcome.y);
+        secondaryBMark.hidden = !inside;
+        if (inside) {
+          secondaryBMark.textContent = "B";
+          secondaryBMark.title = `B #${bPoint.id} · ${outcome.state}`;
+          secondaryBMark.dataset.state = outcome.state;
+          secondaryBMark.style.left = `${outcome.x}%`;
+          secondaryBMark.style.top = `${outcome.y}%`;
+        }
       }
     }
     scan.hidden = !moon || !site;
@@ -1507,6 +1584,10 @@ async function load() {
       $("#windows").append(row);
     }
   }
+  secondarySelect.onchange = () => {
+    clearSecondary();
+    if (frames && !slider.disabled && selected !== undefined) show();
+  };
   period.onchange = () => {
     previous = undefined;
     calculate().catch(reportError);
@@ -1561,6 +1642,8 @@ async function load() {
       clearDates();
       resetScan();
       clearCell();
+      clearSecondary();
+      secondaryPanel.hidden = true;
       selected = previous = undefined;
       compare(null, true);
       drawMap(null);
