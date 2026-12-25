@@ -1,6 +1,7 @@
 import { moonTarget, terrainDepths } from "./alignment.js";
 import { centerLimits, framing } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
+import { eligibleVertex, containsEligible } from "./regions.js";
 
 const rad = Math.PI / 180;
 const round = value => Number(value.toFixed(7));
@@ -184,7 +185,8 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     candidates = [];
     if (plan.shape) {
       for (const { sites } of columns) for (const site of sites) {
-        if (!site.observer || distance(site) > near || site.point.index === undefined) continue;
+        if (!site.observer || site.eligible === false || distance(site) > near ||
+            !Number.isInteger(site.point.index) || site.point.index < 0) continue;
         const { latitude, longitude, z, index } = site.point;
         candidates.push({ point: [latitude, longitude, z], index, name: `${index + 1}번 · ${site.foreground}`, d: distance(site) });
       }
@@ -297,6 +299,15 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   form.onsubmit = async event => {
     event.preventDefault();
     const draft = change();
+    if (candidates[reference.value] && plan.shape) {
+      const candidate = candidates[reference.value];
+      const point = plan.shape.vertices[candidate.index];
+      if (!Number.isInteger(candidate.index) || !point || !eligibleVertex(plan.shape, candidate.index) ||
+          !containsEligible(plan.shape, point)) {
+        hint.textContent = "제외된 기준점입니다. 다른 기준점을 선택하세요.";
+        return;
+      }
+    }
     draft.date = fields.date.value;
     const goal = moonTarget(draft, radius());
     if (Math.abs(goal.x) >= 90 || Math.abs(goal.y) >= 90 || (rule.value === "lower" && goal.y <= 0)) {

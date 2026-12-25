@@ -2955,6 +2955,89 @@ class MapTests(unittest.TestCase):
         expect(self.q("#detail")).to_contain_text("아래 가장자리 접촉")
         expect(self.q("#summary")).not_to_contain_text("계산할 수 없습니다")
 
+    def test_courtyard_pin_and_separate_part_round_trip(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.evaluate("""() => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            const { latitude, longitude } = plan;
+            const east = 111195 * Math.cos(latitude * Math.PI / 180);
+            plan.shape = {type: "area", source: "manual", rule: "fixed", index: -1,
+                tie: "left", percent: 50, errorM: 0, pin: [latitude, longitude, 12],
+                vertices: [[-20,-20], [-20,20], [20,20], [20,-20]].map(([y,x]) =>
+                    [latitude + y / 111195, longitude + x / east, 12])};
+            plan.options.points.find(p => p.active).shape = plan.shape;
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""")
+        self.open_map("fuji.html")
+        saved = "JSON.parse(localStorage.shootingPlan).shape"
+        area = self.q("#shapeMap")
+
+        def click_map(x, y):
+            box = area.bounding_box()
+            area.click(position={"x": box["width"] / 2 + x, "y": box["height"] / 2 + y})
+            self.map_ready()
+
+        self.q("#addHole").click()
+        for dx, dy in [(-27, 27), (27, 27), (27, -27), (-27, -27)]:
+            click_map(dx, dy)
+        self.page.reload()
+        self.map_ready()
+        self.assertTrue(self.page.evaluate(saved)["needsReselection"])
+        self.q("#pickPin").click()
+        click_map(0, 0)
+        expect(self.q("#drawingHint")).to_contain_text("선택할 수 없습니다")
+        self.assertNotIn("pin", self.page.evaluate(saved))
+        click_map(-27, 0)
+        self.q("#fixSegment").click()
+        self.map_ready()
+        self.page.reload()
+        self.map_ready()
+        expect(self.q("#edge")).to_have_value("7")
+        fixed = self.page.evaluate(saved)
+        self.assertNotIn("needsReselection", fixed)
+        self.assertEqual(fixed["segment"]["end"], 4)
+        self.q("#toggleEdge").click()
+        self.map_ready()
+        self.assertTrue(self.page.evaluate(saved)["needsReselection"])
+        self.q("#undo").click()
+        self.map_ready()
+        self.assertEqual(self.page.evaluate(saved), fixed)
+        self.q("#toggleEdge").click()
+        self.map_ready()
+        self.q("#addPart").click()
+        for dx, dy in [(160, 40), (220, 40), (220, -40), (160, -40)]:
+            click_map(dx, dy)
+        self.settings()
+        self.q("#planFiles summary").click()
+        with self.page.expect_download() as download:
+            self.q("#exportPlan").click()
+        data = json.loads(download.value.path().read_bytes())
+        shape = data["plan"]["options"]["points"][0]["shape"]
+        self.assertEqual(shape["paths"], [{"role": "outer", "start": 0}, {"role": "hole", "start": 4},
+                                          {"role": "part", "start": 8}])
+        self.assertEqual(shape["excludedEdges"], [7])
+        device = self.browser.new_context()
+        self.addCleanup(device.close)
+        device.route("**/*", self.intercept)
+        page = device.new_page()
+        page.goto(self.root + "plan.html")
+        q = page.locator
+        q("#planFiles summary").click()
+        q("#planFile").set_input_files(download.value.path())
+        q("#applyPlan").click()
+        expect(q("#shapeStatus")).to_contain_text("다시 선택")
+        page.goto(self.root + "fuji.html")
+        expect(q("#minute")).to_be_enabled(timeout=READY_MS)
+        q("#pathSelect").select_option("2")
+        self.assertEqual(q("#edge option").all_text_contents()[1:],
+                         ["9번 ↔ 10번", "10번 ↔ 11번", "11번 ↔ 12번", "12번 ↔ 9번"])
+        q("#pathSelect").select_option("1")
+        q("#edge").select_option("7")
+        expect(q("#fixSegment")).to_be_disabled()
+
     def test_boundary_edits_keep_fixed_vertex(self):
         self.settings()
         self.q("[name=foreground]").select_option("building")
