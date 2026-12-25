@@ -96,7 +96,10 @@ export function fieldPicker(plan, depth) {
   };
 
   function pair() {
-    if (!fields.every(input => input.reportValidity())) return;
+    if (!fields.every(input => input.reportValidity())) {
+      status.textContent = "사진 좌표와 위도·경도·해발을 모두 입력하고 범위를 확인하세요.";
+      return;
+    }
     const target = { latitude: lat.valueAsNumber, longitude: lon.valueAsNumber,
       elevationM: elevation.valueAsNumber, radiusKm: plan.radiusKm };
     const ray = viewpoint(target, site.lat, site.lon, site.height, site.tripodM);
@@ -155,10 +158,10 @@ export function fieldPicker(plan, depth) {
   $("Undo").onclick = () => { controls.pop(); calibrate(); };
   $("Check").onclick = () => {
     depth.reset();
-    cancel();
+    status.textContent = "";
     check = null;
     $("Inspect").disabled = true;
-    draw();
+    cancel();
     const p = pair();
     if (!p) return;
     const residual = validatePhoto(fit, p, image.width / canvas.clientWidth);
