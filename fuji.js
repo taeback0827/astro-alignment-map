@@ -10,6 +10,7 @@ import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
+import { pathsOf, eligibleVertex, containsEligible } from "./regions.js";
 import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
@@ -185,6 +186,7 @@ async function load() {
     const limits = centerLimits(plan);
     const shape = plan.shape;
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
+      : shape.needsReselection ? "전경 기준점 다시 선택 필요"
       : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
       : shape.rule === "segment" ? `전경 실제 선분 ${shape.segment.start + 1}번 → ${shape.segment.end + 1}번 · ${+(shape.segment.ratio * 100).toFixed(5)}% 고정`
@@ -192,7 +194,14 @@ async function load() {
     summary.textContent = (option ? `${pointLabel(option)} · ` : "") +
       `${plan.date} · ${zoneLabel(plan.timeZone, day[0]?.time ?? new Date(plan.date))} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (좌우 ±${limits.x}° · 상하 ±${limits.y}°) · ` +
-      `${reference} · 반경 ${plan.radiusKm} km`;
+      `${reference} · 반경 ${plan.radiusKm} km` +
+      (shape ? (() => {
+        const paths = pathsOf(shape);
+        const holes = paths.filter(path => path.role === "hole").length;
+        const parts = paths.filter(path => path.role === "part").length;
+        return (holes || parts ? ` · 경로 ${paths.length}개(구멍 ${holes} · 분리 ${parts})` : "") +
+          (shape.excludedEdges?.length ? ` · 제외한 변 ${shape.excludedEdges.length}개` : "");
+      })() : "");
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
     if (plan.target === "custom" && plan.mode === "outline")
       summary.textContent += ` · 입력 타원 ${plan.majorArcmin}′ × ${plan.minorArcmin}′ · 위치각 ${plan.paDeg}°`;
@@ -708,7 +717,15 @@ async function load() {
           nextDay.findIndex(row => row.label === label(minute).replace(/^(..:..):../, "$1"));
         if (nextMinute < 0) throw new Error("선택한 날짜에 이 현지 시각이 없습니다.");
         if (candidate && plan.shape) {
+          const point = plan.shape.vertices[candidate.index];
+          if (!Number.isInteger(candidate.index) || !point || !eligibleVertex(plan.shape, candidate.index) ||
+              !containsEligible(plan.shape, point)) {
+            throw new Error("제외된 기준점입니다. 다른 기준점을 선택하세요.");
+          }
           draft.shape = { ...plan.shape, rule: "fixed", index: candidate.index };
+          delete draft.shape.segment;
+          delete draft.shape.pin;
+          delete draft.shape.needsReselection;
         } else if (candidate) {
           const [latitude, longitude, elevationM] = candidate.point;
           Object.assign(draft, { latitude, longitude, elevationM });
@@ -734,6 +751,7 @@ async function load() {
         if (draft.shape) {
           $("#rule").value = "fixed";
           $("#anchor").value = candidate.index;
+          $("#selectionState").textContent = "";
         } else if (candidate) sites = survey();
         criterion.value = plan.moonCriterion;
         tolerance.value = plan.contactToleranceDeg;

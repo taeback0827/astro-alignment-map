@@ -1,7 +1,7 @@
 import { localMinutes, minuteIndex } from "./alignment.mjs";
 import { segmentPoint } from "./foreground.js";
 import { verifiedRoof } from "./roof-pick.js";
-import { boundaryError } from "./shape-map.js";
+import { validateShape, pathsOf, edgeFor, eligibleVertex, containsEligible } from "./regions.js";
 import { pointLabel } from "./points.js";
 
 const units = { coordinates: "WGS84 deg", elevation: "m", radius: "km", lens: "mm", angle: "deg" };
@@ -30,24 +30,49 @@ function check(ok, reason) {
   if (!ok) throw new Error(reason);
 }
 
-function copyShape(input) {
-  const shape = pick(input, ["type", "source", "vertices", "rule", "index", "tie", "percent", "errorM"]);
+export function copyShape(input) {
+  const shape = pick(input, ["type", "source", "vertices", "rule", "index", "tie", "percent", "errorM", "needsReselection"]);
   const { type, source, vertices, rule, index } = shape;
   check(["line", "area"].includes(type) && ["manual", "dem", "3dbag"].includes(source) &&
     Array.isArray(vertices) && vertices.length <= 24 && vertices.every(vertex), "전경 경계 좌표를 확인하세요.");
-  const error = boundaryError(shape);
+  if (shape.needsReselection !== undefined && typeof shape.needsReselection !== "boolean")
+    throw new Error("기준점 다시 선택 표시가 잘못되었습니다.");
+  if (!shape.needsReselection) delete shape.needsReselection;
+  if (input.paths !== undefined) {
+    check(Array.isArray(input.paths), "전경 경로 목록을 확인하세요.");
+    shape.paths = input.paths.map(path => {
+      check(path && Number.isInteger(path.start) && ["outer", "hole", "part"].includes(path.role),
+        "전경 경로 역할을 확인하세요.");
+      return { start: path.start, role: path.role };
+    });
+  }
+  if (input.excludedEdges !== undefined) {
+    check(Array.isArray(input.excludedEdges) && input.excludedEdges.every(Number.isInteger),
+      "제외한 변 목록을 확인하세요.");
+    shape.excludedEdges = [...input.excludedEdges];
+  }
+  const error = validateShape(shape);
   check(!error, error);
   check(["fixed", "segment", "highest", "position", "any"].includes(rule) &&
     ["left", "right"].includes(shape.tie) && range(shape.percent, 0, 100) &&
     Number.isFinite(shape.errorM) && shape.errorM >= 0, "윤곽 선택 규칙이나 높이 오차가 잘못되었습니다.");
   if (index === -1 && vertex(input.pin)) shape.pin = input.pin;
-  check(Number.isInteger(index) && (vertices[index] || shape.pin), "고정 꼭짓점 참조가 잘못되었습니다.");
+  if (shape.needsReselection) {
+    check(rule === "fixed" && index === -1 && input.pin === undefined && input.segment === undefined,
+      "다시 선택이 필요한 형상은 고정점을 비워 둡니다.");
+  } else if (rule === "fixed" && index === -1) {
+    check(vertex(shape.pin) && containsEligible(shape, shape.pin), "고정한 채택점이 제외 영역에 있습니다.");
+  } else if (rule === "fixed") {
+    check(Number.isInteger(index) && vertices[index] && eligibleVertex(shape, index) &&
+      containsEligible(shape, vertices[index]), "고정 꼭짓점이 제외 영역에 있습니다.");
+  } else check(Number.isInteger(index) && index >= -1 && index < vertices.length, "고정 꼭짓점 참조가 잘못되었습니다.");
   if (rule === "segment") {
     const { start, end, ratio, point } = input.segment ?? {};
-    const gap = Math.abs(start - end);
+    const edge = edgeFor(shape, start, end);
     check(Number.isInteger(start) && Number.isInteger(end) && vertices[start] && vertices[end] &&
-      (gap === 1 || (type === "area" && gap === vertices.length - 1)) && range(ratio, 0, 1) &&
-      input.segment.source === source && vertex(point), "선분 참조가 잘못되었습니다.");
+      edge && !edge.excluded && range(ratio, 0, 1) &&
+      input.segment.source === source && vertex(point) && containsEligible(shape, point),
+      "선분 참조가 잘못되었거나 제외한 변입니다.");
     shape.segment = segmentPoint(shape, start, end, ratio, () => point[2]);
     check(shape.segment.point.every((v, i) => v === point[i] ||
       (Number.isFinite(v) && Number.isFinite(point[i]) && Math.abs(v - point[i]) < 1e-9)),
@@ -166,10 +191,20 @@ function changes(before, after) {
     const bearing = p => p?.direction && `${p.direction.az}° ±${p.direction.width}°`;
     compare(`촬영 방향 ${i + 1}`, bearing(a), bearing(b));
     const edge = `경계 ${i + 1}`;
-    const shapeText = s => s && `${s.type === "area" ? "면" : "선"} · ${s.source} ±${s.errorM} m`;
+    const shapeText = s => s && `${s.type === "area" ? "면" : "선"} · ${s.source} ±${s.errorM} m · 경로 ${pathsOf(s).length}개` +
+      (s.excludedEdges?.length ? ` · 제외한 변 ${s.excludedEdges.length}개` : "");
     compare(edge, shapeText(a?.shape), shapeText(b?.shape));
+    const pathsText = s => s?.paths
+      ? s.paths.map(path => `${path.role}@${path.start + 1}`).join(", ") : "기본 바깥 경계";
+    compare(`${edge} 경로 구성`, pathsText(a?.shape), pathsText(b?.shape));
+    const excludedText = s => s?.excludedEdges?.length
+      ? s.excludedEdges.map(index => `${index + 1}번 변`).join(", ") : "없음";
+    compare(`${edge} 제외한 변`, excludedText(a?.shape), excludedText(b?.shape));
+    compare(`${edge} 기준 다시 선택`, a?.shape?.needsReselection ? "필요" : undefined,
+      b?.shape?.needsReselection ? "필요" : undefined);
     const reference = s => {
       if (!s) return;
+      if (s.needsReselection) return "다시 선택 필요";
       if (s.rule === "segment") {
         const { start, end, ratio, point } = s.segment;
         return `${start + 1}번에서 ${end + 1}번까지 ${ratio * 100}% · ${coordinate(point)}`;

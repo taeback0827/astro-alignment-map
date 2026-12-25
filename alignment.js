@@ -766,13 +766,18 @@ export function moonTarget(plan, radius) {
 export function contourContact({ azimuth, altitude, radiusDeg }, columns) {
   const h = altitude * rad;
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  let last, nearest;
-  for (const { top } of columns) {
+  let last, nearest, lastComponent;
+  for (const column of columns) {
+    const { top } = column;
     if (top.foreground === "자료 부족" || top.uncertain) return;
-    if (top.foreground !== "통과") {
+    if (top.foreground !== "통과" || top.empty || top.eligible === false) {
       last = undefined;
+      lastComponent = undefined;
       continue;
     }
+    const component = top.component ?? column.component;
+    if (last && component !== undefined && lastComponent !== undefined && component !== lastComponent)
+      last = undefined;
     const d = (top.az - azimuth) * rad, f = top.alt * rad;
     const forward = Math.cos(f) * Math.cos(d);
     const next = [Math.cos(f) * Math.sin(d), Math.sin(f) * Math.cos(h) - forward * Math.sin(h),
@@ -789,6 +794,7 @@ export function contourContact({ azimuth, altitude, radiusDeg }, columns) {
       }
     }
     last = next;
+    lastComponent = component;
   }
   if (!nearest) return;
   const [x, y, z] = nearest;

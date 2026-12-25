@@ -4,10 +4,11 @@ import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
 import { drawTolerance, toleranceEditor } from "./placement.js";
 import { lastCard } from "./field-card.js";
-import { planFiles } from "./plan-file.js";
+import { copyShape, planFiles } from "./plan-file.js";
 import { setupFujiData } from "./fuji-data.js";
 import { summitPicker } from "./summit.js";
 import { setupEquipment } from "./equipment.js";
+import { pathsOf } from "./regions.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -80,6 +81,13 @@ export function readStored(candidate) {
       if (segment && (!Array.isArray(segment) || segment.length > 65 ||
           segment.some(p => !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)))) return null;
     }
+    // 기존 기기 저장본에는 출처·동점 규칙 등이 없을 수 있다. 새 경계 형식만
+    // 파일과 동일하게 검사하고 기기의 측정 메모·ID와 이전 형식은 그대로 둔다.
+    function checkRegions(shape) {
+      if (shape?.paths !== undefined || shape?.excludedEdges !== undefined ||
+          shape?.needsReselection !== undefined) copyShape(shape);
+    }
+    checkRegions(plan.shape);
     if (plan.options) {
       const { points, mode, editing, nextId } = plan.options;
       if (!Array.isArray(points) || points.length > 4 || !["single", "each"].includes(mode)
@@ -95,6 +103,7 @@ export function readStored(candidate) {
         || new Set(points.map(p => p.number)).size !== points.length
         || (points.length && !points.some(p => p.id === editing))
         || (mode === "single" && points.filter(p => p.active).length > 1)) return null;
+      for (const point of points) checkRegions(point.shape);
       if (plan.shape && !points.some(p => p.shape)) {
         const selected = points.filter(p => p.active);
         if (selected.length !== 1) return null;
@@ -354,11 +363,17 @@ if (form) {
     const roof = option.foreground === "building";
     const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
     const count = shape.vertices?.length ?? 0;
-    const segment = shape.rule === "segment" && shape.segment;
-    const fixed = segment ? segment.point : shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
+    const paths = pathsOf(shape);
+    const holeCount = paths.filter(path => path.role === "hole").length;
+    const partCount = paths.filter(path => path.role === "part").length;
+    const excludedCount = shape.excludedEdges?.length ?? 0;
+    const needs = shape.needsReselection === true;
+    const segment = !needs && shape.rule === "segment" && shape.segment;
+    const fixed = needs ? undefined :
+      segment ? segment.point : shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
     const describe = ([lat, lon, z]) => `${lat}°, ${lon}° · 해발 ${z} m`;
     const hasPoint = Array.isArray(fixed) && fixed.length === 3 && fixed.every(Number.isFinite);
-    const rule = {
+    const rule = needs ? "기준점 다시 선택 필요" : {
       fixed: `${shape.index === -1 ? "채택점" : `${shape.index + 1}번 꼭짓점`} 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
       segment: segment && `실제 선분 ${segment.start + 1}번 → ${segment.end + 1}번 · ${+(segment.ratio * 100).toFixed(5)}% · ${hasPoint ? describe(fixed) : "높이 미확인"}`,
       highest: `보이는 최고점 · 동점이면 ${shape.tie === "right" ? "오른쪽" : "왼쪽"}`,
@@ -366,11 +381,14 @@ if (form) {
       any: "구간 안 어디든",
     }[shape.rule];
     const incomplete = count < (shape.type === "area" ? 3 : 2);
-    document.querySelector("#shapeStatus").textContent = `${type} · 꼭짓점 ${count}개 · ${rule ?? "기준 미확인"}` +
+    document.querySelector("#shapeStatus").textContent = `${type} · 꼭짓점 ${count}개` +
+      (holeCount || partCount ? ` · 경로 ${paths.length}개(구멍 ${holeCount} · 분리 ${partCount})` : "") +
+      (excludedCount ? ` · 제외한 변 ${excludedCount}개` : "") +
+      ` · ${rule ?? "기준 미확인"}` +
       (incomplete ? " · 정렬 지도에서 꼭짓점을 더 지정하세요." : "");
     const point = hasPoint ? fixed : [option.latitude, option.longitude, option.elevationM];
     document.querySelector("#pointInfo").textContent =
-      `저장한 형상과 선택 규칙을 지우고 ${hasPoint ? segment ? "고정한 선분 위치" : "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
+      `저장한 형상과 선택 규칙을 지우고 ${!needs && hasPoint ? segment ? "고정한 선분 위치" : "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
     document.querySelector("#usePoint").onclick = () => {
       if (!currentPlan) {
         form.querySelector(":invalid")?.focus();

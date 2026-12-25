@@ -1,6 +1,7 @@
 import { buildings, latLon } from "./roof.js";
 import { projectRoof } from "./roof-pick.js";
 import { displacement } from "./alignment.mjs";
+import { pathsOf } from "./regions.js";
 
 const rad = Math.PI / 180;
 const compass = ["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"];
@@ -26,7 +27,7 @@ export function facingWall(points, edge) {
 export function directionEditor(plan, change, roofRef, draft) {
   const bearing = $("bearing"), tolerance = $("spread"), view = $("orbit");
   const wall = $("wall"), map = $("directionMap");
-  let points, closed, ground, actual, previousSegment;
+  let points, paths = [], wallEdges = [], closed, ground, actual, previousSegment;
 
   function draw(canvas, angle) {
     const ctx = canvas.getContext("2d");
@@ -40,31 +41,46 @@ export function directionEditor(plan, change, roofRef, draft) {
     ctx.strokeStyle = "#99420d";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (const [i, point] of points.entries()) {
-      const next = points[(i + 1) % points.length];
-      if (!top && !Number.isFinite(point[2])) continue;
-      ctx.moveTo(...project(point));
-      if (closed || i + 1 < points.length) {
-        if (top || Number.isFinite(next[2])) ctx.lineTo(...project(next));
-      }
-      if (!top && ground != null) {
-        ctx.moveTo(...project(point));
-        ctx.lineTo(...project([point[0], point[1], ground]));
-        ctx.lineTo(...project([next[0], next[1], ground]));
+    for (const path of paths) {
+      const ring = points.slice(path.start, path.end);
+      const count = ring.length;
+      if (!count) continue;
+      const last = closed ? count : count - 1;
+      for (let i = 0; i < last; i++) {
+        const point = ring[i], next = ring[(i + 1) % count];
+        if (!top && !Number.isFinite(point[2])) continue;
+        if (top || Number.isFinite(next[2])) {
+          ctx.moveTo(...project(point));
+          ctx.lineTo(...project(next));
+        }
+        if (!top && ground != null) {
+          if (Number.isFinite(point[2])) {
+            ctx.moveTo(...project(point));
+            ctx.lineTo(...project([point[0], point[1], ground]));
+          }
+          if (Number.isFinite(next[2])) {
+            ctx.moveTo(...project(next));
+            ctx.lineTo(...project([next[0], next[1], ground]));
+          }
+        }
       }
     }
     ctx.stroke();
     ctx.fillStyle = "#99420d";
     ctx.font = "13px sans-serif";
     const labels = [];
-    points.forEach((p, i) => {
-      if (top || Number.isFinite(p[2])) {
-        const [x, y] = project(p);
-        const nearby = labels.find(label => Math.hypot(label.x - x, label.y - y) < 14);
-        if (nearby) nearby.numbers.push(i + 1);
-        else labels.push({ x, y, numbers: [i + 1] });
+    for (const path of paths) {
+      for (let i = 0; i < path.end - path.start; i++) {
+        const p = points[path.start + i];
+        if (top || Number.isFinite(p[2])) {
+          const [x, y] = project(p);
+          const number = path.start + i + 1;
+          const nearby = labels.find(label => Math.hypot(label.x - x, label.y - y) < 14);
+          if (nearby) nearby.numbers.push(number);
+          else labels.push({ x, y, numbers: [number] });
+        }
       }
-    });
+    }
     for (const { x, y, numbers } of labels) {
       ctx.textAlign = x < 300 ? "right" : "left";
       ctx.fillText(numbers.join(","), x + (x < 300 ? -6 : 6), y - 6);
@@ -86,7 +102,11 @@ export function directionEditor(plan, change, roofRef, draft) {
   }
   $("useView").onclick = () => suggest(view.valueAsNumber);
   $("usePin").onclick = () => suggest(actual);
-  $("useWall").onclick = () => suggest(facingWall(points, +wall.value));
+  const suggestedWall = () => {
+    const edge = wallEdges[+wall.value];
+    return edge ? facingWall(edge.ring, edge.index) : undefined;
+  };
+  $("useWall").onclick = () => suggest(suggestedWall());
 
   function preview() {
     draw(map, 0);
@@ -159,7 +179,8 @@ export function directionEditor(plan, change, roofRef, draft) {
 
   function render(site) {
     const { shape } = plan;
-    const fixed = shape?.rule === "segment" ? shape.segment.point :
+    const fixed = shape?.needsReselection ? undefined :
+      shape?.rule === "segment" ? shape.segment.point :
       shape?.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices[shape.index]);
     const target = site?.point;
     const [lat, lon, z] = fixed || (target && [target.latitude, target.longitude, target.z]) ||
@@ -170,6 +191,8 @@ export function directionEditor(plan, change, roofRef, draft) {
       return Math.abs(a - lat) < 1e-7 && Math.abs(o - lon) < 1e-7;
     }));
     const vertices = shape?.vertices ?? (block ? block.ring.map(p => [...latLon(p), p[2]]) : []);
+    paths = shape ? pathsOf(shape) : [];
+    if (!shape && block) paths = [{ start: 0, end: vertices.length, role: "outer" }];
     closed = shape ? shape.type === "area" : !!block;
     ground = block && Number.isFinite(z) ? block.ground - z : null;
     points = vertices.map(([a, o, h]) => {
@@ -179,19 +202,32 @@ export function directionEditor(plan, change, roofRef, draft) {
     });
     actual = site?.az;
     $("usePin").disabled = !Number.isFinite(actual);
-    const known = roof && closed && points.length >= 3;
+    wallEdges = [];
+    if (roof && closed) for (const path of paths) {
+      if (path.role === "hole") continue;
+      const count = path.end - path.start;
+      if (count < 3) continue;
+      const ring = points.slice(path.start, path.end);
+      for (let i = 0; i < count; i++) wallEdges.push({
+        path, ring, index: i, start: path.start + i, end: path.start + ((i + 1) % count),
+      });
+    }
+    const known = wallEdges.length > 0;
     const old = wall.value;
-    wall.replaceChildren(...(known ? points.map((_, i) =>
-      new Option(`${i + 1}–${(i + 1) % points.length + 1}번 외벽`, i)) : [new Option("면 방향 미확인", "")]));
-    if (known && old && +old < points.length) wall.value = old;
+    wall.replaceChildren(...(known ? wallEdges.map((edge, i) =>
+      new Option(`${edge.start + 1}–${edge.end + 1}번 외벽 · ${edge.path.role === "part" ? "분리 부분" : "바깥 경계"}`, i))
+      : [new Option("면 방향 미확인", "")]));
+    if (known && old !== "" && +old < wallEdges.length) wall.value = old;
     if (known && shape?.segment && shape.segment !== previousSegment) {
       const { start, end } = shape.segment;
-      wall.value = (start + 1) % points.length === end ? start : end;
+      const index = wallEdges.findIndex(edge =>
+        (edge.start === start && edge.end === end) || (edge.start === end && edge.end === start));
+      if (index >= 0) wall.value = String(index);
     }
     previousSegment = shape?.segment;
     wall.disabled = !known;
     wall.onchange = () => {
-      $("useWall").disabled = !known || !Number.isFinite(facingWall(points, +wall.value));
+      $("useWall").disabled = !known || !Number.isFinite(suggestedWall());
     };
     wall.onchange();
     $("directionCenter").textContent = `기준점 ${lat.toFixed(6)}°, ${lon.toFixed(6)}°`;

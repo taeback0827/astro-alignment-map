@@ -85,9 +85,17 @@
           <button id="undo" disabled>되돌리기</button>
         </div>
         <div id="drawing" hidden>
+          <div class="tools" id="pathTools">
+            <label>편집 경로 <select id="pathSelect"></select></label>
+            <button id="addHole" type="button">구멍 추가</button>
+            <button id="addPart" type="button">분리 부분 추가</button>
+            <button id="removePath" type="button" disabled>선택 경로 삭제</button>
+          </div>
+          <p id="pathState" role="status"></p>
           <div class="tools">
             <label>지도 클릭 <select id="vertex"></select></label>
             <button id="deleteVertex" disabled>선택한 점 삭제</button>
+            <button id="pickPin" type="button" aria-pressed="false">고정점 지도에서 선택</button>
           </div>
           <dialog id="pinDelete" aria-labelledby="deleteTitle">
             <p id="deleteTitle"></p>
@@ -127,6 +135,7 @@
             <label>실제 선분 <select id="edge"></select></label>
             <button id="insertVertex" disabled>중간점 삽입</button>
             <button id="reverseEdge" hidden>방향 바꾸기</button>
+            <button id="toggleEdge" type="button" disabled>선택한 변 제외</button>
           </div>
           <div id="segmentEditor" hidden>
             <div class="tools">
@@ -142,7 +151,7 @@
             <button id="near">전경 확대</button><button id="all">촬영지 함께 보기</button>
             <label><input type="checkbox" id="base"> 도로 지도 (온라인)</label>
           </div>
-          <p>주황선은 전경, 노란 점은 선택한 기준점입니다. 촬영 표본은 청록이 일치, 갈색이 가림, 파랑이 후지산 건물 가림, 회색이 자료 부족입니다. 검은 테두리는 고정 위치, 점선은 높이가 불확실한 표본입니다.</p>
+          <p>주황선은 전경, 노란 점은 선택한 기준점입니다. 구멍은 보라색 점선, 분리된 부분은 각각 따로 닫히며 경로 사이를 잇지 않습니다. 제외한 변은 회색 점선으로 남고 계산에서만 빠집니다. 구멍 안쪽은 선택 대상에서 빠지지만 처마와 바깥 경계는 고를 수 있습니다. 촬영 표본은 청록이 일치, 갈색이 가림, 파랑이 후지산 건물 가림, 회색이 자료 부족입니다. 검은 테두리는 고정 위치, 점선은 높이가 불확실한 표본입니다.</p>
           <section id="ridgeSuggestions" hidden aria-label="능선 기준점 추천">
             <div class="tools">
               <strong>봉우리와 안부</strong>
@@ -210,6 +219,7 @@
         <span class="match">후보</span><span class="mismatch">구도 밖</span>
         <span class="blocked">가림</span><span class="building" hidden>건물 가림</span><span class="unknown">미확인</span>
         <span class="boundary">경계 · 통과와 가림 모두 가능</span>
+        <span class="excluded">제외한 변</span>
         <span class="outside">반경 밖</span><span class="deck">고정 위치</span>
       </div>
       <div class="controls">
@@ -273,6 +283,7 @@
           <div></div>
         </details>
         <section id="outline" hidden>
+          <p id="selectionState" role="status"></p>
           <div class="tools">
             <label>기준 <select id="rule">
               <option value="fixed">특정 꼭짓점 고정</option><option value="highest">보이는 최고점</option>

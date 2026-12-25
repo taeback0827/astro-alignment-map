@@ -135,6 +135,10 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #orbit { max-width: 60%; vertical-align: middle; }
 #useView { display: block; margin: 8px auto 0; width: auto; padding-inline: 14px; }
 #segmentEditor { margin-top: 8px; }
+#pathState, #selectionState { margin: 8px 0; line-height: 1.6; font-variant-numeric: tabular-nums; }
+#pathState:empty, #selectionState:empty { display: none; }
+#toggleEdge[aria-pressed="true"], #pickPin[aria-pressed="true"] { background: #153a40; color: white; }
+.legend .excluded::before { content: ""; width: 12px; height: 0; border-top: 3px dotted #5c6f8e; }
 #alongUnit { margin-left: 0; }
 #suggestions { max-height: 20rem; overflow: auto; }
 #suggestions > div { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #ccdcd8; line-height: 1.5; }
