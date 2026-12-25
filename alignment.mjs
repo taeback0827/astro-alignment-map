@@ -118,20 +118,23 @@ export function chordPoint(from, bearing, metres) {
   const angle = bearing * rad;
   const tangent = [0,1,2].map(i => local.east[i]*Math.sin(angle) + local.north[i]*Math.cos(angle));
   const radius = metres * (1 - 1e-9);
-  function surface(beta) {
-    const c = Math.cos(beta), s = Math.sin(beta);
-    const p = [0,1,2].map(i => anchor[i] + radius*(c*tangent[i] - s*local.up[i]));
-    const value = (p[0]*p[0] + p[1]*p[1])/(a*a) + p[2]*p[2]/(b*b) - 1;
-    return {p, value};
+  // 타원체 식에 기준점 + 거리 × 단위 방향을 대입한 뒤 기준점 항을 소거한다.
+  // 1에 가까운 두 값을 직접 빼면 수 cm 거리에서 교점의 부호가 사라진다.
+  const n = a*a / dot(anchor,local.up);
+  function residual(beta) {
+    const s = Math.sin(beta);
+    const z = Math.cos(beta)*tangent[2] - s*local.up[2];
+    return radius*(1 + (a*a/(b*b) - 1)*z*z) - 2*n*s;
   }
-  if (surface(0).value <= 0 || surface(Math.PI/2).value > 0) return null;
+  if (residual(Math.PI/2) > 0) return null;
   let lo = 0, hi = Math.PI/2;
   for (let i = 0; i < 64; i++) {
     const mid = (lo + hi)/2;
-    if (surface(mid).value > 0) lo = mid;
+    if (residual(mid) > 0) lo = mid;
     else hi = mid;
   }
-  const [latitude, longitude] = latLon(surface((lo + hi)/2).p);
+  const beta = (lo + hi)/2;
+  const [latitude, longitude] = latLon(add(add(anchor,tangent,radius*Math.cos(beta)),local.up,-radius*Math.sin(beta)));
   return Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : null;
 }
 

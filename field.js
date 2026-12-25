@@ -122,11 +122,11 @@ export function fieldCheck(L,map,context,pause) {
     if (note) lines.push(note);
     const accuracy = point.accuracy;
     if (Number.isFinite(accuracy)) {
-      const radius = `정확도 반경 ${accuracy.toFixed(1)} m`;
+      const radius = `정확도 반경 ${accuracy > 0 && accuracy < 0.1 ? accuracy : accuracy.toFixed(1)} m`;
       if (accuracy === 0) {
         lines.push(`${radius} · 불확실성 표본 없음(중심만 검사)`);
       } else if (probes.ringSkipped) {
-        lines.push(`${radius} · 원주 8방향 미검사(반경 과대) · 주변 ${summary.total}곳 표본 판정`);
+        lines.push(`${radius} · 원주 8방향 미검사 · 주변 ${summary.total}곳 표본 판정`);
       } else {
         lines.push(`${radius} · 주변 ${summary.total}곳 표본 판정`);
       }

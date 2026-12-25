@@ -158,6 +158,21 @@ test("정확도 원주 여덟 방향은 같은 WGS84 거리로 만들고 경도 
   }
 });
 
+test("1 m 미만의 측위 반경도 원주 여덟 곳의 거리와 방위를 유지한다", () => {
+  for (const origin of [FIELD, [-45, -180], [90, 0]]) {
+    for (const radius of [0.001, 0.01, 0.1, 0.15]) {
+      const { probes, ringSkipped } = fieldProbes(origin, radius);
+      assert.equal(ringSkipped, false);
+      assert.equal(probes.length, 8);
+      for (const [index, {lat, lon}] of probes.entries()) {
+        const {metres, bearing} = displacement(origin, [lat, lon]);
+        assert.ok(Math.abs(metres - radius) < 1e-6);
+        assert.ok(Math.abs((bearing - index*45 + 540) % 360 - 180) < 0.001);
+      }
+    }
+  }
+});
+
 test("기존 표본과 원주 검사지가 겹쳐도 한 자리로만 센다", () => {
   const [lat, lon] = chordPoint(FIELD, 180, ACCURACY);
   const { probes } = fieldProbes(FIELD, ACCURACY, [{ lat, lon }]);
