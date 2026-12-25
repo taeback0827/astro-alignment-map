@@ -2033,6 +2033,34 @@ class MapTests(unittest.TestCase):
         expect(self.q("#when")).to_have_text("01:13")
         self.assertEqual(self.page.evaluate("window.fieldCalls"), 3)
 
+    def test_field_location_coalesced_reopen_discards_previous_fix(self):
+        self.settings()
+        self.page.evaluate("""Object.defineProperty(navigator, "geolocation", {value: {
+            getCurrentPosition(ok) {
+                window.answerFix = () => ok({coords: {
+                    latitude:35.335462, longitude:138.896367, accuracy:20
+                }, timestamp:Date.now()});
+            }
+        }})""")
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        self.q("#fieldCheck summary").click()
+        self.q("#locateOnce").click()
+        # 같은 작업에서 닫고 다시 열면 브라우저가 toggle을 한 번만 보낼 수 있다.
+        self.q("#fieldCheck summary").evaluate("""summary => {
+            summary.click();
+            summary.click();
+        }""")
+        self.page.evaluate("window.answerFix()")
+        expect(self.q("#fieldStatus")).to_be_empty()
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        expect(self.q("#locateOnce")).to_be_enabled()
+        self.q("#locateOnce").click()
+        self.page.evaluate("window.answerFix()")
+        expect(self.q("#fieldStatus")).to_contain_text("서쪽 12.0 m")
+        expect(self.q("#geo .field-position")).to_have_count(1)
+
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()

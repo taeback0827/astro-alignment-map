@@ -59,6 +59,17 @@ export function fieldCheck(L,map,context,pause) {
   const locate = el("locateOnce"), markButton = el("markField");
   const layer = L.layerGroup().addTo(map);
   let point, marking = false, request = 0, revision = 0, expiryTimer, packed;
+  // 닫자마자 다시 열면 toggle이 하나로 합쳐진다. open이 제거된 기록은 따로 처리한다.
+  function disclosureChanged(records) {
+    if (records.some(record => record.oldValue !== null)) {
+      clear();
+      entry.reset();
+    }
+    if (panel.open) pause();
+  }
+  const disclosure = new MutationObserver(disclosureChanged);
+  disclosure.observe(panel, {attributeFilter:["open"], attributeOldValue:true});
+  window.addEventListener("pagehide",reset);
   function abortPacked() {
     packed?.controller.abort();
     packed = null;
@@ -218,10 +229,16 @@ export function fieldCheck(L,map,context,pause) {
   }
   locate.onclick = () => {
     pause();
+    // 새 요청은 이전에 쌓인 열기·닫기 기록의 영향을 받지 않는다.
+    disclosure.takeRecords();
     clear();
     entry.reset();
     const id = request;
-    const active = () => id === request && panel.open;
+    const active = () => {
+      const changes = disclosure.takeRecords();
+      if (changes.length) disclosureChanged(changes);
+      return id === request && panel.open;
+    };
     const timeZone = context().plan.timeZone;
     function fail(reason) {
       if (!active()) return;
@@ -260,13 +277,17 @@ export function fieldCheck(L,map,context,pause) {
     pause();
     setPoint([entry.elements.lat.valueAsNumber,entry.elements.lon.valueAsNumber],"직접 입력");
   };
-  panel.ontoggle = () => { if (!panel.open) reset(); else pause(); };
   el("endField").onclick = () => { reset(); panel.querySelector("summary").focus(); };
   reset();
-  return {update,reset,mark(ll) {
+  function dispose() {
+    disclosure.disconnect();
+    window.removeEventListener("pagehide",reset);
+    reset();
+  }
+  return {update,reset,dispose,mark(ll) {
     if (!marking || !panel.open) return false;
     setPoint(ll,"지도 지정");
     panel.scrollIntoView({block:"nearest"});
     return true;
-  }, get marking() { return marking; }};
+  }};
 }

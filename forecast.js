@@ -13,7 +13,7 @@ const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
 const compass = bearing => ["북쪽","북동쪽","동쪽","남동쪽","남쪽","남서쪽","서쪽","북서쪽"][Math.round(bearing/45)%8];
 const world = lon => lon >= -180 && lon < 180 ? lon : ((lon % 360 + 540) % 360) - 180;
-let savedCamera, removePageHide;
+let savedCamera, disposeField;
 const styles = [
   {color:"#006862", line:"실선"},
   {color:"#984206", line:"긴 파선", dashArray:"12 6"},
@@ -68,8 +68,8 @@ function drawGrid(L, map, grid) {
 export function showForecast(settings, useFujiData) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
-  removePageHide?.();
-  removePageHide = null;
+  disposeField?.();
+  disposeField = null;
   const selected = settings.options ? settings.options.points.filter(p => p.active) : [{ number: 1 }];
   if (!selected.length) throw new Error("계산할 전경을 체크하세요.");
   const minutes = localMinutes(settings.date,settings.timeZone);
@@ -175,9 +175,8 @@ export function showForecast(settings, useFujiData) {
   function close() {
     stopDates();
     pause();
-    removePageHide?.();
-    removePageHide = null;
-    field?.reset();
+    disposeField?.();
+    disposeField = null;
     survey?.controller.abort();
     fujiData?.cancel();
     fujiData?.connect();
@@ -236,9 +235,7 @@ export function showForecast(settings, useFujiData) {
       display, compass, roof, pack:fujiData?.pack
     });
     field = fieldCheck(L,map,fieldContext,pause);
-    const onPageHide = () => field?.reset();
-    window.addEventListener("pagehide",onPageHide);
-    removePageHide = () => window.removeEventListener("pagehide",onPageHide);
+    disposeField = field.dispose;
     let evidence = [];
     evidenceInput(records => {
       evidence = records;
