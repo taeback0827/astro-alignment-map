@@ -2980,6 +2980,20 @@ class MapTests(unittest.TestCase):
         place(0, 27)
         saved = "JSON.parse(localStorage.shootingPlan).shape"
         self.assertIn("pin", self.page.evaluate(saved))
+        for order in [[(-27, 27), (27, 27), (27, -27)], [(-27, 27), (27, -27), (27, 27)]]:
+            with self.subTest(edge=order):
+                self.q("#addHole").click()
+                for dx, dy in order:
+                    place(dx, dy)
+                self.assertTrue(self.page.evaluate(saved).get("needsReselection"))
+                self.q("#undo").click()
+                place(*order[-1])
+                self.assertTrue(self.page.evaluate(saved).get("needsReselection"))
+                self.assertNotIn("pin", self.page.evaluate(saved))
+            for _ in range(3):
+                self.q("#undo").click()
+            self.map_ready()
+            self.assertIn("pin", self.page.evaluate(saved))
         self.q("#addHole").click()
         for dx, dy in [(-27, 27), (27, 27), (27, -27), (-27, -27)]:
             place(dx, dy)

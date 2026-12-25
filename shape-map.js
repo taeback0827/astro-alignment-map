@@ -201,6 +201,8 @@ export function shapeMap(plan, sites, height, change) {
   const roof = plan.foreground === "building";
   const center = [plan.latitude, plan.longitude];
   const history = [];
+  // 아직 닫히지 않은 구멍에서도 편집을 시작할 때의 자유 고정점을 기억한다.
+  let protectedPin = interiorPin(draft);
   const geometry = $("geometry"), vertex = $("vertex"), source = $("source");
   const pathSelect = $("pathSelect");
   const anchor = $("anchor"), z = $("z");
@@ -391,7 +393,7 @@ export function shapeMap(plan, sites, height, change) {
   }
   function edit(fn, selection) {
     const before = structuredClone(draft);
-    history.push(before);
+    history.push({ before, protectedPin, activePathIndex });
     fn(draft, before);
     if (draft && draft.rule !== "segment") delete draft.segment;
     if (draft && !draft.vertices.length && draft.rule === "fixed" && !draft.pin) {
@@ -400,10 +402,8 @@ export function shapeMap(plan, sites, height, change) {
     }
     // 미완성 경계에서는 원래 선택을 보존하고, 확정 가능한 편집마다 자격을 다시 검사한다.
     if (draft && !validateShape(draft)) {
-      // 두 점만 그린 중간 초안이 아니라 직전 확정본과 비교한다.
-      const saved = plan.shape;
-      if (saved?.rule === "fixed" && saved.index === -1 && saved.pin && draft.rule === "fixed" &&
-          draft.index === -1 && draft.pin && !onInnerEave(saved, saved.pin) && onInnerEave(draft, draft.pin))
+      if (protectedPin && draft.rule === "fixed" && draft.index === -1 &&
+          draft.pin?.[0] === protectedPin[0] && draft.pin[1] === protectedPin[1] && onInnerEave(draft, draft.pin))
         delete draft.pin;
       invalidateSelection(draft);
     }
@@ -412,12 +412,18 @@ export function shapeMap(plan, sites, height, change) {
   function publish(selection) {
     render(selection);
     if (problem) return;
+    protectedPin = interiorPin(draft);
     plan.shape = structuredClone(draft);
     change();
   }
   function onInnerEave(shape, point) {
     const start = pointPathStart(shape, point);
     return shape.paths?.some(path => path.role === "hole" && path.start === start);
+  }
+  function interiorPin(shape) {
+    if (shape?.rule !== "fixed" || shape.index !== -1 || !shape.pin || onInnerEave(shape, shape.pin))
+      return;
+    return shape.pin.slice(0, 2);
   }
   function editGeometry(fn, selection) {
     edit((shape, before) => {
@@ -899,7 +905,7 @@ export function shapeMap(plan, sites, height, change) {
     pinPick = false;
     pendingPathRole = undefined;
     selectedEdge = undefined;
-    draft = history.pop();
+    ({ before: draft, protectedPin, activePathIndex } = history.pop());
     publish();
   };
   $("insertVertex").onclick = () => {
