@@ -2955,6 +2955,57 @@ class MapTests(unittest.TestCase):
         expect(self.q("#detail")).to_contain_text("아래 가장자리 접촉")
         expect(self.q("#summary")).not_to_contain_text("계산할 수 없습니다")
 
+    def test_courtyard_first_edge_requires_new_pin(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.evaluate("""() => {
+            const p = JSON.parse(localStorage.shootingPlan);
+            p.shape = {type:"area", source:"manual", rule:"fixed", index:0, percent:50,
+                tie:"left", errorM:0, vertices:[[-20,-20],[-20,20],[20,20],[20,-20]].map(([y,x]) =>
+                [p.latitude+y/111195, p.longitude+x/(111195*Math.cos(p.latitude*Math.PI/180)), 12])};
+            p.options.points.find(q => q.active).shape = p.shape;
+            localStorage.shootingPlan = JSON.stringify(p);
+        }""")
+        self.open_map("fuji.html")
+        area = self.q("#shapeMap")
+        box = area.bounding_box()
+
+        def place(x, y):
+            area.click(position={"x": box["width"] / 2 + x, "y": box["height"] / 2 + y})
+            self.map_ready()
+
+        self.q("#pickPin").click()
+        place(0, 27)
+        saved = "JSON.parse(localStorage.shootingPlan).shape"
+        self.assertIn("pin", self.page.evaluate(saved))
+        self.q("#addHole").click()
+        for dx, dy in [(-27, 27), (27, 27), (27, -27), (-27, -27)]:
+            place(dx, dy)
+        self.assertTrue(self.page.evaluate(saved).get("needsReselection"))
+        self.assertNotIn("pin", self.page.evaluate(saved))
+
+    def test_legacy_line_exclusion_survives_reopen(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        self.page.evaluate("""() => {
+            const p = JSON.parse(localStorage.shootingPlan);
+            p.shape = {type:"line", rule:"position", percent:30,
+                vertices:[[p.latitude,p.longitude,10],[p.latitude+0.0001,p.longitude+0.0001,12]]};
+            p.options.points.find(q => q.active).shape = p.shape;
+            localStorage.shootingPlan = JSON.stringify(p);
+        }""")
+        self.open_map("fuji.html")
+        self.q("#edge").select_option("0")
+        self.q("#toggleEdge").click()
+        self.map_ready()
+        self.settings()
+        expect(self.q("#shapeStatus")).to_contain_text("제외한 변 1개")
+        self.assertEqual(self.page.evaluate("JSON.parse(localStorage.shootingPlan).shape.percent"), 30)
+
     def test_courtyard_pin_and_separate_part_round_trip(self):
         self.settings()
         self.q("[name=foreground]").select_option("building")

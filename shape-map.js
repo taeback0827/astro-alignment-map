@@ -3,7 +3,7 @@ import { viewpoint } from "./alignment.js";
 import { fujiVerdict } from "./fuji-data.js";
 import { segmentPoint } from "./foreground.js";
 import { terrainSuggestions, outlineSuggestions } from "./ridge.js";
-import { pathsOf, edgesOf, edgeFor, containsEligible, eligibleVertex, validateShape } from "./regions.js";
+import { pathsOf, edgesOf, edgeFor, containsEligible, eligibleVertex, validateShape, pointPathStart } from "./regions.js";
 
 const $ = id => document.getElementById(id);
 
@@ -188,6 +188,15 @@ function correct(shape, index, correction) {
 
 export function shapeMap(plan, sites, height, change) {
   let draft = structuredClone(plan.shape);
+  // 구형 기기 저장본은 경계와 선택 비율만 있을 수 있다. 편집 초안에만
+  // 기본값을 채워 새 경계를 추가해도 파일과 기기에서 같은 규칙으로 읽는다.
+  if (draft) {
+    draft.source ??= "manual";
+    draft.index ??= draft.pin ? -1 : 0;
+    draft.tie ??= "left";
+    draft.percent ??= 50;
+    draft.errorM ??= 0;
+  }
   let problem;
   const roof = plan.foreground === "building";
   const center = [plan.latitude, plan.longitude];
@@ -391,8 +400,10 @@ export function shapeMap(plan, sites, height, change) {
     }
     // 미완성 경계에서는 원래 선택을 보존하고, 확정 가능한 편집마다 자격을 다시 검사한다.
     if (draft && !validateShape(draft)) {
-      if (before?.rule === "fixed" && before.index === -1 && before.pin && draft.rule === "fixed" &&
-          draft.index === -1 && draft.pin && !onInnerEave(before, before.pin) && onInnerEave(draft, draft.pin))
+      // 두 점만 그린 중간 초안이 아니라 직전 확정본과 비교한다.
+      const saved = plan.shape;
+      if (saved?.rule === "fixed" && saved.index === -1 && saved.pin && draft.rule === "fixed" &&
+          draft.index === -1 && draft.pin && !onInnerEave(saved, saved.pin) && onInnerEave(draft, draft.pin))
         delete draft.pin;
       invalidateSelection(draft);
     }
@@ -405,9 +416,8 @@ export function shapeMap(plan, sites, height, change) {
     change();
   }
   function onInnerEave(shape, point) {
-    return pathsOf(shape).some(path => path.role === "hole" && containsEligible({
-      type: "line", vertices: [...shape.vertices.slice(path.start, path.end), shape.vertices[path.start]],
-    }, point));
+    const start = pointPathStart(shape, point);
+    return shape.paths?.some(path => path.role === "hole" && path.start === start);
   }
   function editGeometry(fn, selection) {
     edit((shape, before) => {

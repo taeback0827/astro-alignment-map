@@ -93,6 +93,13 @@ function pointKind(shape, p) {
   return {};
 }
 
+// 독립 채택점도 원래 경계 또는 그 점을 포함하는 면의 소속을 유지한다.
+export function pointPathStart(shape, point) {
+  const kind = pointKind(shape, point);
+  const index = kind.vertex ?? kind.edge?.start ?? kind.inside?.start;
+  return pathsOf(shape).find(path => index >= path.start && index < path.end)?.start;
+}
+
 export function eligibleVertex(shape, index) {
   const n = shape?.vertices?.length ?? 0;
   if (!Number.isInteger(index) || index < 0 || index >= n) return false;

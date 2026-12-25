@@ -2,7 +2,7 @@ import { alignment, skyPosition, viewpoint } from "./alignment.js";
 import { centerLimits, foregroundAngles } from "./alignment.mjs";
 import { interiorFractions } from "./ridge.js";
 import { buildings, courtyardBlocks, localPoint, obstruction, skyObstruction } from "./roof.js";
-import { pathsOf, edgesOf, edgeFor, eligibleVertex, containsEligible } from "./regions.js";
+import { pathsOf, edgesOf, edgeFor, eligibleVertex, containsEligible, pointPathStart } from "./regions.js";
 
 const rad = Math.PI / 180;
 
@@ -78,6 +78,7 @@ export function profile(plan, camera, height, blocks = buildings) {
   }
   const vertices = shape.vertices.map(project);
   const fixedPin = selected && pin && project(pin, -1);
+  const fixedPath = fixedPin && pathAt(paths, segment ? segment.start : pointPathStart(shape, pin));
   const front = vertices.filter(v => v.depth > 0 && Number.isFinite(v.u));
   if (fixedPin?.depth > 0) front.push(fixedPin);
   if (vertices.length < (shape.type === "area" ? 3 : shape.type === "point" ? 1 : 2) ||
@@ -211,15 +212,11 @@ export function profile(plan, camera, height, blocks = buildings) {
     if (edge.excluded) positions.add((vertices[edge.start].u + vertices[edge.end].u) / 2);
   }
   function columnAt(u) {
-    const hits = front.filter(v => v.u === u).map(v => ({
-      ...v,
-      innerEave: pathAt(paths, v.index)?.role === "hole",
-      eligible: v === fixedPin ? containsEligible(shape, [v.latitude, v.longitude, v.z]) : eligibleVertex(shape, v.index),
-      component: (() => {
-        const path = v === fixedPin ? paths.find(p => p.role !== "hole") : pathAt(paths, v.index);
-        return path ? ownerOf(paths, path) : undefined;
-      })(),
-    }));
+    const hits = front.filter(v => v.u === u).map(v => {
+      const path = v === fixedPin ? fixedPath : pathAt(paths, v.index);
+      return { ...v, innerEave: path.role === "hole", component: ownerOf(paths, path),
+        eligible: v === fixedPin || eligibleVertex(shape, v.index) };
+    });
     for (const edge of edgeList) {
       const a = vertices[edge.start], b = vertices[edge.end];
       const da = a.u === u ? 0 : a.lateral - u * a.depth;
@@ -235,14 +232,20 @@ export function profile(plan, camera, height, blocks = buildings) {
     if (area && shape.source === "dem") {
       for (const { interval: [a, b], component } of interiorIntervals(u)) {
         if (!(b.depth - a.depth > 0)) continue;
+        // 투영 열이 제외 변과 나란히 겹치면 내부 표본도 그 변에 놓인다.
+        // 가림 자료로는 남겨 두되 구도 후보에는 다시 넣지 않는다.
+        const addSample = ratio => {
+          const point = interpolate(a, b, ratio);
+          const eligible = !shape.excludedEdges?.length ||
+            containsEligible(shape, [point.latitude, point.longitude]);
+          hits.push({ ...point, eligible, component });
+        };
         if (height.zoom === 15) {
           const t = interiorFractions([a.latitude, a.longitude], [b.latitude, b.longitude], height.zoom);
           if (!t || hits.length + t.length > 512) return { u, sites: [], top: missing, limited: true };
-          for (const ratio of t) hits.push({ ...interpolate(a, b, ratio), eligible: true, component });
+          for (const ratio of t) addSample(ratio);
         } else {
-          for (let m = 30; m < b.depth - a.depth; m += 30) {
-            hits.push({ ...interpolate(a, b, m / (b.depth - a.depth)), eligible: true, component });
-          }
+          for (let m = 30; m < b.depth - a.depth; m += 30) addSample(m / (b.depth - a.depth));
         }
       }
     }

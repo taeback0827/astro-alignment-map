@@ -24,6 +24,35 @@ const courtyard = {
   paths: [outer, { start: 4, role: "hole" }], rule: "fixed", index: -1, percent: 50,
 };
 
+test("시선과 겹치는 제외 변의 DEM 봉우리는 면 내부 표본으로도 선택하지 않는다", () => {
+  const shape = { type: "area", source: "dem", percent: 50, excludedEdges: [3],
+    vertices: [[900, 0], [900, 100], [1100, 100], [1100, 0]].map(([y, x]) => [y * m, x * m, 10]) };
+  for (const zoom of [11, 15]) {
+    const width = zoom === 15 ? 4 : 0.001;
+    const height = (lat, lon) => Math.abs(lon / m) < 0.01 && Math.abs(lat / m - 930) < width ? 500 : 10;
+    height.zoom = zoom;
+    for (const rule of ["highest", "any"]) {
+      const view = profile({ ...plan, shape: { ...shape, rule } }, south, height);
+      assert.equal(Math.max(...view.anchors.map(a => a.point.z)), 10);
+      const peak = view.columns.flatMap(c => c.sites).find(s => s.point.z === 500);
+      assert.equal(peak.eligible, false);
+    }
+  }
+});
+
+test("두 번째 능선의 고정 선분이 첫 번째 능선과 가상의 달 접촉을 만들지 않는다", () => {
+  const shape = { type: "line", source: "dem", rule: "segment", percent: 50,
+    vertices: [[1000, -200], [1000, -2], [900, 0], [1100, 0], [1100, 220]]
+      .map(([y, x]) => [y * m, x * m, 0]), paths: [outer, { start: 2, role: "part" }] };
+  const height = lat => Math.abs(lat / m - 1000) < 0.001 ? 100 : 0;
+  shape.segment = segmentPoint(shape, 2, 3, 0.5, height);
+  for (const selected of [shape, { ...shape, rule: "fixed", index: -1, pin: shape.segment.point }]) {
+    const { columns } = profile({ ...plan, shape: selected }, south, height);
+    const contact = contourContact({ azimuth: 359.94232, altitude: 5.896613, radiusDeg: 0.25 }, columns);
+    assert.ok(contact.gap > 0.006 && contact.gap < 0.007, `실제 간격: ${contact.gap}`);
+  }
+});
+
 test("40 m 지붕의 10 m 중정 내부는 고정할 수 없고 안쪽 처마는 양방향으로 고정된다", () => {
   for (const hole of [ring(5), ring(5).reverse()]) {
     const shape = { ...courtyard, vertices: [...ring(20), ...hole], pin: [1000 * m, 0, 10] };
