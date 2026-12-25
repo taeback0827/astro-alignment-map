@@ -4,6 +4,8 @@ import { project } from "./silhouette.js";
 import { verifiedRoof } from "./roof-pick.js";
 
 const rad = Math.PI / 180;
+// 정렬 지도의 지원 범위. A의 사용자 지정 검색 반경과는 독립적이다.
+const maxSightKm = 100;
 
 function unavailable(state = "자료 부족") {
   return { state, together: false, x: undefined, y: undefined };
@@ -37,8 +39,9 @@ export function secondaryForeground(plan, primary, point) {
   const x = 50 + 100 * Math.max(-width / 2, Math.min(width / 2, u)) / width;
   const y = 50 + 100 * Math.max(-height / 2, Math.min(height / 2, v)) / height;
 
-  // A의 후보 탐색 반경은 B의 가시성 조건이 아니다.
-  const target = viewpoint({ ...point, radiusKm: Infinity }, site.lat, site.lon,
+  // 극점을 지나는 시선은 메르카토르 격자로 추적할 수 없다.
+  if (Math.abs(site.lat) > 83) return { state: "자료 부족", together: false, x, y };
+  const target = viewpoint({ ...point, radiusKm: maxSightKm }, site.lat, site.lon,
     site.height, site.tripodM, site.errorM);
   const state = target.foreground === "통과" ? "통과" :
     target.foreground === "가림" ? "가림" : "자료 부족";

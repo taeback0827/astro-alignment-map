@@ -213,6 +213,24 @@ test("missing inputs and unsupported candidates are unavailable", async () => {
   assert.deepEqual(call(f.plan, { site: { ...f.site, lat: NaN }, passed: true }, point), unavailable);
 });
 
+test("극점을 지나는 먼 B는 화면 안에 있어도 자료 부족이고, 가까운 B는 A의 반경 밖도 검사한다", () => {
+  const plan = makePlan({
+    latitude: 35.355, longitude: 138.85, elevationM: 1050,
+    sensorWidthMm: 36, sensorHeightMm: 24, focalLengthMm: 12,
+  });
+  const site = viewpoint(plan, 35.345, 138.85, () => 1000);
+  const primary = { site, passed: true };
+  const polar = secondaryForeground(plan, primary, { latitude: 65, longitude: -41.15, elevationM: 0 });
+  assert.equal(polar.state, "자료 부족");
+  assert.equal(polar.together, false);
+  assert.ok(polar.x >= 0 && polar.x <= 100 && polar.y >= 0 && polar.y <= 100);
+
+  // 약 3.3 km로 A의 2 km 반경보다 멀지만 지형을 확인할 수 있다.
+  const nearby = secondaryForeground(plan, primary, { ...plan, latitude: 35.375 });
+  assert.equal(nearby.state, "통과");
+  assert.equal(nearby.together, true);
+});
+
 test("B direction and radius are ignored and inputs are not mutated", async () => {
   const f = await frame({}, 1);
   const point = pointAt(4);
