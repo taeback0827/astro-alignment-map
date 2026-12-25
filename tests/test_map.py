@@ -1,4 +1,5 @@
 """로컬 정적 서버만 사용하는 지도 회귀 검사."""
+import base64
 import json
 import math
 import os
@@ -3776,7 +3777,7 @@ class MapTests(unittest.TestCase):
         expect(minute).to_have_value("41")
         self.assertEqual(self.page.evaluate(saved), before)
 
-    def test_fuji_hidden_depth(self):
+    def open_two_hills(self):
         # 정북 300 m와 900 m 부근의 두 둔덕을 수평 시선으로 관통한다.
         def dem(route):
             tile = int(route.request.url.rsplit("/", 1)[1].split(".")[0])
@@ -3803,6 +3804,81 @@ class MapTests(unittest.TestCase):
         expect(self.q("#location")).to_contain_text("고정하세요")
         pin = self.q("#grid button").nth(38)
         pin.click()
+        return original, pin
+
+    def test_field_photo_holdout_and_cancel(self):
+        original, _ = self.open_two_hills()
+        q = self.q
+        q("#fieldOpen").click()
+        q("#fieldOriginal").check()
+        # 정북 수평, 200 mm, 36×24 mm. 구면 거리 1550 m에서
+        # (지구 반경 + 1.6) × cos(고도각) / cos(고도각 + 중심각)으로 해발을 따로 산출.
+        points = [
+            (180, 140, 35.35891189930, 138.84892531731, 62.119532),
+            (1020, 140, 35.35891189930, 138.85107468269, 62.119532),
+            (1020, 660, 35.35891189930, 138.85107468269, -58.541290),
+            (180, 660, 35.35891189930, 138.84892531731, -58.541290),
+            (780, 470, 35.35893440585, 138.85046132342, -14.480485),
+        ]
+        png = self.page.evaluate("""points => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1200;
+            canvas.height = 800;
+            const ctx = canvas.getContext("2d");
+            for (const [x, y] of points) ctx.fillRect(x - 4, y - 4, 8, 8);
+            return canvas.toDataURL().split(",")[1];
+        }""", points)
+        requests = []
+        self.page.on("request", lambda request: requests.append(request.url))
+        q("#fieldFile").set_input_files({"name": "field.png", "mimeType": "image/png",
+                                         "buffer": base64.b64decode(png)})
+        expect(q("#fieldCanvas")).to_be_visible()
+        for i, point in enumerate(points):
+            for name, value in zip(("X", "Y", "Lat", "Lon", "Elevation"), point):
+                q("#field" + name).fill(str(value))
+            if i < 4:
+                q("#fieldAdd").click()
+                expect(q("#fieldInspect")).to_be_disabled()
+        q("#fieldX").fill("800")
+        q("#fieldCheck").click()
+        expect(q("#fieldStatus")).to_contain_text("20.00 px")
+        expect(q("#fieldStatus")).to_contain_text("0.17174°")
+        expect(q("#fieldInspect")).to_be_disabled()
+        expect(q("#useDepth")).to_be_disabled()
+        q("#fieldX").fill("780")
+        q("#fieldCheck").click()
+        expect(q("#fieldStatus")).to_contain_text("검사 오차 0.00 px")
+        expect(q("#fieldInspect")).to_be_enabled()
+        q("#fieldElevation").fill("")
+        q("#fieldCheck").click()
+        expect(q("#fieldInspect")).to_be_disabled()
+        self.assertNotIn("검사 오차", q("#fieldStatus").inner_text())
+        expect(q("#fieldStatus")).to_contain_text("해발")
+        q("#fieldElevation").fill(str(points[-1][-1]))
+        q("#fieldCheck").click()
+        expect(q("#fieldStatus")).to_contain_text("검사 오차 0.00 px")
+        expect(q("#fieldInspect")).to_be_enabled()
+        q("#fieldCanvas").click()
+        hits = q("#depthList button")
+        expect(hits).to_have_count(4)
+        expect(hits.nth(2)).to_contain_text("782.")
+        expect(q("#useDepth")).to_be_disabled()
+        hits.nth(2).click()
+        expect(q("#useDepth")).to_be_enabled()
+        q("#cancelDepth").click()
+        expect(hits).to_have_count(0)
+        expect(q("#useDepth")).to_be_disabled()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), original)
+        q("#fieldCanvas").click()
+        hits.nth(2).click()
+        q("#fieldClose").click()
+        expect(q("#fieldFile")).to_have_value("")
+        expect(q("#useDepth")).to_be_disabled()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), original)
+        self.assertEqual(requests, [])
+
+    def test_fuji_hidden_depth(self):
+        original, pin = self.open_two_hills()
         self.q("#fixedPhoto").click()
         hits = self.q("#depthList button")
         expect(hits).to_have_count(4)
