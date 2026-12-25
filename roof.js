@@ -1,3 +1,5 @@
+import { pathsOf } from "./regions.js";
+
 // © 3DBAG by tudelft3d and 3DGI · https://docs.3dbag.nl/en/copyright/
 // RD (85000, 446000) 기준 m, 세 번째 값은 NAP 해발. 발췌 방법은 examples/README.md 참조.
 export const buildings = [
@@ -181,6 +183,27 @@ export function delftScene(origin, eye, point) {
     contains: (x, y) => x >= -120 && x <= 20 && y >= -80 && y <= 0 };
 }
 
+// 구도에서 뺀 경계는 벽이나 개구부의 측량 자료가 아니다. 물리 자료에 없는
+// 구간만 높이 미상으로 남긴다. openEdges는 건물 원자료의 확인된 개구부다.
+export function courtyardBlocks(shape, blocks) {
+  if (!shape?.paths?.some(path => path.role === "hole")) return blocks;
+  const gaps = [];
+  const same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.001;
+  for (const path of pathsOf(shape)) {
+    if (path.role !== "hole") continue;
+    const points = shape.vertices.slice(path.start, path.end).map(([lat, lon]) => localPoint(lat, lon));
+    for (const [i, a] of points.entries()) {
+      const b = points[(i + 1) % points.length];
+      const known = blocks.some(({ ring }) => ring.some((c, j) => {
+        const d = ring[(j + 1) % ring.length];
+        return (same(a, c) && same(b, d)) || (same(a, d) && same(b, c));
+      }));
+      if (!known) gaps.push({ id: "중정 경계", ring: [a, b] });
+    }
+  }
+  return gaps.length ? [...blocks, ...gaps] : blocks;
+}
+
 export function delftHeight(grid, mode, cameraM) {
   const height = (lat, lon) => mode === "flat" ? 0.05 :
     grid?.datum === "NAP" ? grid.at(...localPoint(lat, lon)) ?? NaN : NaN;
@@ -191,6 +214,7 @@ export function delftHeight(grid, mode, cameraM) {
     const vertex = district.flatMap(b => b.ring).find(([x, y]) => Math.hypot(x - xy[0], y - xy[1]) < 0.001);
     const [x, y] = vertex ?? xy;
     const scene = delftScene(origin, eye, [x, y, plan.elevationM]);
+    if (plan.foreground === "building") scene.blocks = courtyardBlocks(plan.shape, scene.blocks);
     scene.front = buildingRay(scene);
     scene.terrain = roofSight(origin, scene.point, grid, mode === "flat" ? "flat" : "direct", eye).terrain;
     return scene;
@@ -232,8 +256,9 @@ function onEdge([tx, ty, z], a, b, h, c, d, k) {
 }
 
 function* walls(x, y, dx, dy, limit, blocks, contact, endpoint) {
-  for (const { id, ring } of blocks) {
+  for (const { id, ring, openEdges } of blocks) {
     for (const [i, [a, b, h]] of ring.entries()) {
+      if (openEdges?.includes(i)) continue;
       const [c, d, k] = ring[(i + 1) % ring.length];
       const sideA = dx * (b - y) - dy * (a - x);
       const sideB = dx * (d - y) - dy * (c - x);
