@@ -1794,6 +1794,245 @@ class MapTests(unittest.TestCase):
         expect(edges).to_have_count(0)
         expect(rows.filter(has_text="계산 고도 밖")).to_have_count(3)
 
+    def test_field_location_is_opt_in_and_ephemeral(self):
+        self.page.add_init_script("""(() => {
+            Object.defineProperty(navigator, "geolocation", {value: {
+                getCurrentPosition(success, fail, options) {
+                    window.fieldCalls = (window.fieldCalls || 0) + 1;
+                    window.fieldOptions = options;
+                    (window.fieldCallbacks ||= []).push({success, fail});
+                },
+                watchPosition() { window.fieldWatches = (window.fieldWatches || 0) + 1; }
+            }});
+            window.fieldAnswer = (kind, age = 0, index) => {
+                const callbacks = window.fieldCallbacks;
+                const entry = callbacks[index ?? callbacks.length - 1];
+                if (!entry) throw new Error("no field callback");
+                if (kind === "ok") entry.success({coords: {
+                    latitude: 35.335462, longitude: 138.896367, accuracy: 20
+                }, timestamp: Date.now() - age});
+                else if (kind === "deny") entry.fail({code: 1});
+                else if (kind === "timeout") entry.fail({code: 3});
+                else if (kind === "accuracy") entry.success({coords: {
+                    latitude: 35.335462, longitude: 138.896367, accuracy: -1
+                }, timestamp: Date.now()});
+            };
+        })();""")
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        self.q("#fieldCheck summary").click()
+        pin = self.q("#pinText").inner_text()
+        saved = self.page.evaluate("JSON.stringify(localStorage)")
+        url = self.page.url
+        self.assertIsNone(self.page.evaluate("window.fieldCalls || null"))
+        self.assertIsNone(self.page.evaluate("window.fieldWatches || null"))
+        self.assertIsNone(self.page.evaluate("window.fieldCallbacks || null"))
+        requests = []
+        self.page.on("request", lambda request: requests.append(request.url))
+        locate = self.q("#locateOnce")
+        status = self.q("#fieldStatus")
+        locate.click()
+        expect(locate).to_be_disabled()
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 1)
+        options = self.page.evaluate("window.fieldOptions")
+        self.assertEqual(options["maximumAge"], 0)
+        self.assertTrue(options["enableHighAccuracy"])
+        self.assertEqual(options["timeout"], 12000)
+        self.page.evaluate("window.fieldAnswer('ok')")
+        expect(status).to_contain_text("현장에서 핀까지 직선 서쪽 12.0 m")
+        expect(status).to_contain_text("기기 측위")
+        expect(status).to_contain_text("UTC+9")
+        expect(status).to_contain_text("중심 일치")
+        expect(status).to_contain_text("정확도 반경 20.0 m")
+        expect(status).to_contain_text("주변 8곳 표본 판정")
+        expect(status).to_contain_text("표본 사이 미검사")
+        expect(status).to_contain_text("전체의 일치 여부는 미확인")
+        expect(status).to_contain_text("가시성도 보장하지 않습니다")
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        self.q("#clock").fill("400")
+        expect(status).to_contain_text("중심 구도 밖")
+        self.q("#clock").fill("72")
+        expect(status).to_contain_text("중심 일치")
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 1)
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        locate.click()
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 2)
+        self.page.evaluate("window.fieldAnswer('ok', 65000)")
+        expect(status).to_contain_text("1분 초과")
+        expect(status).to_contain_text("지도에서 지정하거나 좌표를 입력하세요")
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        expect(locate).to_be_enabled()
+        locate.click()
+        self.page.evaluate("window.fieldAnswer('deny')")
+        expect(status).to_contain_text("권한 거부")
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        locate.click()
+        self.page.evaluate("window.fieldAnswer('timeout')")
+        expect(status).to_contain_text("측위 시간 초과")
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        locate.click()
+        self.page.evaluate("window.fieldAnswer('accuracy')")
+        expect(status).to_contain_text("위치 정확도 미확인")
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        self.q("#fieldCoords [name=lat]").fill("35.335462")
+        self.q("#fieldCoords [name=lon]").fill("138.896367")
+        self.q("#fieldCoords button").click()
+        expect(status).to_contain_text("직접 입력")
+        expect(status).to_contain_text("서쪽 12.0 m")
+        expect(status).to_contain_text("정확도 미확인")
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        pending = self.page.evaluate("window.fieldCallbacks.length")
+        locate.click()
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 6)
+        self.q("#fieldCoords [name=lat]").fill("35.335462")
+        self.q("#fieldCoords [name=lon]").fill("138.896370")
+        self.q("#fieldCoords button").click()
+        expect(status).to_contain_text("138.896370")
+        self.page.evaluate("([kind, age, index]) => window.fieldAnswer(kind, age, index)",
+                           ["ok", 0, pending])
+        expect(status).to_contain_text("138.896370")
+        expect(status).not_to_contain_text("기기 측위")
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        self.q("#markField").click()
+        expect(self.q("#markField")).to_have_attribute("aria-pressed", "true")
+        self.assertIn("mark-field", self.q("#geo").get_attribute("class").split())
+        self.q("#geo").click(position={"x": 170, "y": 175})
+        expect(status).to_contain_text("지도 지정")
+        expect(self.q("#markField")).to_have_attribute("aria-pressed", "false")
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        pending = self.page.evaluate("window.fieldCallbacks.length")
+        locate.click()
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 7)
+        self.q("#endField").click()
+        self.page.evaluate("([kind, age, index]) => window.fieldAnswer(kind, age, index)",
+                           ["ok", 0, pending])
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        expect(status).to_be_empty()
+        expect(self.q("#fieldCoords [name=lat]")).to_have_value("")
+        self.assertFalse(self.q("#fieldCheck").evaluate("el => el.open"))
+        self.assertEqual(self.q("#pinText").inner_text(), pin)
+        expect(self.q("#when")).to_have_text("01:12")
+        self.assertEqual(self.page.evaluate("JSON.stringify(localStorage)"), saved)
+        self.assertEqual(self.page.url, url)
+        self.assertIsNone(self.page.evaluate("window.fieldWatches || null"))
+        self.assertEqual([value for value in requests if "/dem/" in value or "tile" in value], [])
+
+    def test_field_location_inside_blocker_and_uncached_height(self):
+        # 중심 북쪽 10 m 표본의 전경 시선만 지나고 중심 시선은 비켜 가는 Z11 셀.
+        requests = []
+
+        def dem(route):
+            requests.append(route.request.url)
+            x, y = map(int, route.request.url.removesuffix(".txt").split("/")[-2:])
+            cells = ["900"] * 65536
+            if (x, y) == (464423 // 256, 207070 // 256):
+                cells[207070 % 256 * 256 + 464423 % 256] = "5000"
+            route.fulfill(body=dem_tile(cells), headers={"Access-Control-Allow-Origin": "*"})
+
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**", dem)
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        pin = self.q("#pinText").inner_text()
+        self.q("#terrain").click()
+        self.q("#survey [name=lat]").fill("35.335552")
+        self.q("#survey [name=lon]").fill("138.896367")
+        self.q("#runSurvey").click()
+        sample = self.q("#geo .sample").nth(38)
+        expect(sample).to_have_attribute("data-state", "blocked", timeout=READY_MS)
+        loaded = requests.copy()
+        self.page.evaluate("""Object.defineProperty(navigator, "geolocation", {value: {
+            getCurrentPosition(ok) {
+                ok({coords: {latitude:35.335462, longitude:138.896367, accuracy:20}, timestamp:Date.now()});
+            }
+        }})""")
+        self.q("#fieldCheck summary").click()
+        self.q("#locateOnce").click()
+        status = self.q("#fieldStatus")
+        expect(status).to_contain_text("서쪽 12.0 m")
+        expect(status).to_contain_text("중심 일치(기하) · 중심 통과(지형·가림)")
+        expect(status).to_contain_text("정확도 반경 20.0 m · 주변 9곳")
+        expect(status).to_contain_text("전경 가림")
+        expect(status).to_contain_text("전체의 일치 여부는 미확인")
+        self.q("#markField").click()
+        sample.press("Enter")
+        expect(status).to_contain_text("중심 전경 가림")
+        self.assertEqual(self.q("#pinText").inner_text(), pin)
+        expect(self.q("#when")).to_have_text("01:12")
+        self.q("#fieldCoords [name=lat]").fill("35.34")
+        self.q("#fieldCoords [name=lon]").fill("138.42")
+        self.q("#fieldCoords button").click()
+        self.q("#forward").click()
+        expect(status).to_contain_text("01:13")
+        expect(status).to_contain_text("미검사 · 이미 읽은 표고 자료 없음")
+        self.assertEqual(requests, loaded)
+        self.q("#endField").press("Enter")
+        expect(self.q("#fieldCheck summary")).to_be_focused()
+
+    def test_field_location_expiry_and_late_callback_after_close(self):
+        self.page.add_init_script("""(() => {
+            Object.defineProperty(navigator, "geolocation", {value: {
+                getCurrentPosition(success, fail, options) {
+                    window.fieldCalls = (window.fieldCalls || 0) + 1;
+                    window.fieldOptions = options;
+                    (window.fieldCallbacks ||= []).push({success, fail});
+                }
+            }});
+            window.fieldAnswer = (kind, age = 0, index) => {
+                const callbacks = window.fieldCallbacks;
+                const entry = callbacks[index ?? callbacks.length - 1];
+                if (kind === "ok") entry.success({coords: {
+                    latitude: 35.335462, longitude: 138.896367, accuracy: 20
+                }, timestamp: Date.now() - age});
+            };
+        })();""")
+        self.settings()
+        self.q("#overlap").click()
+        self.q("#calculate").click()
+        self.q("#fixCandidate").click()
+        self.q("#fieldCheck summary").click()
+        locate = self.q("#locateOnce")
+        status = self.q("#fieldStatus")
+        locate.click()
+        self.page.evaluate("window.fieldAnswer('ok', 59000)")
+        expect(status).to_contain_text("현장에서 핀까지 직선 서쪽 12.0 m")
+        expect(status).to_contain_text("중심 일치")
+        expect(status).to_contain_text("측위 후 1분 초과 · 다시 측위하세요 (자동 재측위 없음)", timeout=5000)
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 1)
+        expect(self.q("#geo .field-position")).to_have_count(1)
+        expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
+        self.q("#clock").fill("73")
+        expect(self.q("#when")).to_have_text("01:13")
+        expect(status).to_contain_text("측위 후 1분 초과")
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 1)
+        pending = self.page.evaluate("window.fieldCallbacks.length")
+        locate.click()
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 2)
+        self.q("#fieldCheck summary").click()
+        expect(status).to_be_empty()
+        self.assertFalse(self.q("#fieldCheck").evaluate("el => el.open"))
+        self.page.evaluate("([kind, age, index]) => window.fieldAnswer(kind, age, index)",
+                           ["ok", 0, pending])
+        expect(status).to_be_empty()
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 2)
+        self.q("#fieldCheck summary").click()
+        pending = self.page.evaluate("window.fieldCallbacks.length")
+        locate.click()
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 3)
+        self.page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        self.page.evaluate("([kind, age, index]) => window.fieldAnswer(kind, age, index)",
+                           ["ok", 0, pending])
+        expect(status).to_be_empty()
+        expect(self.q("#geo .field-position")).to_have_count(0)
+        self.assertFalse(self.q("#fieldCheck").evaluate("el => el.open"))
+        expect(self.q("#pinText")).to_contain_text("35.335462, 138.896235")
+        expect(self.q("#when")).to_have_text("01:13")
+        self.assertEqual(self.page.evaluate("window.fieldCalls"), 3)
+
     def test_time_map_and_pin(self):
         self.lake()
         self.q(".find").click()
@@ -3720,6 +3959,18 @@ class MapTests(unittest.TestCase):
         choices.nth(17).press("Space")
         expect(passed).to_have_attribute("aria-pressed", "true")
         expect(self.q("#pinText")).to_contain_text("35.349497, 138.852756 · ✓ 통과")
+        self.page.evaluate("""Object.defineProperty(navigator, "geolocation", {value: {
+            getCurrentPosition(ok) {
+                ok({coords: {latitude:35.349497, longitude:138.852756, accuracy:260}, timestamp:Date.now()});
+            }
+        }})""")
+        self.q("#fieldCheck summary").click()
+        self.q("#locateOnce").click()
+        # 기본 해발 901.6 m에서는 상하 2.258°, 지면 + 1.6 m에서는 2.061° (목표 2° ±0.2°).
+        expect(self.q("#fieldStatus")).to_contain_text("중심 구도 밖(기하) · 중심 통과(지형·가림)")
+        expect(self.q("#fieldStatus")).to_contain_text("전경 가림")
+        expect(self.q("#fieldStatus")).to_contain_text("전체의 일치 여부는 미확인")
+        self.q("#endField").click()
         choices.nth(18).press("Enter")
         expect(self.q("#pinText")).to_contain_text("× 전경 가림")
         expect(self.q("#marginCards")).to_contain_text("동 250 m · ? 자료 부족")

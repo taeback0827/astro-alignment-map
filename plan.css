@@ -488,6 +488,11 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 }
 #forecast .tools, #key, #geo, #samplePicker, #forecast #accessPanel { margin-top: 16px; }
 #forecast summary { line-height: 1.5; }
+.field-panel { margin-top: 12px; padding: 12px 16px; background: var(--panel); color: var(--ink-text); border-radius: 10px; line-height: 1.6; word-break: keep-all; }
+.field-panel summary { display: list-item; cursor: pointer; font-weight: 700; padding-block: 10px; }
+.field-panel p { margin: 6px 0; color: var(--muted); font-size: .875rem; }
+.field-panel [role=status] { white-space: pre-line; font-variant-numeric: tabular-nums; }
+#geo.mark-field { cursor: crosshair; }
 #refraction { margin: 16px 0; line-height: 1.6; font-variant-numeric: tabular-nums; }
 #refraction summary { cursor: pointer; font-weight: bold; padding: 12px 0; }
 #refraction .tools { align-items: end; }
