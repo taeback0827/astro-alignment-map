@@ -153,6 +153,23 @@ select { width: auto; margin-left: auto; min-height: 44px; }
   color: white; background: #97380a; padding: 4px 8px; border-radius: 6px; white-space: nowrap;
 }
 #depth { margin: 16px auto; max-width: 740px; text-align: left; }
+#fieldPanel { margin-block: 20px; line-height: 1.6; overflow-wrap: anywhere; }
+#fieldTitle { margin: 0 auto 0 0; font-size: 1.25rem; }
+#fieldPanel label { display: block; margin-block: 8px; }
+#fieldPanel label:has(#fieldOriginal) { display: flex; align-items: center; gap: 8px; }
+#fixed #fieldOriginal { width: 20px; height: 20px; min-width: 20px; min-height: 20px; margin: 0; }
+#fieldFile { display: block; padding: 6px; }
+#fieldFile::file-selector-button { font: inherit; }
+#fieldCanvas { display: block; width: 100%; height: auto; cursor: crosshair; }
+.fieldInputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 8px; margin-block: 8px; }
+.fieldInputs input { display: block; width: 100%; padding: 6px; cursor: text; }
+#fieldPanel :is(p, label, button) { word-break: keep-all; }
+#fieldPanel #fieldStatus { margin-top: 16px; }
+#fieldPanel p:empty { display: none; }
+#fieldPanel, #fieldCanvas, #fieldStatus { scroll-margin-top: 38vh; }
+#fixed #fieldStatus, #fixed #fieldResult { font-size: 1rem; font-variant-numeric: tabular-nums; }
+#fieldPairs { padding-inline-start: 2em; font-size: .9375rem; }
+.field-pin { background: #153a40; color: white; border-radius: 50%; text-align: center; font: bold 14px/24px sans-serif; }
 #references { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 #references section { padding: 14px; border-radius: 10px; background: #eef7f6; }
 #references h4 { margin: 0 0 10px; }

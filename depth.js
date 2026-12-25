@@ -1,6 +1,7 @@
 import { terrainDepths, viewpoint } from "./alignment.js";
 import { framing } from "./alignment.mjs";
 import { photoDirection, project, skyBetween } from "./silhouette.js";
+import { fieldPicker } from "./field-picker.js";
 
 const $ = id => document.getElementById(id);
 const number = i => i < 20 ? String.fromCodePoint(0x2460 + i) : String(i + 1);
@@ -14,6 +15,7 @@ export function depthPicker(plan, pause, confirm) {
   const pins = {};
   const ratio = $("skyRatio"), gap = $("skyGap");
   const buttons = { ground: $("pinGround"), left: $("pinLeft"), right: $("pinRight") };
+  const field = fieldPicker(plan, { pause, reset, inspect });
 
   function mark(id, ray) {
     const p = project(site, ray, focal, lens);
@@ -61,6 +63,8 @@ export function depthPicker(plan, pause, confirm) {
   }
 
   function reset(message = "") {
+    selected = -1;
+    profile = null;
     marks.clearLayers();
     list.replaceChildren();
     plot.hidden = label.hidden = $("useDepth").disabled = true;
@@ -70,7 +74,14 @@ export function depthPicker(plan, pause, confirm) {
     const target = [plan.latitude, plan.longitude];
     L.circleMarker(target, { radius: 5, color: "#99420d", interactive: false }).addTo(marks);
     L.circleMarker([site.lat, site.lon], { radius: 5, color: "#006561", interactive: false }).addTo(marks);
-    map.fitBounds([[site.lat, site.lon], target], { padding: [28, 28], maxZoom: 17, animate: false });
+    if (field.active) {
+      field.controls.forEach((point, i) => {
+        const icon = L.divIcon({ className: "field-pin", html: String(i + 1), iconSize: [24, 24] });
+        L.marker([point.latitude, point.longitude], { icon, interactive: false, keyboard: false }).addTo(marks);
+      });
+    } else {
+      map.fitBounds([[site.lat, site.lon], target], { padding: [28, 28], maxZoom: 17, animate: false });
+    }
   }
 
   function choose(i) {
@@ -82,7 +93,7 @@ export function depthPicker(plan, pause, confirm) {
         el.setAttribute("aria-pressed", String(+el.dataset.depth === i));
       }
     }
-    const p = project(site, direction, focal, lens);
+    const p = project(site, field.active && hit ? field.planRay(hit) : direction, focal, lens);
     const inside = p && Math.abs(p[0]) <= width / 2 && Math.abs(p[1]) <= height / 2;
     label.hidden = !inside || !hit;
     $("useDepth").disabled = !hit;
@@ -94,10 +105,12 @@ export function depthPicker(plan, pause, confirm) {
         label.style.top = `clamp(18px, ${50 + p[1] / height * 100}%, 100% - 18px)`;
       }
       info.textContent = `${number(i)} ${hit.lat.toFixed(6)}°, ${hit.lon.toFixed(6)}° · ${hit.m.toFixed(1)} m · ${hit.state}` +
-        (inside ? "" : " · 사진 화각 밖");
-    } else info.textContent = "확인된 교차점 없음";
-    info.textContent += ` · ${Math.round(profile.samples.at(-1).m)} m까지 30 m 간격 DEM 보간` +
+        (inside ? "" : " · 예상 사진 화각 밖");
+    } else info.textContent = hits.length ? "거리와 해발을 비교해 교차 번호를 선택하세요." : "확인된 교차점 없음";
+    info.textContent += ` · ${Math.round(profile.samples.at(-1).m)} m까지 ` +
+      (site.height.wordAt ? "DEM 격자" : "30 m 간격 DEM 보간") +
       (missing ? " · 일부 표고 누락" : "");
+    if (field.active && hit) info.textContent += field.compare(hit);
   }
 
   function drawSection() {
@@ -137,6 +150,7 @@ export function depthPicker(plan, pause, confirm) {
       plot.append(b);
     });
     canvas.onclick = e => {
+      if (field.active) return;
       const m = (960 * e.offsetX / canvas.clientWidth - 36) * limit / 888;
       const sample = section.reduce((a, b) => Math.abs(a.m - m) < Math.abs(b.m - m) ? a : b);
       if (sample.unknown || !sample.m) return reset("촬영지와 표고 누락 지점은 선택할 수 없습니다.");
@@ -171,7 +185,7 @@ export function depthPicker(plan, pause, confirm) {
       const icon = L.divIcon({ html: button(i), className: "depth-pin", iconSize: [44, 44] });
       L.marker([hit.lat, hit.lon], { icon, keyboard: false }).addTo(marks);
     });
-    choose(point ? hits.findIndex(h => h.m === point.m) : 0);
+    choose(field.active ? -1 : point ? hits.findIndex(h => h.m === point.m) : 0);
   }
 
   function ground(lat, lon, elevationM) {
@@ -183,21 +197,25 @@ export function depthPicker(plan, pause, confirm) {
   }
 
   photo.onclick = e => {
-    if (!site) return;
+    if (!site || field.active) return;
     const box = photo.getBoundingClientRect();
     inspect(photoDirection(site, ((e.clientX - box.left) / box.width - 0.5) * width,
       ((e.clientY - box.top) / box.height - 0.5) * height, focal, lens));
   };
   $("centerRay").onclick = () => inspect(site);
   $("cancelDepth").onclick = () => {
+    field.cancel();
     reset("기존 전경을 유지했습니다.");
-    $("centerRay").focus();
+    $(field.active ? "fieldInspect" : "centerRay").focus();
   };
   $("depth").onkeydown = event => {
-    if (event.key === "Escape" && !plot.hidden) $("cancelDepth").click();
+    if (event.key !== "Escape") return;
+    if (!plot.hidden) $("cancelDepth").click();
+    else if (field.active) $("fieldClose").click();
   };
   $("useDepth").onclick = () => {
-    const hit = profile.hits[selected];
+    const hit = profile?.hits[selected];
+    if (!hit) return;
     confirm({ latitude: hit.lat, longitude: hit.lon, elevationM: hit.height });
   };
   return current => {
@@ -217,8 +235,13 @@ export function depthPicker(plan, pause, confirm) {
         map.hasLayer(base) ? base.remove() : base.addTo(map);
         e.target.setAttribute("aria-pressed", String(map.hasLayer(base)));
       };
-      map.on("click", e => ground(e.latlng.lat, e.latlng.lng, site.height(e.latlng.lat, e.latlng.lng)));
+      map.on("click", e => {
+        const { lat, lng } = e.latlng;
+        if (field.active) field.locate(lat, lng);
+        else ground(lat, lng, site.height(lat, lng));
+      });
     }
+    field.setSite(site);
     map.invalidateSize();
     reset();
     if (site) compare();

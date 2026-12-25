@@ -310,8 +310,41 @@
           <p>예상 사진을 누르면 가까운 표면부터 표시합니다. 지도에서는 지면을, 단면에서는 지형선의 표본이나 교차 번호를 누르세요.</p>
           <div class="tools">
             <button id="centerRay">사진 중심 보기</button>
+            <button id="fieldOpen" aria-expanded="false" aria-controls="fieldPanel">현장 사진 맞추기</button>
             <button id="depthBase" aria-pressed="false">배경 지도</button>
           </div>
+          <section id="fieldPanel" hidden aria-labelledby="fieldTitle">
+            <div class="tools">
+              <h4 id="fieldTitle">현장 사진 맞추기</h4>
+              <button id="fieldClose">사진 닫기</button>
+            </div>
+            <p id="fieldSite"></p>
+            <label><input type="checkbox" id="fieldOriginal"> 이 위치와 화각으로 찍은 자르지 않은 원본입니다.</label>
+            <label>이 기기에서만 열기 · JPEG 또는 PNG
+              <input id="fieldFile" type="file" accept="image/jpeg,image/png" disabled>
+            </label>
+            <div id="fieldEditor" hidden>
+              <p>사진을 누른 뒤 아래 지도에서 같은 지점을 누르거나 위경도와 해발을 입력하세요. 사진 중심의 상하·좌우에 걸쳐 네 점 이상을 등록하고 다른 한 점으로 검사하세요.</p>
+              <canvas id="fieldCanvas" aria-label="현장 사진과 기준점, 예상 지형 윤곽. 아래 원본 좌표로도 선택할 수 있습니다."></canvas>
+              <p id="fieldOutline"></p>
+              <div class="fieldInputs">
+                <label>왼쪽부터 (px)<input id="fieldX" type="number" step="any" min="0" required></label>
+                <label>위부터 (px)<input id="fieldY" type="number" step="any" min="0" required></label>
+                <label>위도 (°)<input id="fieldLat" type="number" step="any" min="-90" max="90" required></label>
+                <label>경도 (°)<input id="fieldLon" type="number" step="any" min="-180" max="180" required></label>
+                <label>해발 (m)<input id="fieldElevation" type="number" step="any" min="-500" max="10000" required></label>
+              </div>
+              <div class="tools">
+                <button id="fieldAdd">기준점 추가</button>
+                <button id="fieldUndo" disabled>마지막 점 삭제</button>
+                <button id="fieldCheck" disabled>별도 지점 검사</button>
+                <button id="fieldInspect" disabled>입력한 좌표의 후보 보기</button>
+              </div>
+            </div>
+            <p id="fieldStatus" role="status"></p>
+            <p id="fieldResult" role="status"></p>
+            <ol id="fieldPairs"></ol>
+          </section>
           <div id="depthMap" aria-label="촬영지와 전경 교차점 지도"></div>
           <div id="depthPlot" hidden>
             <canvas width="960" height="280" aria-label="촬영지부터의 거리와 해발, 주황색 시선"></canvas>
