@@ -108,6 +108,36 @@ export function displacement(from, to) {
   };
 }
 
+// 고정점에서 지정 방위각·WGS84 직선거리에 있는 지표점. 반경이 지나치게 크면 null.
+export function chordPoint(from, bearing, metres) {
+  const [lat, lon] = from ?? [];
+  if (![lat, lon, bearing, metres].every(Number.isFinite) ||
+      Math.abs(lat) > 90 || Math.abs(lon) > 180 || metres <= 0 || metres > 2*a) return null;
+  const anchor = ecef(lat, lon, 0);
+  const local = basis(lat, lon);
+  const angle = bearing * rad;
+  const tangent = [0,1,2].map(i => local.east[i]*Math.sin(angle) + local.north[i]*Math.cos(angle));
+  const radius = metres * (1 - 1e-9);
+  // 타원체 식에 기준점 + 거리 × 단위 방향을 대입한 뒤 기준점 항을 소거한다.
+  // 1에 가까운 두 값을 직접 빼면 수 cm 거리에서 교점의 부호가 사라진다.
+  const n = a*a / dot(anchor,local.up);
+  function residual(beta) {
+    const s = Math.sin(beta);
+    const z = Math.cos(beta)*tangent[2] - s*local.up[2];
+    return radius*(1 + (a*a/(b*b) - 1)*z*z) - 2*n*s;
+  }
+  if (residual(Math.PI/2) > 0) return null;
+  let lo = 0, hi = Math.PI/2;
+  for (let i = 0; i < 64; i++) {
+    const mid = (lo + hi)/2;
+    if (residual(mid) > 0) lo = mid;
+    else hi = mid;
+  }
+  const beta = (lo + hi)/2;
+  const [latitude, longitude] = latLon(add(add(anchor,tangent,radius*Math.cos(beta)),local.up,-radius*Math.sin(beta)));
+  return Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : null;
+}
+
 function latLon(p) {
   const radius = Math.hypot(p[0],p[1]), e2 = 1-b*b/(a*a);
   let lat = Math.atan2(p[2],radius*(1-e2));
