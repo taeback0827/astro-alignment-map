@@ -5,6 +5,8 @@ import math
 import os
 from pathlib import Path
 import re
+import struct
+import zlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 import unittest
@@ -21,6 +23,18 @@ if BROWSER not in {"chromium", "firefox", "webkit"}:
 
 def dem_tile(cells):
     return "\n".join(",".join(cells[i:i + 256]) for i in range(0, len(cells), 256))
+
+
+def gsi_png(height):
+    value = round(height * 100) if height >= 0 else 0x1000000 + round(height * 100)
+    rgb = bytes([value >> 16 & 255, value >> 8 & 255, value & 255])
+    raw = b"".join(b"\x00" + rgb * 256 for _ in range(256))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
 FLAT_DEM = dem_tile(["858.99"] * 65536)
@@ -74,12 +88,14 @@ class MapTests(unittest.TestCase):
         url = route.request.url
         if url.startswith(self.root):
             route.continue_()
+        elif url.startswith("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/"):
+            route.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"})
         else:
             self.errors.append(f"예기치 않은 외부 요청 {url.split('?')[0]}")
             route.abort()
 
     def check_response(self, response):
-        if response.status >= 400 and not response.url.endswith("/favicon.ico"):
+        if response.status >= 400 and not response.url.endswith("/favicon.ico") and "/dem5a_png/" not in response.url:
             self.errors.append(f"{response.status} {response.url}")
 
     def tearDown(self):
@@ -2145,7 +2161,8 @@ class MapTests(unittest.TestCase):
         self.q("#cancelSurvey").click()
         expect(self.q("#surveyProgress")).to_contain_text("미검사 77곳")
         self.assertTrue(self.page.evaluate("pendingTiles.length > 0 && pendingTiles.every(s => s.aborted)"))
-        self.page.evaluate("tile => window.fetch = async () => new Response(tile)", FLAT_DEM)
+        self.page.evaluate("""tile => window.fetch = async url => String(url).includes("dem5a_png")
+            ? new Response(null, {status: 404}) : new Response(tile)""", FLAT_DEM)
         self.q("#runSurvey").click()
         expect(self.q("#surveyProgress")).to_contain_text("77/77곳 완료")
         expect(self.q("#geo .sample")).to_have_count(77)
@@ -3712,8 +3729,9 @@ class MapTests(unittest.TestCase):
             L.Map.addInitHook(function() { window.mapView = this; });
             window.requests = 0;
             const tile = Array(256).fill(Array(256).fill("858.99").join(",")).join("\\n");
-            window.fetch = async () => {
+            window.fetch = async url => {
                 requests++;
+                if (String(url).includes("dem5a_png")) return {ok:false, status:404, text:async () => ""};
                 if (window.pending) await pending;
                 return {ok:true, status:200, text:async () => tile};
             };
@@ -3757,10 +3775,10 @@ class MapTests(unittest.TestCase):
         expect(sites.nth(38)).to_have_attribute("title", re.compile("00:41 · 35.340000, 138.630000"))
         expect(self.q("#pinText")).to_contain_text("35.338000, 138.600000")
         expect(self.q("#summary")).to_have_text(summary)
-        self.q("#survey [name=lat]").fill("36")
+        self.q("#survey [name=lat]").fill("91")
         expect(self.q("#runSurvey")).to_be_disabled()
-        expect(self.q("#areaHint")).to_contain_text("35~35.7°")
-        expect(self.q("#areaHint")).to_contain_text("138.4~139.1°")
+        expect(self.q("#areaHint")).to_contain_text("-90~90°")
+        expect(self.q("#areaHint")).to_contain_text("-180~180°")
         expect(sites).to_have_count(0)
         expect(self.q("#geo .survey-area")).to_have_count(0)
 
@@ -3829,7 +3847,7 @@ class MapTests(unittest.TestCase):
         self.q("#packFile").set_input_files(
             {"name": "invalid.zip", "mimeType": "application/zip", "buffer": b"PK"})
         expect(self.q("#packStatus")).to_contain_text("파일 크기")
-        expect(self.q("#fujiData summary")).to_contain_text("Z11")
+        expect(self.q("#fujiData summary")).to_contain_text("GSI")
         expect(self.q("#packZones")).to_be_hidden()
         expect(self.q("#switchPack")).to_be_hidden()
 
@@ -4052,6 +4070,67 @@ class MapTests(unittest.TestCase):
         expect(info).to_contain_text("미검사")
         self.q("#runSurvey").click()
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
+
+    def test_terrain_source_selection_and_failure_notices(self):
+        png = gsi_png(900.0)
+        seen = []
+        def dem5a(route):
+            seen.append(route.request.url)
+            route.fulfill(body=png, content_type="image/png", headers={"Access-Control-Allow-Origin": "*"})
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**", dem5a)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.q("#calculate").click()
+        self.inspect_default_area()
+        info = self.q("#sampleInfo")
+        expect(info).to_contain_text("DEM5A")
+        expect(info).to_contain_text("5 m")
+        expect(info).to_contain_text("지면")
+        expect(info).to_contain_text("국토지리원")
+        self.assertTrue(seen)
+        self.assertTrue(all("/dem5a_png/" in url for url in seen))
+        self.page.unroute("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**")
+        self.settings()
+        self.q("#calculate").click()
+        self.inspect_default_area()
+        expect(info).to_contain_text("Z11")
+        expect(info).to_contain_text("DEM5A 자료 없음")
+        expect(info).to_contain_text("5 m → 약 60 m")
+        expect(info).to_contain_text("대체")
+        self.q("#survey [name=lat]").fill("37.55")
+        self.q("#survey [name=lon]").fill("127.0")
+        self.q("#runSurvey").click()
+        expect(info).to_contain_text("지원 구역 밖")
+        expect(info).to_contain_text("미검사")
+        expect(self.q("#geo .sample")).to_have_count(0)
+        self.q("#survey [name=lat]").fill("35.345")
+        self.q("#survey [name=lon]").fill("138.85")
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**", lambda r: r.abort())
+        self.q("#runSurvey").click()
+        expect(info).to_contain_text("일시적 요청 실패")
+        expect(info).to_contain_text("다시 시도")
+        expect(info).not_to_contain_text("지원 구역 밖")
+
+    def test_fuji_online_source_selection_labels(self):
+        png = gsi_png(900.0)
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**",
+                        lambda r: r.fulfill(body=png, content_type="image/png",
+                                            headers={"Access-Control-Allow-Origin": "*"}))
+        self.settings()
+        self.open_map("fuji.html?lat=35.36&lon=138.73", timeout=45000)
+        sampling = self.q("#sampling")
+        expect(sampling).to_contain_text("DEM5A")
+        expect(sampling).to_contain_text("5 m")
+        expect(sampling).to_contain_text("국토지리원")
+        self.page.unroute("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**")
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.page.reload()
+        self.map_ready(timeout=45000)
+        expect(sampling).to_contain_text("Z11")
+        expect(sampling).to_contain_text("5 m → 약 60 m")
+        expect(sampling).to_contain_text("대체")
 
     def test_failed_survey_then_blocked_and_missing_samples(self):
         tiles = "https://cyberjapandata.gsi.go.jp/xyz/dem/11/**"

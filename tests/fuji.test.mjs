@@ -160,7 +160,7 @@ test("구역 밖 전경과 천체 시선이 지나는 타일만 더 읽고 짧�
   });
   const lat = 35.360738, lon = 138.727373;
   const west = { ...plan, latitude: lat, longitude: 138.427373, elevationM: 3776 };
-  const height = await terrain(lat, lon);
+  const height = await terrain(lat, lon, { sourceId: "gsi-dem-z11" });
   keys.length = 0;
   const camera = viewpoint(west, lat, lon, height);
   // 방위 324.6959°에서 33120 m는 1812/807, 33126~33131 m는

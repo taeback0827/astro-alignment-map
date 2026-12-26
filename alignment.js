@@ -1,7 +1,8 @@
 import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inDirection } from "./alignment.mjs";
 import { buildingRay } from "./roof.js";
-import { decodeTerrain } from "./terrain-png.js";
+import { decodeGsiTerrain, decodeTerrain } from "./terrain-png.js";
 import { fujiBuildings } from "./fuji-buildings.js";
+import { compatible, coverageFallback, fallbackText, rankProviders, spacingText, summary, terrainProviders } from "./terrain-sources.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -137,75 +138,323 @@ async function packedTerrain(lat, lon, pack, signal) {
   return height;
 }
 
+function tileExt(source) {
+  return source.tileExt ?? (source.format === "gsi-png" ? "png" : "txt");
+}
+
+function tileKey(source, tx, ty) {
+  return `${source.id}/${source.zoom}/${tx}/${ty}`;
+}
+
+function parseTileKey(key) {
+  const [sourceId, zoom, x, y] = key.split("/");
+  return { sourceId, zoom: Number(zoom), x: Number(x), y: Number(y) };
+}
+
+function hasMissingCell(cells) {
+  for (let i = 0; i < cells.length; i++) if (Number.isNaN(cells[i])) return true;
+  return false;
+}
+
+function tileBounds(x, y, zoom) {
+  const width = 256 * 2 ** zoom;
+  const lon = px => px / width * 360 - 180;
+  const lat = py => Math.atan(Math.sinh(Math.PI * (1 - 2 * py / width))) / rad;
+  return [lon(x * 256), lat((y + 1) * 256), lon((x + 1) * 256), lat(y * 256)];
+}
+
+function tileBoundsText(x, y, zoom) {
+  const [west, south, east, north] = tileBounds(x, y, zoom);
+  return `위도 ${south.toFixed(3)}~${north.toFixed(3)}°, 경도 ${west.toFixed(3)}~${east.toFixed(3)}°`;
+}
+
+function enqueueBounds(needed, source, [west, south, east, north]) {
+  const [x1, y1] = pixel(north, west, source.zoom);
+  const [x2, y2] = pixel(south, east, source.zoom);
+  for (let ty = Math.floor(y1 / 256); ty <= Math.floor(y2 / 256); ty++) {
+    for (let tx = Math.floor(x1 / 256); tx <= Math.floor(x2 / 256); tx++) {
+      needed.add(tileKey(source, tx, ty));
+    }
+  }
+}
+
+async function readOnlineTile(source, x, y, { signal, edition }) {
+  if (typeof source.readTile === "function") {
+    const result = await source.readTile(x, y, { zoom: source.zoom, signal });
+    if (result?.status === "ok" && result.cells) {
+      const cells = result.cells instanceof Float64Array ? result.cells : Float64Array.from(result.cells);
+      return { status: "ok", cells, partial: hasMissingCell(cells) };
+    }
+    if (result?.status === "missing") return { status: "missing", reason: result.reason ?? "자료 없음" };
+    return { status: "temporary", reason: result?.reason ?? "요청 실패" };
+  }
+  const url = `${source.url}/${source.zoom}/${x}/${y}.${tileExt(source)}`;
+  const cacheKey = JSON.stringify([url, edition]);
+  const cached = tileCache.get(cacheKey);
+  if (cached) return { status: "ok", cells: cached, partial: hasMissingCell(cached) };
+  let response;
+  try {
+    const timeout = AbortSignal.timeout(15000);
+    response = await fetch(url, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store",
+    });
+  } catch (error) {
+    if (error.name === "TimeoutError") return { status: "temporary", reason: "요청 시간 초과" };
+    if (error.name === "AbortError") throw error;
+    if (error instanceof TypeError) return { status: "temporary", reason: "요청 실패" };
+    throw error;
+  }
+  if (response.status === 404 || response.status === 204) return { status: "missing", reason: "자료 없음" };
+  if (response.status === 408 || response.status === 504) return { status: "temporary", reason: "요청 시간 초과" };
+  if (!response.ok) return { status: "temporary", reason: "요청 실패" };
+  let cells;
+  try {
+    if (source.format === "gsi-png") {
+      cells = await decodeGsiTerrain(new Uint8Array(await response.arrayBuffer()), signal);
+    } else {
+      cells = parseTile(await response.text());
+      if (!cells) throw new Error("응답 형식 오류");
+    }
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    signal?.throwIfAborted();
+    return { status: "temporary", reason: "응답 형식 오류" };
+  }
+  signal?.throwIfAborted();
+  tileCache.set(cacheKey, cells);
+  return { status: "ok", cells, partial: hasMissingCell(cells) };
+}
+
+function legacyProvider(url, zoom, lat) {
+  const spacingM = Math.max(1, Math.round(2 * Math.PI * 6371000 * Math.cos(lat * rad) / (256 * 2 ** zoom)));
+  return {
+    id: "custom", name: "직접 연결",
+    sources: [{
+      id: "custom", provider: "custom", providerName: "직접 연결", name: "DEM",
+      spacingM, kind: "ground", kindLabel: "지면", datum: "직접 연결",
+      updated: "요청 시", terms: "직접 연결", coverage: { bounds: [-180, -90, 180, 90], name: "전역" },
+      zoom, format: "gsi-text", url, tileExt: "txt",
+    }],
+  };
+}
+
+// 공급처 자료를 실제 지원 범위와 간격 순으로 고르고, 같은 공급처의 더 성긴 자료만 대체로 허용한다.
 export async function terrain(lat, lon, {
-  source = "https://cyberjapandata.gsi.go.jp/xyz/dem", edition = "current", zoom = 11, signal, pack,
+  source, sourceId, providers, edition = "current", zoom, signal, pack,
 } = {}) {
   if (pack) return packedTerrain(lat, lon, pack, signal);
-  const width = 256 * 2 ** zoom;
-  const [x, y] = pixel(lat, lon, zoom).map(v => Math.floor(v / 256));
+  let list = providers;
+  if (!list) {
+    list = typeof source === "string" && !/^[a-z0-9-]+$/i.test(source)
+      ? [legacyProvider(source, zoom ?? 11, lat)]
+      : terrainProviders;
+  }
+  if (sourceId) {
+    list = list.map(provider => ({
+      ...provider,
+      sources: provider.sources.filter(s => s.id === sourceId).map(s => zoom ? { ...s, zoom } : s),
+    })).filter(provider => provider.sources.length);
+  }
+  const { groups, rejected } = rankProviders(list, lat, lon);
   const tiles = new Map();
+  const missing = new Set();
   const needed = new Set();
   const requests = new Map();
   const issues = new Set();
-  async function load(key) {
-    const url = `${source}/${zoom}/${key}.txt`;
-    const cacheKey = JSON.stringify([url, edition]);
-    let cells = tileCache.get(cacheKey);
-    if (!cells) {
-      try {
-        const timeout = AbortSignal.timeout(15000);
-        const response = await fetch(url, {
-          signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store",
-        });
-        if (response.status === 404 || response.status === 204) return "자료 없음";
-        if (response.status === 408 || response.status === 504) return "요청 시간 초과";
-        if (!response.ok) return "요청 실패";
-        const text = await response.text();
-        signal?.throwIfAborted();
-        cells = parseTile(text);
-        if (!cells) return "응답 형식 오류";
-      } catch (error) {
-        if (error.name === "TimeoutError") return "요청 시간 초과";
-        if (error instanceof TypeError) return "요청 실패";
-        throw error;
+  const chainById = new Map();
+  let group, chain = [], selected = null, fallback = null, status = "selected", retry = false;
+
+  function sourceFor(latitude, longitude) {
+    for (const candidate of chain) {
+      const [px, py] = pixel(latitude, longitude, candidate.zoom);
+      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+      const key = tileKey(candidate, tx, ty);
+      if (missing.has(key)) continue;
+      const cell = `${candidate.id}/${px}/${py}`;
+      if (tiles.has(key)) {
+        const cells = tiles.get(key);
+        return { source: candidate, key, cell, loaded: true, failed: !cells,
+          value: cells ? cells[(py & 255) * 256 + (px & 255)] : undefined };
       }
-      tileCache.set(cacheKey, cells);
+      return { source: candidate, key, cell, loaded: false, failed: false, value: undefined };
     }
-    tiles.set(key, cells);
-    if (cells.includes(NaN)) return "일부 셀 자료 없음";
+    return null;
   }
+
   const height = (latitude, longitude, alongRay = false) => {
-    const [u, v] = pixel(latitude, longitude, zoom);
-    const key = `${Math.floor(u / 256)}/${Math.floor(v / 256)}`;
-    if (alongRay && !tiles.has(key)) needed.add(key);
-    const tile = tiles.get(key);
-    return tile?.[v % 256 * 256 + u % 256];
+    const found = sourceFor(latitude, longitude);
+    if (!found) return undefined;
+    if (alongRay && !found.loaded) needed.add(found.key);
+    return found.value;
   };
-  height.zoom = zoom;
-  height.cellAt = (latitude, longitude) => {
-    const [u, v] = pixel(latitude, longitude, zoom);
-    return v * width + u;
+
+  function sync() {
+    height.zoom = selected?.zoom ?? chain[0]?.zoom ?? zoom ?? 11;
+    height.notice = [...issues].join(" · ");
+    height.retry = retry;
+    height.status = status;
+    height.source = selected ? summary(selected) : null;
+    height.selection = {
+      status,
+      source: height.source,
+      fallback: fallback ? {
+        from: summary(fallback.from), to: summary(fallback.to),
+        reason: fallback.reason, section: fallback.section ?? "",
+      } : null,
+      retry,
+    };
+  }
+
+  height.cellAt = (latitude, longitude) => sourceFor(latitude, longitude)?.cell;
+  height.sourceLabel = (latitude, longitude) => {
+    const found = sourceFor(latitude, longitude);
+    return found && !found.failed ? found.source.name : undefined;
   };
-  // 같은 구역 검사에서 요청한 타일만 한 번씩 읽고, 실패는 다음 구역 검사에서 재시도한다.
+  height.cellSource = (latitude, longitude) => {
+    const found = sourceFor(latitude, longitude);
+    return found && !found.failed ? summary(found.source) : undefined;
+  };
   height.load = () => {
     if (!needed.size || signal?.aborted) return;
-    const pending = Array.from(needed, key => {
-      if (!requests.has(key)) requests.set(key, load(key).then(issue => {
-        if (issue) issues.add(issue);
-        if (!tiles.has(key)) tiles.set(key, null);
-      }));
-      return requests.get(key);
-    });
-    needed.clear();
+    const pending = [];
+    for (const key of Array.from(needed)) {
+      needed.delete(key);
+      if (tiles.has(key) || missing.has(key)) continue;
+      if (requests.has(key)) { pending.push(requests.get(key)); continue; }
+      const { sourceId: id, x, y, zoom: z } = parseTileKey(key);
+      const tileSource = chainById.get(id);
+      if (!tileSource) continue;
+      const promise = readOnlineTile(tileSource, x, y, { signal, edition }).then(result => {
+        if (result.status === "ok") {
+          tiles.set(key, result.cells);
+          if (result.partial) issues.add("일부 셀 자료 없음");
+        } else if (result.status === "missing") {
+          missing.add(key);
+          tiles.delete(key);
+          const index = chain.indexOf(tileSource);
+          const next = chain[index + 1];
+          if (next && compatible(tileSource, next)) {
+            if (!fallback || fallback.reason === "coverage") {
+              fallback = { from: tileSource, to: next, reason: "missing", section: tileBoundsText(x, y, z) };
+              issues.add(fallbackText(fallback));
+            }
+            status = "fallback";
+            enqueueBounds(needed, next, tileBounds(x, y, z));
+          } else if (!next) {
+            issues.add(result.reason ?? "자료 없음");
+            if (status === "selected") status = "missing";
+          }
+        } else {
+          tiles.set(key, null);
+          issues.add(result.reason ?? "요청 실패");
+          retry = true;
+          if (status === "selected") status = "temporary";
+        }
+        requests.delete(key);
+        sync();
+      });
+      requests.set(key, promise);
+      pending.push(promise);
+    }
+    if (!pending.length) return;
     return Promise.all(pending).then(() => {
-      height.notice = [...issues].join(" · ");
-      height.retry = [...tiles.values()].includes(null);
+      sync();
       height.onLoad?.();
       return true;
     });
   };
-  for (let i = 0; i < 9; i++) needed.add(`${x + i % 3 - 1}/${y + Math.floor(i / 3) - 1}`);
-  await height.load();
+
+  async function select() {
+    if (!groups.length) {
+      if (rejected.length) {
+        status = "unconfirmed";
+        issues.add("출처·수직 기준 미확인으로 높이 보류");
+      } else {
+        status = "unsupported";
+        issues.add("지원 구역 밖");
+      }
+      return;
+    }
+    group = groups[0];
+    chain = group.chain;
+    for (const candidate of chain) chainById.set(candidate.id, candidate);
+    const coverage = coverageFallback(group.provider, chain[0]);
+    if (coverage.incompatible) {
+      status = "incompatible";
+      issues.add(`${coverage.incompatible.name} ${spacingText(coverage.incompatible)} 기준·구분 불일치로 대체 보류`);
+      chain = [];
+      return;
+    }
+    if (coverage.fallback) {
+      fallback = coverage.fallback;
+      status = "fallback";
+      issues.add(fallbackText(fallback));
+    }
+    for (let i = 0; i < chain.length; i++) {
+      const candidate = chain[i];
+      if (i > 0 && !compatible(chain[i - 1], candidate)) {
+        status = "incompatible";
+        issues.add(`${chain[i - 1].name} → ${candidate.name} 수직 기준·지면 구분 불일치로 대체 보류`);
+        chain = [];
+        selected = null;
+        return;
+      }
+      const [px, py] = pixel(lat, lon, candidate.zoom);
+      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+      const key = tileKey(candidate, tx, ty);
+      const result = await readOnlineTile(candidate, tx, ty, { signal, edition });
+      signal?.throwIfAborted();
+      if (result.status === "ok") {
+        tiles.set(key, result.cells);
+        if (result.partial) issues.add("일부 셀 자료 없음");
+        selected = candidate;
+        if (i > 0) {
+          fallback = { from: chain[0], to: candidate, reason: "missing", section: tileBoundsText(tx, ty, candidate.zoom) };
+          status = "fallback";
+          issues.add(fallbackText(fallback));
+          chain = chain.slice(i);
+        }
+        return;
+      }
+      if (result.status === "missing") {
+        missing.add(key);
+        if (i === chain.length - 1) {
+          status = "missing";
+          issues.add(result.reason ?? "자료 없음");
+          chain = [];
+        }
+        continue;
+      }
+      tiles.set(key, null);
+      issues.add(result.reason ?? "요청 실패");
+      retry = true;
+      status = "temporary";
+      selected = candidate;
+      return;
+    }
+  }
+
+  function prefetch() {
+    if (!selected || !["selected", "fallback"].includes(status)) return;
+    const [px, py] = pixel(lat, lon, selected.zoom);
+    const cx = Math.floor(px / 256), cy = Math.floor(py / 256);
+    for (let i = 0; i < 9; i++) {
+      const key = tileKey(selected, cx + i % 3 - 1, cy + Math.floor(i / 3) - 1);
+      if (!tiles.has(key) && !missing.has(key)) needed.add(key);
+    }
+  }
+
+  sync();
+  await select();
+  signal?.throwIfAborted();
+  prefetch();
+  sync();
+  while (needed.size) {
+    if (!await height.load()) break;
+    signal?.throwIfAborted();
+  }
+  signal?.throwIfAborted();
+  sync();
   return height;
 }
 

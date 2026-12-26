@@ -4,6 +4,7 @@ import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
+import { terrainSourceDetail, terrainSourceText } from "./terrain-sources.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
 import { comparison } from "./compare.js";
@@ -286,7 +287,7 @@ async function load() {
   let profiles;
   const resolution = () => Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
   const dataset = () => height?.sourceAt ? "후지산 DEM Z15 · 5 m급 (DEM5A) · 빈 곳 10 m급 (DEM10B) · 건물 포함" :
-    `국토지리원 DEM Z11 수평 간격 약 ${resolution()} m`;
+    terrainSourceDetail(height) || `국토지리원 DEM Z11 수평 간격 약 ${resolution()} m`;
   if (roof) $("#sampling").textContent = "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   let height, data, refreshTerrain, initial, sites;
@@ -356,8 +357,11 @@ async function load() {
     if (roof && basis.value === "ground" && Number.isFinite(site.eye)) {
       return `지면 NAP ${site.ground} m + 지상 높이 ${site.tripodM} m = 카메라 NAP ${Number(site.eye.toFixed(4))} m`;
     }
+    const cell = height.sourceAt ? height.sourceAt(site.lat, site.lon) : height.cellSource?.(site.lat, site.lon);
+    const source = height.sourceAt ? (cell ? `${cell} · ` : "")
+      : cell ? `${cell.name} ${cell.spacing} · ` : "";
     return Number.isFinite(site.eye)
-      ? `${height.sourceAt ? height.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
+      ? `${source}지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
       : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
   }
   function clearance(name, trace) {
@@ -401,7 +405,8 @@ async function load() {
       if (!roof && plan.shape?.source !== "manual") {
         for (const { top } of result.columns) {
           const source = top.point && height.sourceAt?.(top.point.latitude, top.point.longitude);
-          const spacingM = height.sourceAt ? (source === "DEM5A" ? 5 : 10) : resolution();
+          const cell = top.point && height.cellSource?.(top.point.latitude, top.point.longitude);
+          const spacingM = height.sourceAt ? (source === "DEM5A" ? 5 : 10) : cell ? cell.spacingM : resolution();
           if (height.sourceAt && !source) top.uncertain = true;
           if (Math.atan2(spacingM / 2, top.distance) * 180 / Math.PI > plan.contactToleranceDeg) top.uncertain = true;
         }
@@ -467,7 +472,7 @@ async function load() {
     const matches = corners.filter(i => frame[i].error !== undefined).length;
     const unchecked = corners.filter(i => ["자료 부족", "반경 밖"].includes(frame[i].state)).length;
     $("#coarse").textContent = `최초 250 m 간격 · 표본 4곳 · 검사 완료 ${4 - unchecked}곳 · 일치 ${matches}곳 · ` +
-      `미검사 ${unchecked}곳 · ${height.sourceAt ? dataset() : `원본 DEM 간격 약 ${resolution()}\u00a0m`}`;
+      `미검사 ${unchecked}곳 · ${dataset()}`;
     refine.onclick = async () => {
       if (pendingCell) return clearCell();
       pause();
@@ -968,7 +973,7 @@ async function load() {
         ctx.stroke();
       }
     }
-    const sampling = roof ? "" : ` · ${height.sourceAt ? dataset() : `원본 격자 약 ${resolution()} m`} · 사진 표시용 방위 ${scene.rays.length}개`;
+    const sampling = roof ? "" : ` · ${dataset()} · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.trace?.state ?? a.foreground;
     const center = centerSight(a, r, moon && plan.moonCriterion === "lower");

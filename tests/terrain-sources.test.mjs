@@ -1,0 +1,269 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { crc32, deflateSync } from "node:zlib";
+import { pixel, terrain } from "../alignment.js";
+import { decodeGsiTerrain } from "../terrain-png.js";
+import { completeSource, covers, terrainProviders, terrainSourceDetail, terrainSourceText } from "../terrain-sources.js";
+
+const cells = value => new Float64Array(65536).fill(value);
+
+function mockSource(id, spacingM, coverage, value, extra = {}) {
+  return {
+    id, provider: extra.provider ?? "mock", providerName: extra.providerName ?? "모의 공급처",
+    name: id.toUpperCase(), label: `${id.toUpperCase()} ${spacingM} m`, spacingM,
+    kind: "ground", kindLabel: "지면", datum: "시험 표고", updated: "2026-12", terms: "시험 이용 조건",
+    coverage: { bounds: coverage, name: "시험 구역" },
+    zoom: 11, readCell: value,
+    async readTile(x, y) {
+      this.calls.push([x, y]);
+      return { status: "ok", cells: cells(value) };
+    },
+    calls: [],
+    ...extra,
+  };
+}
+
+const japan = [138.0, 35.0, 139.5, 36.0];
+const japanFive = [138.4, 35.2, 138.9, 35.6];
+const korea = [126.0, 34.0, 129.0, 38.0];
+const insideFive = [35.36, 138.7];
+const outsideFive = [35.45, 139.2];
+const seoul = [37.55, 127.0];
+const nowhere = [10.0, 10.0];
+
+function mockProviders() {
+  const a5 = mockSource("a5", 5, japanFive, 5, { provider: "a", providerName: "모의 공급처 A" });
+  const a60 = mockSource("a60", 60, japan, 60, { provider: "a", providerName: "모의 공급처 A" });
+  const b30 = mockSource("b30", 30, korea, 30, { provider: "b", providerName: "모의 공급처 B" });
+  const providers = [
+    { id: "a", name: "모의 공급처 A", sources: [a5, a60] },
+    { id: "b", name: "모의 공급처 B", sources: [b30] },
+  ];
+  return { a5, a60, b30, providers };
+}
+
+test("모의 공급처 A 5 m·60 m와 B 30 m에서 실제 선택된 출처와 간격을 확인한다", async () => {
+  const { a5, a60, b30, providers } = mockProviders();
+  const five = await terrain(...insideFive, { providers });
+  assert.equal(five.status, "selected");
+  assert.equal(five.selection.source.id, "a5");
+  assert.equal(five.selection.source.spacingM, 5);
+  assert.equal(five.selection.fallback, null);
+  assert.equal(five(...insideFive), 5);
+  assert.equal(five.sourceLabel(...insideFive), "A5");
+  assert.equal(five.cellSource(...insideFive).spacingM, 5);
+  assert.equal(a5.calls.length, 9);
+  assert.equal(a60.calls.length, 0);
+
+  const fallback = await terrain(...outsideFive, { providers });
+  assert.equal(fallback.status, "fallback");
+  assert.equal(fallback.selection.source.id, "a60");
+  assert.equal(fallback.selection.source.spacingM, 60);
+  assert.equal(fallback.selection.fallback.from.id, "a5");
+  assert.equal(fallback.selection.fallback.to.id, "a60");
+  assert.equal(fallback.selection.fallback.reason, "coverage");
+  assert.equal(fallback(...outsideFive), 60);
+  assert.match(fallback.notice, /5 m/);
+  assert.match(fallback.notice, /60 m/);
+  assert.match(fallback.notice, /범위 밖/);
+  assert.match(fallback.notice, /대체/);
+  assert.match(terrainSourceText(fallback), /A60|60 m/);
+  assert.match(terrainSourceText(fallback), /5 m/);
+  assert.equal(a5.calls.length, 9);
+  assert.equal(a60.calls.length, 9);
+
+  const koreaPoint = await terrain(...seoul, { providers });
+  assert.equal(koreaPoint.status, "selected");
+  assert.equal(koreaPoint.selection.source.id, "b30");
+  assert.equal(koreaPoint.selection.source.spacingM, 30);
+  assert.equal(koreaPoint.selection.fallback, null);
+  assert.equal(koreaPoint(...seoul), 30);
+  assert.equal(b30.calls.length, 9);
+  assert.equal(a5.calls.length, 9);
+  assert.equal(a60.calls.length, 9);
+
+  const outside = await terrain(...nowhere, { providers });
+  assert.equal(outside.status, "unsupported");
+  assert.equal(outside.selection.source, null);
+  assert.equal(outside.retry, false);
+  assert.match(outside.notice, /지원 구역 밖/);
+  assert.equal(outside(...nowhere), undefined);
+  assert.equal(a5.calls.length, 9);
+  assert.equal(a60.calls.length, 9);
+  assert.equal(b30.calls.length, 9);
+});
+
+test("일시적 요청 실패는 지원 구역 밖과 구별하고 자동 대체하지 않는다", async () => {
+  const { a5, a60, providers } = mockProviders();
+  a5.readTile = async () => { a5.calls.push(["temp"]); return { status: "temporary", reason: "요청 시간 초과" }; };
+  const temp = await terrain(...insideFive, { providers });
+  assert.equal(temp.status, "temporary");
+  assert.equal(temp.retry, true);
+  assert.match(temp.notice, /요청 시간 초과/);
+  assert.doesNotMatch(temp.notice, /지원 구역 밖/);
+  assert.match(terrainSourceText(temp), /일시적 요청 실패/);
+  assert.equal(temp(...insideFive), undefined);
+  assert.equal(a5.calls.length, 1);
+  assert.equal(a60.calls.length, 0);
+  const outside = await terrain(...nowhere, { providers });
+  assert.equal(outside.status, "unsupported");
+  assert.equal(outside.retry, false);
+});
+
+test("5 m 범위 안의 타일 누락은 60 m로 대체하고 바뀐 구간과 간격을 알린다", async () => {
+  const { a5, a60, providers } = mockProviders();
+  const lat = 35.36, lon = 138.6;
+  const centerX = Math.floor(pixel(lat, lon, 11)[0] / 256);
+  a5.readTile = async (x, y) => {
+    a5.calls.push([x, y]);
+    if (x === centerX) return { status: "ok", cells: cells(5) };
+    return { status: "missing", reason: "자료 없음" };
+  };
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height.status, "fallback");
+  assert.equal(height.selection.fallback.reason, "missing");
+  assert.equal(height.selection.fallback.from.id, "a5");
+  assert.equal(height.selection.fallback.to.id, "a60");
+  assert.match(height.selection.fallback.section, /위도/);
+  assert.match(height.notice, /A5 자료 없음/);
+  assert.match(height.notice, /5 m → 60 m/);
+  assert.equal(height(lat, lon), 5);
+  const east = [lat, lon + 360 / 2048];
+  assert.equal(height(...east), 60);
+  assert.equal(height.cellSource(...east).spacingM, 60);
+  assert.equal(height.cellSource(lat, lon).spacingM, 5);
+  assert.ok(a60.calls.length > 0);
+});
+
+test("수직 기준이나 지면·표면 구분이 다르면 자동 대체를 보류하고 높이를 채우지 않는다", async () => {
+  for (const extra of [{ datum: "다른 기준" }, { kind: "surface", kindLabel: "표면" }]) {
+    const a5 = mockSource("a5", 5, japanFive, 5, { provider: "a", datum: "시험 표고" });
+    const a60 = mockSource("a60", 60, japan, 60, { provider: "a", ...extra });
+    const providers = [{ id: "a", name: "모의 공급처 A", sources: [a5, a60] }];
+    const height = await terrain(...outsideFive, { providers });
+    assert.equal(height.status, "incompatible");
+    assert.equal(height.selection.source, null);
+    assert.equal(height(...outsideFive), undefined);
+    assert.match(height.notice, /불일치/);
+    assert.match(height.notice, /보류/);
+  }
+  const unknown = mockSource("unknown", 5, japanFive, 5, { provider: "a", datum: "미확인" });
+  const height = await terrain(...insideFive, {
+    providers: [{ id: "a", name: "모의 공급처 A", sources: [unknown] }],
+  });
+  assert.equal(height.status, "unconfirmed");
+  assert.equal(height(...insideFive), undefined);
+  assert.match(height.notice, /출처·수직 기준 미확인/);
+  assert.equal(unknown.calls.length, 0);
+});
+
+function png(chunkName, data) {
+  const bytes = Buffer.alloc(12 + data.length);
+  bytes.writeUInt32BE(data.length);
+  bytes.write(chunkName, 4);
+  data.copy(bytes, 8);
+  bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
+  return bytes;
+}
+
+function gsiPng(values = new Map()) {
+  const raw = Buffer.alloc(769 * 256);
+  for (let row = 0; row < 256; row++) {
+    for (let col = 0; col < 256; col++) {
+      const height = values.get(row * 256 + col) ?? 0;
+      const encoded = Number.isNaN(values.get(row * 256 + col)) ? 0x800000
+        : height < 0 ? 0x1000000 + Math.round(height * 100) : Math.round(height * 100);
+      const offset = row * 769 + col * 3 + 1;
+      raw[offset] = encoded >> 16 & 255;
+      raw[offset + 1] = encoded >> 8 & 255;
+      raw[offset + 2] = encoded & 255;
+    }
+  }
+  const data = deflateSync(raw);
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    png("IHDR", Buffer.from("00000100000001000802000000", "hex")),
+    png("IDAT", data),
+    png("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("국토지리원 PNG 타일의 높이·음수·결측을 해독하고 실제 지원 범위를 선택한다", async t => {
+  const lat = 35.360738, lon = 138.727373;
+  const [px, py] = pixel(lat, lon, 15);
+  const values = new Map([
+    [(py & 255) * 256 + (px & 255), 3767.82],
+    [(178 * 256 + 53), -12.34],
+    [(178 * 256 + 54), NaN],
+  ]);
+  const pngBytes = gsiPng(values);
+  const decoded = await decodeGsiTerrain(new Uint8Array(pngBytes));
+  assert.ok(Math.abs(decoded[(py & 255) * 256 + (px & 255)] - 3767.82) < 1e-9);
+  assert.ok(Math.abs(decoded[178 * 256 + 53] + 12.34) < 1e-9);
+  assert.ok(Number.isNaN(decoded[178 * 256 + 54]));
+
+  const z11Rows = Array.from({ length: 256 }, () => Array(256).fill("100").join(",")).join("\n");
+  const seen = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    seen.push(url);
+    if (url.includes("/dem5a_png/")) {
+      return new Response(pngBytes, { status: 200, headers: { "Content-Type": "image/png" } });
+    }
+    return new Response(z11Rows, { status: 200, headers: { "Content-Type": "text/plain" } });
+  });
+  const selected = await terrain(lat, lon, { edition: "84-select" });
+  assert.equal(selected.status, "selected");
+  assert.equal(selected.selection.source.id, "gsi-dem5a");
+  assert.equal(selected.selection.source.spacingM, 5);
+  assert.equal(selected.selection.source.kind, "ground");
+  assert.match(selected.selection.source.datum, /국토지리원/);
+  assert.ok(Math.abs(selected(lat, lon) - 3767.82) < 1e-9);
+  assert.ok(seen.every(url => url.includes("dem5a_png")));
+  assert.ok(seen.every(url => !url.includes("/xyz/dem/")));
+
+  t.mock.restoreAll();
+  const fallbackUrls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    fallbackUrls.push(url);
+    if (url.includes("/dem5a_png/")) return new Response(null, { status: 404 });
+    return new Response(z11Rows, { status: 200, headers: { "Content-Type": "text/plain" } });
+  });
+  const fallback = await terrain(lat, lon, { edition: "84-fallback" });
+  assert.equal(fallback.status, "fallback");
+  assert.equal(fallback.selection.source.id, "gsi-dem-z11");
+  assert.equal(fallback.selection.source.spacingM, 60);
+  assert.equal(fallback.selection.fallback.from.id, "gsi-dem5a");
+  assert.equal(fallback.selection.fallback.reason, "missing");
+  assert.equal(fallback(lat, lon), 100);
+  assert.match(fallback.notice, /5 m → 약 60 m/);
+  assert.ok(fallbackUrls.some(url => url.includes("/dem5a_png/")));
+  assert.ok(fallbackUrls.some(url => url.includes("/xyz/dem/")));
+
+  t.mock.restoreAll();
+  const outsideUrls = [];
+  t.mock.method(globalThis, "fetch", async url => { outsideUrls.push(url); return new Response(null, { status: 404 }); });
+  const outside = await terrain(37.55, 127.0, { edition: "84-unsupported" });
+  assert.equal(outside.status, "unsupported");
+  assert.equal(outside(37.55, 127.0), undefined);
+  assert.match(outside.notice, /지원 구역 밖/);
+  assert.equal(outsideUrls.length, 0);
+});
+
+test("연결한 모든 내장 자료는 지원 범위·간격·종류·기준·갱신·이용 조건이 확인되어 있다", () => {
+  assert.ok(terrainProviders.length >= 1);
+  for (const provider of terrainProviders) {
+    for (const source of provider.sources) {
+      assert.ok(completeSource(source), `${source.id} metadata incomplete`);
+      assert.ok(source.spacingM > 0);
+      assert.ok(["ground", "surface"].includes(source.kind));
+      assert.ok(source.datum && source.updated && source.terms);
+      assert.ok(covers(source, 35.36, 138.73));
+      assert.equal(covers(source, 37.55, 127.0), false);
+    }
+  }
+  const gsi = terrainProviders.find(provider => provider.id === "gsi");
+  assert.deepEqual(gsi.sources.map(source => source.spacingM), [5, 60]);
+  assert.equal(gsi.sources[0].datum, gsi.sources[1].datum);
+  assert.equal(gsi.sources[0].kind, gsi.sources[1].kind);
+  assert.match(terrainSourceDetail({ selection: null }), /^$/);
+});
