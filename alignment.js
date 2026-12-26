@@ -443,7 +443,12 @@ export async function terrain(lat, lon, {
       fallbackRecords.set(key, record);
     }
     const sectionSource = reason === "missing" ? from : to;
-    const section = sectionText(sectionSource, latitude, longitude);
+    const [px, py] = pixel(latitude, longitude, sectionSource.zoom);
+    const x = Math.floor(px / 256), y = Math.floor(py / 256);
+    if (record.x === x && record.y === y) return;
+    record.x = x;
+    record.y = y;
+    const section = tileBoundsText(x, y, sectionSource.zoom);
     if (record.sections.has(section)) return;
     record.sections.add(section);
     if (status === "selected") status = "fallback";
