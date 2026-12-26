@@ -462,14 +462,16 @@ test("먼 구간은 같은 타일을 여러 번 봐도 한도와 경계 점의 �
   });
   const before = reads;
   const east = [lat, lon + 0.5];
-  for (let i = 0; i < 300; i++) heights.far(...east);
+  const west = [lat, lon - 0.5];
+  for (let i = 0; i < 200; i++) { heights.far(...east); heights.far(...west); }
   assert.ok(reads - before <= 16);
   while (await heights.load()) {}
   assert.equal(heights.far(...east), 4);
-  const west = [lat, lon - 0.5];
-  heights.far(...west);
-  while (await heights.load()) {}
   assert.equal(heights.far(...west), 4);
+  const farther = [lat + 0.5, lon];
+  heights.far(...farther);
+  while (await heights.load()) {}
+  assert.equal(heights.far(...farther), 4);
 
   const boundary = 130.80001;
   const edge = mockSource("edge", 60, [130.8, 34, 142, 36], 7, { provider: "l", zoom: 11 });
@@ -482,21 +484,52 @@ test("먼 구간은 같은 타일을 여러 번 봐도 한도와 경계 점의 �
   assert.equal(edgeHeight.far(lat, boundary), 7);
 });
 
-test("먼 고줌 셀 식별자는 가까운 두 화소를 구분한다", async () => {
+test("먼 고줌 셀 식별자는 이웃 두 화소를 구분한다", async () => {
   const lat = 35.36, lon = 138.6;
+  const width = 256 * 2 ** 22;
+  const x0 = pixel(lat, lon, 22)[0];
+  const adjacentLon = ((x0 + 1.5) / width) * 360 - 180;
+  assert.equal(pixel(lat, adjacentLon, 22)[0], x0 + 1);
   const source = mockSource("z22", 1, japan, 12, { provider: "i", zoom: 22 });
   const height = await terrain(lat, lon, {
     providers: [{ id: "i", name: "모의 공급처 I", sources: [source] }],
   });
-  const near = [lat, lon + 40 / (256 * 2 ** 22) * 360];
-  assert.notEqual(height.cellAt(lat, lon), height.cellAt(...near));
+  assert.notEqual(height.cellAt(lat, lon), height.cellAt(lat, adjacentLon));
   assert.equal(height(lat, lon), 12);
   const farSource = mockSource("z22far", 1, japan, 9, { provider: "j2", zoom: 22 });
   const farHeight = await terrain(lat, lon, {
     providers: [{ id: "j2", name: "모의 공급처 J2", sources: [farSource] }],
   });
-  const nearLon = lon + 40 / (256 * 2 ** 22) * 360;
-  assert.notEqual(farHeight.far.cellAt(lat, lon), farHeight.far.cellAt(lat, nearLon));
+  assert.notEqual(farHeight.far.cellAt(lat, lon), farHeight.far.cellAt(lat, adjacentLon));
+});
+
+test("거부된 먼 타일 요청은 한도 안에서 다시 시도하고 나머지 타일을 막지 않는다", async () => {
+  const lat = 35.36, lon = 138.6;
+  let armed = false, failOnce = true;
+  const points = Array.from({ length: 8 }, (_, i) => [35.1 + (i % 2) * 0.6, 138.2 + Math.floor(i / 2) * 0.35]);
+  const source = mockSource("retryfar", 60, japan, 6, { provider: "m", zoom: 11 });
+  source.readTile = async (x, y) => {
+    if (armed && failOnce && x === Math.floor(pixel(...points[0], 11)[0] / 256) &&
+        y === Math.floor(pixel(...points[0], 11)[1] / 256)) {
+      failOnce = false;
+      throw new Error("boom");
+    }
+    return { status: "ok", cells: cells(6) };
+  };
+  const heights = await terrain(lat, lon, {
+    providers: [{ id: "m", name: "모의 공급처 M", sources: [source] }],
+  });
+  armed = true;
+  for (const point of points) heights.far(...point);
+  await Promise.allSettled([heights.load()]);
+  assert.equal(failOnce, false);
+  for (const point of points.slice(1)) {
+    while (await heights.load()) {}
+    assert.equal(heights.far(...point), 6);
+  }
+  heights.far(...points[0]);
+  while (await heights.load()) {}
+  assert.equal(heights.far(...points[0]), 6);
 });
 
 function png(chunkName, data) {

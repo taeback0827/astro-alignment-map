@@ -386,9 +386,11 @@ export async function terrain(lat, lon, {
       active = tiles.get(key);
       if (active !== undefined || missing.has(key)) return false;
       if (checkCoverage && !tileCovered(tx, ty)) return false;
-      if (farRequested.has(key)) return false;
-      if (farRequested.size >= MAX_FAR_REQUESTS) return false;
-      farRequested.add(key);
+      if (needed.has(key) || requests.has(key)) return false;
+      if (!farRequested.has(key)) {
+        if (farRequested.size >= MAX_FAR_REQUESTS) return false;
+        farRequested.add(key);
+      }
       needed.add(key);
       distant.add(key);
       return true;
@@ -729,7 +731,7 @@ export async function terrain(lat, lon, {
       if (!tiles.has(key) && !missing.has(key)) keys.push(key);
     }
     if (!keys.length) return;
-    let cursor = 0;
+    let cursor = 0, firstError = null;
     async function worker() {
       while (cursor < keys.length) {
         if (signal?.aborted) return;
@@ -743,14 +745,19 @@ export async function terrain(lat, lon, {
         const x = tileIndex % size, y = Math.floor(tileIndex / size);
         const promise = processTile(key, tileSource, x, y);
         requests.set(key, promise);
-        try { await promise; } finally { requests.delete(key); }
+        try {
+          await promise;
+        } catch (error) {
+          if (!firstError) firstError = error;
+        } finally {
+          requests.delete(key);
+        }
       }
     }
     const workers = Array.from({ length: Math.min(MAX_ONLINE_WORKERS, keys.length) }, () => worker);
     const run = loadQueue.then(async () => {
-      const settled = await Promise.allSettled(workers.map(start => start()));
-      const failed = settled.find(item => item.status === "rejected");
-      if (failed) throw failed.reason;
+      await Promise.allSettled(workers.map(start => start()));
+      if (firstError) throw firstError;
       loads++;
       sync();
       height.onLoad?.();
