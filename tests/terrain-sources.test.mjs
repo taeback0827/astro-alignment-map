@@ -452,6 +452,36 @@ test("겹친 타일 요청은 한 요청이 실패해도 최대 6개를 넘지 �
   assert.equal(failOnce, false);
 });
 
+test("먼 구간은 같은 타일을 여러 번 봐도 한도와 경계 점의 읽힌 값을 지킨다", async () => {
+  const lat = 35.36, lon = 138.6;
+  let reads = 0;
+  const source = mockSource("far2", 60, japan, 4, { provider: "k", zoom: 11 });
+  source.readTile = async () => { reads++; return { status: "ok", cells: cells(4) }; };
+  const heights = await terrain(lat, lon, {
+    providers: [{ id: "k", name: "모의 공급처 K", sources: [source] }],
+  });
+  const before = reads;
+  const east = [lat, lon + 0.5];
+  for (let i = 0; i < 300; i++) heights.far(...east);
+  assert.ok(reads - before <= 16);
+  while (await heights.load()) {}
+  assert.equal(heights.far(...east), 4);
+  const west = [lat, lon - 0.5];
+  heights.far(...west);
+  while (await heights.load()) {}
+  assert.equal(heights.far(...west), 4);
+
+  const boundary = 130.80001;
+  const edge = mockSource("edge", 60, [130.8, 34, 142, 36], 7, { provider: "l", zoom: 11 });
+  const edgeHeight = await terrain(lat, boundary, {
+    providers: [{ id: "l", name: "모의 공급처 L", sources: [edge] }],
+  });
+  const [px] = pixel(lat, boundary, 11);
+  assert.ok(px / (256 * 2 ** 11) * 360 - 180 < 130.8);
+  assert.equal(edgeHeight(lat, boundary), 7);
+  assert.equal(edgeHeight.far(lat, boundary), 7);
+});
+
 test("먼 고줌 셀 식별자는 가까운 두 화소를 구분한다", async () => {
   const lat = 35.36, lon = 138.6;
   const source = mockSource("z22", 1, japan, 12, { provider: "i", zoom: 22 });
@@ -461,6 +491,12 @@ test("먼 고줌 셀 식별자는 가까운 두 화소를 구분한다", async (
   const near = [lat, lon + 40 / (256 * 2 ** 22) * 360];
   assert.notEqual(height.cellAt(lat, lon), height.cellAt(...near));
   assert.equal(height(lat, lon), 12);
+  const farSource = mockSource("z22far", 1, japan, 9, { provider: "j2", zoom: 22 });
+  const farHeight = await terrain(lat, lon, {
+    providers: [{ id: "j2", name: "모의 공급처 J2", sources: [farSource] }],
+  });
+  const nearLon = lon + 40 / (256 * 2 ** 22) * 360;
+  assert.notEqual(farHeight.far.cellAt(lat, lon), farHeight.far.cellAt(lat, nearLon));
 });
 
 function png(chunkName, data) {

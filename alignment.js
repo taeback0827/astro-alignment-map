@@ -373,7 +373,8 @@ export async function terrain(lat, lon, {
   let loads = 0;
   function farHeight(source) {
     const width = 256 * 2 ** source.zoom;
-    let current, active, seen, farRequests = 0;
+    let current, active, seen;
+    const farRequested = new Set();
     const MAX_FAR_REQUESTS = 16;
     function tileCovered(tx, ty) {
       const [west, south, east, north] = tileBounds(tx, ty, source.zoom);
@@ -385,28 +386,31 @@ export async function terrain(lat, lon, {
       active = tiles.get(key);
       if (active !== undefined || missing.has(key)) return false;
       if (checkCoverage && !tileCovered(tx, ty)) return false;
-      if (farRequests >= MAX_FAR_REQUESTS) return false;
-      farRequests++;
+      if (farRequested.has(key)) return false;
+      if (farRequested.size >= MAX_FAR_REQUESTS) return false;
+      farRequested.add(key);
       needed.add(key);
       distant.add(key);
       return true;
     }
     const far = (latitude, longitude) => {
       if (!covers(source, latitude, longitude)) return undefined;
-      return far.valueAt(...pixel(latitude, longitude, source.zoom));
+      return far.valueAt(...pixel(latitude, longitude, source.zoom), true);
     };
     far.zoom = source.zoom;
     far.cellAt = (latitude, longitude) => {
       const [x, y] = pixel(latitude, longitude, source.zoom);
-      return y * width + x;
+      return source.zoom > 15 ? `${source.id}/${source.zoom}/${x}/${y}` : y * width + x;
     };
-    far.valueAt = (x, y) => {
-      const lon = x / width * 360 - 180;
-      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / width))) * 180 / Math.PI;
-      if (!covers(source, lat, lon)) {
-        active = undefined;
-        current = undefined;
-        return undefined;
+    far.valueAt = (x, y, pointCovered = false) => {
+      if (!pointCovered) {
+        const lon = (x + 0.5) / width * 360 - 180;
+        const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / width))) * 180 / Math.PI;
+        if (!covers(source, lat, lon)) {
+          active = undefined;
+          current = undefined;
+          return undefined;
+        }
       }
       const index = (y >> 8) * width + (x >> 8);
       if (index !== current || seen !== loads) {
@@ -451,14 +455,22 @@ export async function terrain(lat, lon, {
       fineKey = tileKey(from, Math.floor(fx / 256), Math.floor(fy / 256));
     }
     const key = `${from.id}>${to.id}`;
+    const previousKey = provisionalByTile.get(fineKey);
+    if (previousKey && previousKey !== key) {
+      const previous = provisionalRecords.get(previousKey);
+      if (previous) {
+        previous.sections.delete(fineKey);
+        if (!previous.sections.size) provisionalRecords.delete(previousKey);
+      }
+    }
     let record = provisionalRecords.get(key);
-    let added = false;
+    let added = Boolean(previousKey && previousKey !== key);
     if (!record) {
       record = { from, to, sections: new Map() };
       provisionalRecords.set(key, record);
       added = true;
     }
-    if (record.sections.has(fineKey)) {
+    if (provisionalByTile.get(fineKey) === key && record.sections.has(fineKey)) {
       if (added) sync();
       return;
     }
