@@ -181,6 +181,7 @@ export function fujiVerdict(site, result) {
   }
   if (Number.isFinite(result.error)) {
     if ([front.trace, sky, front.fujiBuilding, result.fujiBuilding].every(check => check?.state === "통과")) {
+      if (result.far) return ["◐", "partial", "기본 범위 통과 · 원거리 지형 미확인"];
       return ["✓", "passed", "통과 · 구도·지형·건물"];
     }
     return ["?", "missing", "자료 부족 · 시선 미확인"];
