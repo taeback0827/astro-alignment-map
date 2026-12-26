@@ -260,6 +260,13 @@ test("여러 타일이 빠지면 모든 대체 구간을 모아 알린다", asyn
   }
   assert.match(height.notice, /외|위도/);
   assert.ok(height.notice.includes(sections[0]));
+  const before = height.notice;
+  for (const [la, lo] of [east, east, south, south, east]) {
+    assert.equal(height(la, lo + 0.001, true), 60);
+    assert.equal(height(la, lo - 0.001, true), 60);
+    assert.deepEqual(height.selection.fallback.sections, sections);
+    assert.equal(height.notice, before);
+  }
 });
 
 test("수직 기준이나 지면·표면 구분이 다르면 자동 대체를 보류하고 높이를 채우지 않는다", async () => {
