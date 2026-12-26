@@ -521,15 +521,37 @@ test("거부된 먼 타일 요청은 한도 안에서 다시 시도하고 나머
   });
   armed = true;
   for (const point of points) heights.far(...point);
-  await Promise.allSettled([heights.load()]);
+  const settled = await Promise.allSettled([heights.load()]);
+  assert.equal(settled[0].status, "rejected");
   assert.equal(failOnce, false);
+  // 같은 타일을 바로 다시 읽어도 거부 뒤 요청이 살아나야 한다.
+  heights.far(...points[0]);
+  assert.equal(await heights.load(), true);
+  assert.equal(heights.far(...points[0]), 6);
   for (const point of points.slice(1)) {
     while (await heights.load()) {}
     assert.equal(heights.far(...point), 6);
   }
-  heights.far(...points[0]);
-  while (await heights.load()) {}
-  assert.equal(heights.far(...points[0]), 6);
+
+  const emptyReason = mockSource("emptyReason", 60, japan, 8, { provider: "m2", zoom: 11 });
+  let rejectEmpty = false;
+  emptyReason.readTile = async () => {
+    if (rejectEmpty) {
+      rejectEmpty = false;
+      return Promise.reject(undefined);
+    }
+    return { status: "ok", cells: cells(8) };
+  };
+  const emptyHeight = await terrain(lat, lon, {
+    providers: [{ id: "m2", name: "모의 공급처 M2", sources: [emptyReason] }],
+  });
+  rejectEmpty = true;
+  emptyHeight(lat + 0.5, lon);
+  const emptySettled = await Promise.allSettled([emptyHeight.load()]);
+  assert.equal(emptySettled[0].status, "rejected");
+  emptyHeight(lat + 0.5, lon);
+  while (await emptyHeight.load()) {}
+  assert.equal(emptyHeight(lat + 0.5, lon), 8);
 });
 
 function png(chunkName, data) {

@@ -731,7 +731,7 @@ export async function terrain(lat, lon, {
       if (!tiles.has(key) && !missing.has(key)) keys.push(key);
     }
     if (!keys.length) return;
-    let cursor = 0, firstError = null;
+    let cursor = 0, firstError, rejected = false;
     async function worker() {
       while (cursor < keys.length) {
         if (signal?.aborted) return;
@@ -748,7 +748,8 @@ export async function terrain(lat, lon, {
         try {
           await promise;
         } catch (error) {
-          if (!firstError) firstError = error;
+          if (!rejected) firstError = error;
+          rejected = true;
         } finally {
           requests.delete(key);
         }
@@ -756,12 +757,15 @@ export async function terrain(lat, lon, {
     }
     const workers = Array.from({ length: Math.min(MAX_ONLINE_WORKERS, keys.length) }, () => worker);
     const run = loadQueue.then(async () => {
-      await Promise.allSettled(workers.map(start => start()));
-      if (firstError) throw firstError;
-      loads++;
-      sync();
-      height.onLoad?.();
-      return true;
+      try {
+        await Promise.allSettled(workers.map(start => start()));
+        if (rejected) throw firstError;
+        sync();
+        height.onLoad?.();
+        return true;
+      } finally {
+        loads++;
+      }
     });
     loadQueue = run.catch(() => {});
     return run;
