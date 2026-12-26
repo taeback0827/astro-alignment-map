@@ -48,7 +48,7 @@ class StaticFiles(SimpleHTTPRequestHandler):
         pass
 
 
-class MapTests(unittest.TestCase):
+class BrowserCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         server = ThreadingHTTPServer(("127.0.0.1", 0), StaticFiles)
@@ -120,6 +120,8 @@ class MapTests(unittest.TestCase):
         self.q("#minute").fill(str(value))
         expect(self.q("output[for=minute]")).to_have_text(f"20:{value}")
 
+
+class MapTests(BrowserCase):
     def test_lake_ready_before_unrelated_image(self):
         pending = []
         self.page.route("**/pending.png", lambda route: pending.append(route))
