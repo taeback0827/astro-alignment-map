@@ -4,6 +4,7 @@ import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, terrain, viewpoint } from "./alignment.js";
+import { terrainSourceText } from "./terrain-sources.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
 import { refractionPanel } from "./refraction.js";
@@ -630,9 +631,11 @@ export function showForecast(settings, useFujiData) {
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
       const packed = !!survey.dem?.sourceAt;
-      const dem = packed ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : "";
+      const source = packed ? "" : terrainSourceText(survey.dem);
+      const dem = packed ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : source ? ` · ${source}` : "";
       if (survey.failed) {
-        info.textContent = `${label}${dem} · 선택 구역 미검사 · ${survey.dem?.notice || "자료 요청 실패"} · 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label}${dem} · 선택 구역 미검사 · ${survey.dem?.notice || "자료 요청 실패"}` +
+          (survey.dem?.retry === false ? "" : " · 구역 검사를 다시 시도하세요.");
         return;
       }
       if (!survey.sites) {
@@ -651,12 +654,14 @@ export function showForecast(settings, useFujiData) {
         if (selected) fixedResult = inspectFujiSky(site,result);
         counts[style]++;
         checks.push({symbol,style,state,error:result.error});
+        const onlineCell = packed ? null : survey.dem?.cellSource?.(site.lat,site.lon);
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
           ? `${survey.dem?.sourceAt ? survey.dem.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · ${accessAt(evidence,ll,time).text} · ` +
           (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,selected ? fixedResult : result) +
-          coverage(site.trace) + coverage(result.trace ?? result.skyTrace);
+          coverage(site.trace) + coverage(result.trace ?? result.skyTrace) +
+          (onlineCell ? ` · 표고 출처 ${onlineCell.name} ${onlineCell.spacing}` : "");
         if (selected) {
           sampleDetail = description;
           if (detail.terrain) detail.terrain.textContent = `${symbol} ${state}`;
@@ -737,8 +742,8 @@ export function showForecast(settings, useFujiData) {
       const valid = lat.validity.valid && lon.validity.valid;
       el("runSurvey").disabled = !valid;
       el("areaHint").textContent = valid
-        ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다."
-        : `후지산 주변만 검사할 수 있습니다. 중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
+        ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다. 일본 국토지리원 지원 구역 밖은 미지원으로 표시합니다."
+        : `중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
       if (!valid) return;
       const center = [lat.valueAsNumber,lon.valueAsNumber];
       const points = surveyGrid((east,south) => samplePosition(...center,east,south),250);
@@ -1145,8 +1150,8 @@ export function showForecast(settings, useFujiData) {
       el("runSurvey").textContent = delft ? "구역 검사" : "이 구역 검사";
       toggle.hidden = !delft && (plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
         plan.longitude<138.4 || plan.longitude>139.1);
-      Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:35,max:35.7,value:35.345});
-      Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:138.4,max:139.1,value:138.85});
+      Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:-90,max:90,value:35.345});
+      Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:-180,max:180,value:138.85});
       el("fujiSource").hidden = delft;
       el("fujiData").hidden = delft;
       el("delftSource").hidden = !delft;

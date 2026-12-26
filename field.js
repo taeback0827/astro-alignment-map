@@ -1,5 +1,6 @@
 import { displacement } from "./alignment.mjs";
 import { terrain } from "./alignment.js";
+import { terrainSourceText } from "./terrain-sources.js";
 import { zoneLabel } from "./dates.js";
 import { fieldProbes, MAX_RING_RADIUS_M, summarizeField } from "./field.mjs";
 
@@ -21,6 +22,10 @@ function existingHeight(height) {
   if (height.zoom !== undefined) read.zoom = height.zoom;
   if (height.cellAt) read.cellAt = height.cellAt;
   if (height.sourceAt) read.sourceAt = height.sourceAt;
+  if (height.cellSource) read.cellSource = height.cellSource;
+  if (height.sourceLabel) read.sourceLabel = height.sourceLabel;
+  if (height.selection) read.selection = height.selection;
+  if (height.source) read.source = height.source;
   if (height.delft) read.delft = height.delft;
   if (height.cameraM !== undefined) read.cameraM = height.cameraM;
   return read;
@@ -37,7 +42,7 @@ function surveyScope(context, height) {
     return `델프트 구도·가림 검사 · ${basis} · 건물 135 m`;
   }
   if (height.sourceAt) return `구도·지형·건물 검사 · 후지산 Z15 · 지면 + ${tripod} m`;
-  return `구도·지형 검사 · 건물 미확인 · 온라인 Z11 · 지면 + ${tripod} m`;
+  return `구도·지형 검사 · 건물 미확인 · ${terrainSourceText(height) || "온라인 Z11"} · 지면 + ${tripod} m`;
 }
 
 function stampText(timestamp, timeZone) {

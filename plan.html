@@ -503,10 +503,10 @@
           <p id="areaHint" role="status"></p>
         </div>
         <div class="tools">
-          <label>중심 위도 <input type="number" name="lat" min="35" max="35.7" step="any" required value="35.345"></label>
-          <label>경도 <input type="number" name="lon" min="138.4" max="139.1" step="any" required value="138.85"></label>
+          <label>중심 위도 <input type="number" name="lat" min="-90" max="90" step="any" required value="35.345"></label>
+          <label>경도 <input type="number" name="lon" min="-180" max="180" step="any" required value="138.85"></label>
           <button id="runSurvey" type="submit">구역 검사</button>
-          <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
+          <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택 (DEM5A 5 m → Z11 약 60 m 대체 · 지원 구역 밖은 미지원)</span>
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
         <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
