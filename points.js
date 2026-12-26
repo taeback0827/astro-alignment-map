@@ -32,7 +32,8 @@ export function editPoints(form, saved, update) {
     const { points, mode } = state;
     const point = current();
     el("searchMode").value = mode;
-    el("addPoint").disabled = points.length === 4;
+    const exhausted = state.nextId === Number.MAX_SAFE_INTEGER;
+    el("addPoint").disabled = points.length === 4 || exhausted;
     el("openSummit").disabled = !point;
     el("pointTools").hidden = !point;
     if (point) {
@@ -47,6 +48,7 @@ export function editPoints(form, saved, update) {
     el("selection").textContent = active.length
       ? `계산할 전경: ${active.map(pointLabel).join(" · ")}`
       : "계산할 전경을 하나 이상 체크하세요.";
+    if (exhausted) el("selection").textContent += " 전경 ID 한도에 도달해 새 전경을 추가할 수 없습니다.";
     el("pointList").replaceChildren(...points.map(p => {
       const row = document.createElement("div");
       const check = document.createElement("input");
