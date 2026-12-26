@@ -521,6 +521,7 @@ test("거부된 먼 타일 요청은 한도 안에서 다시 시도하고 나머
   });
   armed = true;
   for (const point of points) heights.far(...point);
+  heights.far(...points[0]);
   const settled = await Promise.allSettled([heights.load()]);
   assert.equal(settled[0].status, "rejected");
   assert.equal(failOnce, false);

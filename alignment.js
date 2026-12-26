@@ -759,13 +759,13 @@ export async function terrain(lat, lon, {
     const run = loadQueue.then(async () => {
       try {
         await Promise.allSettled(workers.map(start => start()));
-        if (rejected) throw firstError;
-        sync();
-        height.onLoad?.();
-        return true;
       } finally {
         loads++;
       }
+      if (rejected) throw firstError;
+      sync();
+      height.onLoad?.();
+      return true;
     });
     loadQueue = run.catch(() => {});
     return run;
