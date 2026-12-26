@@ -194,6 +194,13 @@ class NavigationProperties(BrowserCase):
         self.q("#grid button").nth(38).click()
         for index, cancel in zip(Random(176).sample(range(1, 4), 2), (True, False)):
             self.q("#centerRay").click()
+            for selector in ("#depthPlot button", ".depth-pin button"):
+                sizes = self.q(selector).evaluate_all("""buttons => buttons.map(b => {
+                    const r = b.getBoundingClientRect();
+                    return Math.min(r.width, r.height);
+                })""")
+                self.assertTrue(sizes, selector)
+                self.assertGreaterEqual(min(sizes), 44, selector)
             self.q("#depthList button").nth(index).press("Space")
             for view in ("depthMap", "depthPlot", "depthList"):
                 expect(self.q(f"#{view} [aria-pressed=true]")).to_have_attribute("data-depth", str(index))
@@ -284,6 +291,57 @@ class NavigationProperties(BrowserCase):
             expect(self.q("#choosePlan")).to_be_focused()
             self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
             expect(self.q("#savedPlans option")).to_have_count(0)
+
+    def test_stop_before_legend(self) -> None:
+        self.lake()
+        self.q("#all-layers").check()
+        for width in Random(1690).sample([360, 390, 412], 3):
+            self.page.set_viewport_size({"width": width, "height": 800})
+            self.q("#play").press("Enter")
+            self.assertTrue(self.page.evaluate("""() => {
+                const rect = s => document.querySelector(s).getBoundingClientRect();
+                return rect("#play").bottom <= rect(".legend").top;
+            }"""))
+            self.q("#play").press("Enter")
+
+    def test_legend_scales(self) -> None:
+        self.lake()
+        self.page.set_viewport_size({"width": 390, "height": 800})
+        for size in Random(1670).sample([16, 20, 24], 3):
+            actual = self.q(".legend").evaluate("""(el, size) => {
+                document.documentElement.style.fontSize = size + "px";
+                return parseFloat(getComputedStyle(el).fontSize);
+            }""", size)
+            self.assertGreaterEqual(actual, size * .875)
+
+    def test_selection_distinct_from_play(self) -> None:
+        self.lake()
+        for mode in Random(1671).sample(["spot", "time"], 2):
+            selected = self.q(f"#{mode}-mode")
+            selected.press("Enter")
+            expect(selected).to_have_attribute("aria-pressed", "true")
+            fill = "el => getComputedStyle(el).backgroundColor"
+            self.assertNotEqual(selected.evaluate(fill), self.q("#play").evaluate(fill))
+
+    def test_keyboard_focus_ring(self) -> None:
+        self.settings()
+        for selector in Random(1672).sample(["#planFiles summary", "[name=target]"], 2):
+            control = self.q(selector)
+            control.focus()
+            self.page.keyboard.press("Tab")
+            self.page.keyboard.press("Shift+Tab")
+            expect(control).to_be_focused()
+            width = control.evaluate("el => parseFloat(getComputedStyle(el).outlineWidth)")
+            self.assertGreaterEqual(width, 3)
+
+    def test_forecast_label_size(self) -> None:
+        self.settings()
+        self.q("#calculate").click()
+        for width in Random(202).sample([390, 1280], 2):
+            self.page.set_viewport_size({"width": width, "height": 844})
+            label = self.q("#geo .leaflet-tooltip").first
+            expect(label).to_be_visible()
+            self.assertGreaterEqual(label.evaluate("el => parseFloat(getComputedStyle(el).fontSize)"), 14)
 
     def test_dark_preference_and_override(self) -> None:
         self.page.emulate_media(color_scheme="dark")
