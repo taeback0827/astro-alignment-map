@@ -1012,7 +1012,8 @@ export function shapeMap(plan, sites, height, change) {
       const verdict = site.height.sourceAt && fujiVerdict(site, r);
       const label = (verdict ? verdict[2] : r.state) + (uncertain ? " · 높이 불확실" : "");
       const tooltip = document.createElement("span");
-      tooltip.textContent = label;
+      const name = `촬영 표본 ${i + 1} · ${label}` + (selected === i ? " · 고정" : "");
+      tooltip.textContent = name;
       const fillColor = verdict
         ? { passed:"#00ceb9", blocked:"#73504a", building:"#284ba1", missing:"#859394", unchecked:"#d4dbdc", outside:"white" }[verdict[1]]
         : r.error !== undefined ? "#00ceb9" : r.state.endsWith("가림") ? "#73504a"
@@ -1023,7 +1024,10 @@ export function shapeMap(plan, sites, height, change) {
         fillColor, fillOpacity: 1, weight: 2, bubblingMouseEvents: false,
       }).addTo(results).bindTooltip(tooltip).on("click", () => $("grid").children[i].click());
       if (verdict) marker.getElement().dataset.state = verdict[1];
-      marker.getElement().setAttribute("aria-label", `촬영 표본 ${i + 1} · ${label}`);
+      const icon = marker.getElement();
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", name);
+      icon.setAttribute("aria-current", String(i === selected));
     });
     const point = frame[selected]?.anchor?.point;
     const fixed = plan.shape.rule === "fixed" && (plan.shape.index === -1 ? plan.shape.pin : plan.shape.vertices[plan.shape.index]);

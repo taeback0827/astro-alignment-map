@@ -96,6 +96,42 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   referenceDetail.id = "reference-detail";
   reference.setAttribute("aria-describedby", referenceDetail.id);
   reference.closest(".tools").after(referenceDetail);
+  const picker = document.createElement("fieldset");
+  picker.id = "photoPick";
+  referenceDetail.before(picker);
+  picker.innerHTML = `
+    <legend>사진에서 전경 찾기</legend>
+    <div class="axes">
+      <label>왼쪽부터 (%)<input id="pickX" type="number" min="0" max="100" step="1" value="50" required></label>
+      <label>위에서 (%)<input id="pickY" type="number" min="0" max="100" step="1" value="50" required></label>
+    </div>
+    <div class="tools">
+      <button type="button" data-pick="0" aria-label="전경 왼쪽">←</button>
+      <button type="button" data-pick="1" aria-label="전경 오른쪽">→</button>
+      <button type="button" data-pick="2" aria-label="전경 위">↑</button>
+      <button type="button" data-pick="3" aria-label="전경 아래">↓</button>
+      <button type="button" id="pickPoint">후보 찾기</button>
+    </div>`;
+  const [px, py] = picker.querySelectorAll("input");
+  const pickButton = picker.querySelector("#pickPoint");
+  pickButton.onclick = () => {
+    if (!px.reportValidity() || !py.reportValidity()) return;
+    pick(active, (px.valueAsNumber / 100 - .5) * width, (py.valueAsNumber / 100 - .5) * height);
+    reference.focus();
+  };
+  for (const button of picker.querySelectorAll("[data-pick]")) button.onclick = () => {
+    const direction = Number(button.dataset.pick);
+    const field = direction < 2 ? px : py;
+    if (direction % 2) field.stepUp();
+    else field.stepDown();
+    draw();
+  };
+  picker.onkeydown = event => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT") {
+      event.preventDefault();
+      pickButton.click();
+    }
+  };
   const sitePicker = document.createElement("select");
   if (entries.length > 1) {
     const label = document.createElement("label");
@@ -119,6 +155,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       return;
     }
     const fixed = rule.value === "lower";
+    picker.hidden = picker.disabled = fields.action.selectedIndex === 0;
     sitePicker.selectedIndex = active;
     referenceDetail.textContent = reference.value === "" ? current :
       `${candidates[reference.value].name} · ${coordinates(candidates[reference.value].point)}`;
@@ -135,6 +172,10 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       photo.parentElement.querySelector("h3").textContent =
         entries[i].name + (i === active ? " · 편집 기준" : "");
       const { result, anchor } = scene(i);
+      const cursor = photo.querySelector(".pick-marker");
+      cursor.hidden = picker.hidden || i !== active || !px.validity.valid || !py.validity.valid;
+      cursor.style.left = `${px.value}%`;
+      cursor.style.top = `${py.value}%`;
       const target = photo.querySelector(".target");
       const bounds = photo.querySelector(".tolerance");
       const note = photo.nextElementSibling;
@@ -234,7 +275,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
       }
     }
     reference.length = 1;
-    candidates.forEach((_, j) => reference.add(new Option(`후보 ${j + 1}`, j)));
+    candidates.forEach((candidate, j) => reference.add(new Option(`후보 ${j + 1} · ${candidate.name}`, j)));
     draw();
     hint.textContent = candidates.length ? "기준점 후보를 선택하고 좌표와 높이를 확인하세요. 적용하면 사진을 다시 투영합니다." :
       "선택할 표본이 없습니다. 기존 기준점을 유지합니다.";
@@ -249,13 +290,18 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
     plane.className = "plane";
     plane.append(...photo.childNodes);
     plane.insertAdjacentHTML("beforeend", '<div class="tolerance"></div><span class="target"></span><b class="point" hidden></b><b class="edge" hidden></b>');
+    plane.insertAdjacentHTML("beforeend", '<span class="pick-marker" hidden></span>');
     photo.append(plane);
     photo.after(document.createElement("p"));
     function move(event) {
       const box = plane.getBoundingClientRect();
       const u = ((event.clientX - box.left) / box.width - 0.5) * width;
       const v = ((event.clientY - box.top) / box.height - 0.5) * height;
-      if (fields.action.selectedIndex) return pick(i, u, v);
+      if (fields.action.selectedIndex) {
+        px.value = Math.round(100 * (u / width + .5));
+        py.value = Math.round(100 * (v / height + .5));
+        return pick(i, u, v);
+      }
       const offsets = lens.offsets(u, v);
       if (!offsets) return;
       manual();
