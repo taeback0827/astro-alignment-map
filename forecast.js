@@ -1148,8 +1148,7 @@ export function showForecast(settings, useFujiData) {
       el("areaTools").hidden = delft;
       el("runSurvey").disabled = false;
       el("runSurvey").textContent = delft ? "구역 검사" : "이 구역 검사";
-      toggle.hidden = !delft && (plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
-        plan.longitude<138.4 || plan.longitude>139.1);
+      toggle.hidden = !delft && plan.foreground==="building";
       Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:-90,max:90,value:35.345});
       Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:-180,max:180,value:138.85});
       el("fujiSource").hidden = delft;

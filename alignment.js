@@ -2,7 +2,7 @@ import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inD
 import { buildingRay } from "./roof.js";
 import { decodeGsiTerrain, decodeTerrain } from "./terrain-png.js";
 import { fujiBuildings } from "./fuji-buildings.js";
-import { compatible, coverageFallback, fallbackText, rankProviders, spacingText, summary, terrainProviders } from "./terrain-sources.js";
+import { compatible, completeSource, covers, rankProviders, spacingText, summary, terrainProviders } from "./terrain-sources.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -142,6 +142,24 @@ function tileExt(source) {
   return source.tileExt ?? (source.format === "gsi-png" ? "png" : "txt");
 }
 
+const MAX_ONLINE_CACHE = 64;
+const MAX_ONLINE_WORKERS = 6;
+const MAX_FINE_PROBES = 4;
+
+function tileCacheGet(key) {
+  const cells = tileCache.get(key);
+  if (!cells) return undefined;
+  tileCache.delete(key);
+  tileCache.set(key, cells);
+  return cells;
+}
+
+function tileCacheSet(key, cells) {
+  if (tileCache.has(key)) tileCache.delete(key);
+  tileCache.set(key, cells);
+  while (tileCache.size > MAX_ONLINE_CACHE) tileCache.delete(tileCache.keys().next().value);
+}
+
 function tileKey(source, tx, ty) {
   return `${source.id}/${source.zoom}/${tx}/${ty}`;
 }
@@ -156,6 +174,10 @@ function hasMissingCell(cells) {
   return false;
 }
 
+function compactCells(cells) {
+  return cells instanceof Float32Array ? cells : Float32Array.from(cells);
+}
+
 function tileBounds(x, y, zoom) {
   const width = 256 * 2 ** zoom;
   const lon = px => px / width * 360 - 180;
@@ -168,21 +190,11 @@ function tileBoundsText(x, y, zoom) {
   return `위도 ${south.toFixed(3)}~${north.toFixed(3)}°, 경도 ${west.toFixed(3)}~${east.toFixed(3)}°`;
 }
 
-function enqueueBounds(needed, source, [west, south, east, north]) {
-  const [x1, y1] = pixel(north, west, source.zoom);
-  const [x2, y2] = pixel(south, east, source.zoom);
-  for (let ty = Math.floor(y1 / 256); ty <= Math.floor(y2 / 256); ty++) {
-    for (let tx = Math.floor(x1 / 256); tx <= Math.floor(x2 / 256); tx++) {
-      needed.add(tileKey(source, tx, ty));
-    }
-  }
-}
-
 async function readOnlineTile(source, x, y, { signal, edition }) {
   if (typeof source.readTile === "function") {
     const result = await source.readTile(x, y, { zoom: source.zoom, signal });
     if (result?.status === "ok" && result.cells) {
-      const cells = result.cells instanceof Float64Array ? result.cells : Float64Array.from(result.cells);
+      const cells = compactCells(result.cells);
       return { status: "ok", cells, partial: hasMissingCell(cells) };
     }
     if (result?.status === "missing") return { status: "missing", reason: result.reason ?? "자료 없음" };
@@ -190,7 +202,7 @@ async function readOnlineTile(source, x, y, { signal, edition }) {
   }
   const url = `${source.url}/${source.zoom}/${x}/${y}.${tileExt(source)}`;
   const cacheKey = JSON.stringify([url, edition]);
-  const cached = tileCache.get(cacheKey);
+  const cached = tileCacheGet(cacheKey);
   if (cached) return { status: "ok", cells: cached, partial: hasMissingCell(cached) };
   let response;
   try {
@@ -221,38 +233,21 @@ async function readOnlineTile(source, x, y, { signal, edition }) {
     return { status: "temporary", reason: "응답 형식 오류" };
   }
   signal?.throwIfAborted();
-  tileCache.set(cacheKey, cells);
-  return { status: "ok", cells, partial: hasMissingCell(cells) };
-}
-
-function legacyProvider(url, zoom, lat) {
-  const spacingM = Math.max(1, Math.round(2 * Math.PI * 6371000 * Math.cos(lat * rad) / (256 * 2 ** zoom)));
-  return {
-    id: "custom", name: "직접 연결",
-    sources: [{
-      id: "custom", provider: "custom", providerName: "직접 연결", name: "DEM",
-      spacingM, kind: "ground", kindLabel: "지면", datum: "직접 연결",
-      updated: "요청 시", terms: "직접 연결", coverage: { bounds: [-180, -90, 180, 90], name: "전역" },
-      zoom, format: "gsi-text", url, tileExt: "txt",
-    }],
-  };
+  const compact = compactCells(cells);
+  tileCacheSet(cacheKey, compact);
+  return { status: "ok", cells: compact, partial: hasMissingCell(compact) };
 }
 
 // 공급처 자료를 실제 지원 범위와 간격 순으로 고르고, 같은 공급처의 더 성긴 자료만 대체로 허용한다.
 export async function terrain(lat, lon, {
-  source, sourceId, providers, edition = "current", zoom, signal, pack,
+  sourceId, providers, edition = "current", signal, pack,
 } = {}) {
   if (pack) return packedTerrain(lat, lon, pack, signal);
-  let list = providers;
-  if (!list) {
-    list = typeof source === "string" && !/^[a-z0-9-]+$/i.test(source)
-      ? [legacyProvider(source, zoom ?? 11, lat)]
-      : terrainProviders;
-  }
+  let list = providers ?? terrainProviders;
   if (sourceId) {
     list = list.map(provider => ({
       ...provider,
-      sources: provider.sources.filter(s => s.id === sourceId).map(s => zoom ? { ...s, zoom } : s),
+      sources: provider.sources.filter(source => source.id === sourceId),
     })).filter(provider => provider.sources.length);
   }
   const { groups, rejected } = rankProviders(list, lat, lon);
@@ -261,103 +256,308 @@ export async function terrain(lat, lon, {
   const needed = new Set();
   const requests = new Map();
   const issues = new Set();
-  const chainById = new Map();
-  let group, chain = [], selected = null, fallback = null, status = "selected", retry = false;
+  const fallbackRecords = new Map();
+  const blockedRecords = new Map();
+  let provider = null, providerSources = [], selected = null, status = "selected", retry = false;
+  let fineProbes = 0, uniformCoverage = false, uniformCompatible = false, sourceIndex = new Map(), lastLookup = null;
+  const loadedCount = new Map();
 
-  function sourceFor(latitude, longitude) {
-    for (const candidate of chain) {
-      const [px, py] = pixel(latitude, longitude, candidate.zoom);
-      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
-      const key = tileKey(candidate, tx, ty);
-      if (missing.has(key)) continue;
-      const cell = `${candidate.id}/${px}/${py}`;
-      if (tiles.has(key)) {
-        const cells = tiles.get(key);
-        return { source: candidate, key, cell, loaded: true, failed: !cells,
-          value: cells ? cells[(py & 255) * 256 + (px & 255)] : undefined };
-      }
-      return { source: candidate, key, cell, loaded: false, failed: false, value: undefined };
-    }
-    return null;
+  function normalize(source, owner) {
+    return {
+      ...source,
+      provider: source.provider ?? owner.id,
+      providerName: source.providerName ?? owner.name ?? source.provider ?? "공급처",
+    };
   }
 
-  const height = (latitude, longitude, alongRay = false) => {
-    const found = sourceFor(latitude, longitude);
-    if (!found) return undefined;
-    if (alongRay && !found.loaded) needed.add(found.key);
-    return found.value;
-  };
+  function coveringAt(latitude, longitude) {
+    if (uniformCoverage) return providerSources.length && covers(providerSources[0], latitude, longitude) ? providerSources : [];
+    return providerSources.filter(source => covers(source, latitude, longitude));
+  }
+
+  function cellId(source, px, py) {
+    return (sourceIndex.get(source) + 1) * 2 ** 48 + py * (256 * 2 ** source.zoom) + px;
+  }
+
+  function finerReference(candidate, latitude, longitude, missed) {
+    if (missed) return missed.source;
+    return providerSources.find(source =>
+      source.spacingM < candidate.spacingM && !covers(source, latitude, longitude)) ?? null;
+  }
+
+  function sectionText(source, latitude, longitude) {
+    const [px, py] = pixel(latitude, longitude, source.zoom);
+    return tileBoundsText(Math.floor(px / 256), Math.floor(py / 256), source.zoom);
+  }
+
+  function sectionList(sections) {
+    const list = [...sections];
+    if (list.length <= 2) return list.join(", ");
+    return `${list.slice(0, 2).join(", ")} 외 ${list.length - 2}구간`;
+  }
+
+  function fallbackMessage(record) {
+    const from = record.from, to = record.to;
+    const why = record.reason === "coverage"
+      ? `${from.name} ${spacingText(from)} 범위 밖`
+      : `${from.name} 자료 없음`;
+    const where = record.sections.size ? ` (${sectionList(record.sections)})` : "";
+    return `${why}${where} → ${to.name} ${spacingText(to)} 대체 · ${spacingText(from)} → ${spacingText(to)}`;
+  }
+
+  function blockedMessage(record) {
+    const where = record.sections.size ? ` (${sectionList(record.sections)})` : "";
+    return `${record.from.name} → ${record.to.name} 수직 기준·지면 구분 불일치로 대체 보류${where}`;
+  }
 
   function sync() {
-    height.zoom = selected?.zoom ?? chain[0]?.zoom ?? zoom ?? 11;
-    height.notice = [...issues].join(" · ");
+    const fallbacks = [...fallbackRecords.values()].map(record => ({
+      from: summary(record.from), to: summary(record.to), reason: record.reason,
+      section: [...record.sections][0] ?? "", sections: [...record.sections],
+      count: record.sections.size, message: fallbackMessage(record),
+    }));
+    const blocked = [...blockedRecords.values()].map(record => ({
+      from: summary(record.from), to: summary(record.to),
+      section: [...record.sections][0] ?? "", sections: [...record.sections],
+      count: record.sections.size, message: blockedMessage(record),
+    }));
+    height.zoom = selected?.zoom ?? providerSources[0]?.zoom ?? 11;
+    height.notice = [...issues, ...fallbacks.map(item => item.message), ...blocked.map(item => item.message)].join(" · ");
     height.retry = retry;
     height.status = status;
     height.source = selected ? summary(selected) : null;
     height.selection = {
-      status,
-      source: height.source,
-      fallback: fallback ? {
-        from: summary(fallback.from), to: summary(fallback.to),
-        reason: fallback.reason, section: fallback.section ?? "",
-      } : null,
-      retry,
+      status, source: height.source, fallback: fallbacks[0] ?? null, fallbacks, blocked, retry,
     };
   }
 
-  height.cellAt = (latitude, longitude) => sourceFor(latitude, longitude)?.cell;
-  height.sourceLabel = (latitude, longitude) => {
-    const found = sourceFor(latitude, longitude);
-    return found && !found.failed ? found.source.name : undefined;
+  function recordFallback(found, latitude, longitude) {
+    const from = found.fallbackFrom, to = found.source, reason = found.fallbackReason;
+    if (!from || !to || !reason) return;
+    const key = `${from.id}>${to.id}:${reason}`;
+    let record = fallbackRecords.get(key);
+    if (!record) {
+      record = { from, to, reason, sections: new Set() };
+      fallbackRecords.set(key, record);
+    }
+    const sectionSource = reason === "missing" ? from : to;
+    const section = sectionText(sectionSource, latitude, longitude);
+    if (record.sections.has(section)) return;
+    record.sections.add(section);
+    if (status === "selected") status = "fallback";
+    sync();
+  }
+
+  function recordBlocked(from, to, latitude, longitude) {
+    const key = `${from.id}>${to.id}`;
+    let record = blockedRecords.get(key);
+    if (!record) {
+      record = { from, to, sections: new Set() };
+      blockedRecords.set(key, record);
+    }
+    const section = sectionText(to, latitude, longitude);
+    if (record.sections.has(section)) return;
+    record.sections.add(section);
+    sync();
+  }
+
+  function provisionalAt(covering, index, latitude, longitude, missed) {
+    const current = covering[index];
+    for (let j = index + 1; j < covering.length; j++) {
+      const later = covering[j];
+      const [px, py] = pixel(latitude, longitude, later.zoom);
+      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+      const key = tileKey(later, tx, ty);
+      if (missing.has(key) || !tiles.has(key)) continue;
+      if (!compatible(current, later)) return null;
+      if (missed && !compatible(missed.source, later)) return null;
+      const cells = tiles.get(key);
+      if (cells === null) return null;
+      return { source: later, key, cell: cellId(later, px, py), loaded: true,
+        failed: false, blocked: false, provisional: true, fallbackFrom: null, fallbackReason: null,
+        value: cells[(py & 255) * 256 + (px & 255)] };
+    }
+    return null;
+  }
+
+  function sourceFor(latitude, longitude, { enqueue = true, probeFine = true } = {}) {
+    if (!provider) return null;
+    if (lastLookup && lastLookup.lat === latitude && lastLookup.lon === longitude && lastLookup.probeFine === probeFine) {
+      const result = lastLookup.result;
+      if (enqueue && result && !result.loaded && !result.blocked && result.key) needed.add(result.key);
+      return result;
+    }
+    const covering = coveringAt(latitude, longitude);
+    if (!covering.length) {
+      lastLookup = { lat: latitude, lon: longitude, probeFine, result: null };
+      return null;
+    }
+    let start = 0;
+    if (uniformCompatible && covering.length > 1 && (!probeFine || fineProbes >= MAX_FINE_PROBES)) {
+      while (start < covering.length - 1 && (loadedCount.get(covering[start].id) ?? 0) === 0) start++;
+    }
+    let missed = null, skipped = null;
+    let nx, ny;
+    for (let i = start; i < covering.length; i++) {
+      const candidate = covering[i];
+      if (nx === undefined) {
+        nx = (longitude + 180) / 360;
+        ny = (1 - Math.asinh(Math.tan(latitude * rad)) / Math.PI) / 2;
+      }
+      const width = 256 * 2 ** candidate.zoom;
+      const fx = nx * width, fy = ny * width;
+      const px = Math.floor(fx), py = Math.floor(fy);
+      const tx = Math.floor(fx / 256), ty = Math.floor(fy / 256);
+      const key = tileKey(candidate, tx, ty);
+      const cell = cellId(candidate, px, py);
+      if (missing.has(key)) {
+        if (!missed) missed = { source: candidate, tx, ty };
+        continue;
+      }
+      const finerReference = skipped ?? missed?.source ?? finerReferenceFor(candidate, latitude, longitude);
+      if (finerReference && !compatible(finerReference, candidate)) {
+        return { source: candidate, key, cell, loaded: false, failed: false, blocked: true,
+          reference: finerReference, value: undefined };
+      }
+      const fallbackFrom = missed?.source ?? finerReferenceFor(candidate, latitude, longitude);
+      const fallbackReason = missed ? "missing" : fallbackFrom ? "coverage" : null;
+      if (!tiles.has(key)) {
+        const coarsest = i === covering.length - 1;
+        const probe = coarsest || (probeFine && fineProbes < MAX_FINE_PROBES);
+        if (enqueue && probe) {
+          if (!needed.has(key) && !requests.has(key)) fineProbes++;
+          needed.add(key);
+        }
+        if (probeFine && probe) {
+          const provisional = provisionalAt(covering, i, latitude, longitude, missed);
+          if (provisional) return provisional;
+          return { source: candidate, key, cell, loaded: false, failed: false, blocked: false,
+            fallbackFrom, fallbackReason, value: undefined };
+        }
+        if (!skipped) skipped = candidate;
+        if (!coarsest) continue;
+        return { source: candidate, key, cell, loaded: false, failed: false, blocked: false,
+          fallbackFrom: missed?.source ?? null, fallbackReason: missed ? "missing" : null, value: undefined };
+      }
+      const cells = tiles.get(key);
+      if (cells === null) {
+        return { source: candidate, key, cell, loaded: true, failed: true, blocked: false,
+          temporary: true, fallbackFrom: null, fallbackReason: null, value: undefined };
+      }
+      if (skipped) {
+        return { source: candidate, key, cell, loaded: true, failed: false, blocked: false,
+          provisional: true, fallbackFrom: null, fallbackReason: null,
+          value: cells[(py & 255) * 256 + (px & 255)] };
+      }
+      return { source: candidate, key, cell, loaded: true, failed: false, blocked: false,
+        fallbackFrom, fallbackReason, value: cells[(py & 255) * 256 + (px & 255)] };
+    }
+    return null;
+  }
+
+  function finerReferenceFor(candidate, latitude, longitude) {
+    if (uniformCoverage) return null;
+    return providerSources.find(source =>
+      source.spacingM < candidate.spacingM && !covers(source, latitude, longitude)) ?? null;
+  }
+
+  const height = (latitude, longitude, alongRay = false) => {
+    const found = sourceFor(latitude, longitude, { enqueue: true, probeFine: !alongRay });
+    if (!found) return undefined;
+    if (found.blocked) {
+      if (found.reference) recordBlocked(found.reference, found.source, latitude, longitude);
+      return undefined;
+    }
+    if (found.loaded && !found.failed && !found.provisional && found.fallbackFrom) {
+      recordFallback(found, latitude, longitude);
+    }
+    return found.value;
   };
-  height.cellSource = (latitude, longitude) => {
-    const found = sourceFor(latitude, longitude);
+
+  function existingAt(latitude, longitude) {
+    if (!provider) return null;
+    const covering = coveringAt(latitude, longitude);
+    let skipped = null;
+    for (const candidate of covering) {
+      const [px, py] = pixel(latitude, longitude, candidate.zoom);
+      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+      const key = tileKey(candidate, tx, ty);
+      if (missing.has(key) || !tiles.has(key)) {
+        if (!skipped) skipped = candidate;
+        continue;
+      }
+      const reference = skipped ?? finerReference(candidate, latitude, longitude, null);
+      if (reference && !compatible(reference, candidate)) return null;
+      const cells = tiles.get(key);
+      if (cells === null) return { source: candidate, failed: true, value: undefined };
+      return { source: candidate, value: cells[(py & 255) * 256 + (px & 255)] };
+    }
+    return null;
+  }
+
+  height.existing = (latitude, longitude) => existingAt(latitude, longitude)?.value;
+  height.existingSource = (latitude, longitude) => {
+    const found = existingAt(latitude, longitude);
     return found && !found.failed ? summary(found.source) : undefined;
   };
+  height.existingCellAt = (latitude, longitude) => {
+    const found = existingAt(latitude, longitude);
+    if (!found || found.failed) return undefined;
+    const [px, py] = pixel(latitude, longitude, found.source.zoom);
+    return cellId(found.source, px, py);
+  };
+  height.cellAt = (latitude, longitude) => sourceFor(latitude, longitude, { enqueue: false, probeFine: false })?.cell;
+  height.sourceLabel = (latitude, longitude) => {
+    const found = sourceFor(latitude, longitude, { enqueue: false, probeFine: false });
+    return found && !found.failed && !found.blocked ? found.source.name : undefined;
+  };
+  height.cellSource = (latitude, longitude) => {
+    const found = sourceFor(latitude, longitude, { enqueue: false, probeFine: false });
+    return found && !found.failed && !found.blocked ? summary(found.source) : undefined;
+  };
+
+  async function processTile(key, tileSource, x, y) {
+    const result = await readOnlineTile(tileSource, x, y, { signal, edition });
+    if (result.status === "ok") {
+      tiles.set(key, result.cells);
+      loadedCount.set(tileSource.id, (loadedCount.get(tileSource.id) ?? 0) + 1);
+      if (result.partial) issues.add("일부 셀 자료 없음");
+    } else if (result.status === "missing") {
+      missing.add(key);
+      tiles.delete(key);
+    } else {
+      tiles.set(key, null);
+      issues.add(result.reason ?? "요청 실패");
+      retry = true;
+    }
+    sync();
+  }
+
   height.load = () => {
     if (!needed.size || signal?.aborted) return;
-    const pending = [];
-    for (const key of Array.from(needed)) {
+    const keys = [];
+    for (const key of needed) {
       needed.delete(key);
-      if (tiles.has(key) || missing.has(key)) continue;
-      if (requests.has(key)) { pending.push(requests.get(key)); continue; }
-      const { sourceId: id, x, y, zoom: z } = parseTileKey(key);
-      const tileSource = chainById.get(id);
-      if (!tileSource) continue;
-      const promise = readOnlineTile(tileSource, x, y, { signal, edition }).then(result => {
-        if (result.status === "ok") {
-          tiles.set(key, result.cells);
-          if (result.partial) issues.add("일부 셀 자료 없음");
-        } else if (result.status === "missing") {
-          missing.add(key);
-          tiles.delete(key);
-          const index = chain.indexOf(tileSource);
-          const next = chain[index + 1];
-          if (next && compatible(tileSource, next)) {
-            if (!fallback || fallback.reason === "coverage") {
-              fallback = { from: tileSource, to: next, reason: "missing", section: tileBoundsText(x, y, z) };
-              issues.add(fallbackText(fallback));
-            }
-            status = "fallback";
-            enqueueBounds(needed, next, tileBounds(x, y, z));
-          } else if (!next) {
-            issues.add(result.reason ?? "자료 없음");
-            if (status === "selected") status = "missing";
-          }
-        } else {
-          tiles.set(key, null);
-          issues.add(result.reason ?? "요청 실패");
-          retry = true;
-          if (status === "selected") status = "temporary";
-        }
-        requests.delete(key);
-        sync();
-      });
-      requests.set(key, promise);
-      pending.push(promise);
+      if (!tiles.has(key) && !missing.has(key)) keys.push(key);
     }
-    if (!pending.length) return;
-    return Promise.all(pending).then(() => {
+    if (!keys.length) return;
+    let cursor = 0;
+    async function worker() {
+      while (cursor < keys.length) {
+        if (signal?.aborted) return;
+        const key = keys[cursor++];
+        if (tiles.has(key) || missing.has(key)) continue;
+        if (requests.has(key)) { await requests.get(key).catch(() => {}); continue; }
+        const { sourceId: id, x, y } = parseTileKey(key);
+        const tileSource = providerSources.find(source => source.id === id);
+        if (!tileSource) continue;
+        const promise = processTile(key, tileSource, x, y);
+        requests.set(key, promise);
+        try { await promise; } finally { requests.delete(key); }
+      }
+    }
+    const workers = Array.from({ length: Math.min(MAX_ONLINE_WORKERS, keys.length) }, worker);
+    return Promise.all(workers).then(() => {
       sync();
       height.onLoad?.();
       return true;
@@ -375,28 +575,28 @@ export async function terrain(lat, lon, {
       }
       return;
     }
-    group = groups[0];
-    chain = group.chain;
-    for (const candidate of chain) chainById.set(candidate.id, candidate);
-    const coverage = coverageFallback(group.provider, chain[0]);
-    if (coverage.incompatible) {
-      status = "incompatible";
-      issues.add(`${coverage.incompatible.name} ${spacingText(coverage.incompatible)} 기준·구분 불일치로 대체 보류`);
-      chain = [];
+    provider = groups[0].provider;
+    providerSources = (provider.sources ?? [])
+      .filter(source => !source.provider || source.provider === provider.id)
+      .filter(completeSource)
+      .map(source => normalize(source, provider))
+      .sort((a, b) => a.spacingM - b.spacingM);
+    sourceIndex = new Map(providerSources.map((source, index) => [source, index]));
+    uniformCoverage = providerSources.length > 0 && providerSources.every(source => source.coverage === providerSources[0].coverage);
+    uniformCompatible = uniformCoverage && providerSources.every((source, i) =>
+      i === 0 || compatible(providerSources[i - 1], source));
+    const covering = coveringAt(lat, lon);
+    if (!covering.length) {
+      status = "unsupported";
+      issues.add("지원 구역 밖");
       return;
     }
-    if (coverage.fallback) {
-      fallback = coverage.fallback;
-      status = "fallback";
-      issues.add(fallbackText(fallback));
-    }
-    for (let i = 0; i < chain.length; i++) {
-      const candidate = chain[i];
-      if (i > 0 && !compatible(chain[i - 1], candidate)) {
+    let missed = null;
+    for (const candidate of covering) {
+      const reference = finerReference(candidate, lat, lon, missed);
+      if (reference && !compatible(reference, candidate)) {
         status = "incompatible";
-        issues.add(`${chain[i - 1].name} → ${candidate.name} 수직 기준·지면 구분 불일치로 대체 보류`);
-        chain = [];
-        selected = null;
+        recordBlocked(reference, candidate, lat, lon);
         return;
       }
       const [px, py] = pixel(lat, lon, candidate.zoom);
@@ -406,22 +606,21 @@ export async function terrain(lat, lon, {
       signal?.throwIfAborted();
       if (result.status === "ok") {
         tiles.set(key, result.cells);
+        loadedCount.set(candidate.id, (loadedCount.get(candidate.id) ?? 0) + 1);
         if (result.partial) issues.add("일부 셀 자료 없음");
         selected = candidate;
-        if (i > 0) {
-          fallback = { from: chain[0], to: candidate, reason: "missing", section: tileBoundsText(tx, ty, candidate.zoom) };
+        if (reference) {
+          recordFallback({ source: candidate, fallbackFrom: reference, fallbackReason: missed ? "missing" : "coverage" }, lat, lon);
           status = "fallback";
-          issues.add(fallbackText(fallback));
-          chain = chain.slice(i);
         }
         return;
       }
       if (result.status === "missing") {
         missing.add(key);
-        if (i === chain.length - 1) {
+        if (!missed) missed = { source: candidate, tx, ty };
+        if (candidate === covering.at(-1)) {
           status = "missing";
           issues.add(result.reason ?? "자료 없음");
-          chain = [];
         }
         continue;
       }

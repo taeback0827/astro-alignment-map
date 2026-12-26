@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { crc32, deflateSync } from "node:zlib";
-import { pixel, terrain } from "../alignment.js";
+import { pixel, samplePosition, surveyGrid, terrain } from "../alignment.js";
 import { decodeGsiTerrain } from "../terrain-png.js";
 import { completeSource, covers, terrainProviders, terrainSourceDetail, terrainSourceText } from "../terrain-sources.js";
 
-const cells = value => new Float64Array(65536).fill(value);
+const cells = value => new Float32Array(65536).fill(value);
 
 function mockSource(id, spacingM, coverage, value, extra = {}) {
   return {
@@ -42,6 +42,21 @@ function mockProviders() {
   return { a5, a60, b30, providers };
 }
 
+function boundsText(x, y, zoom) {
+  const width = 256 * 2 ** zoom;
+  const lon = px => px / width * 360 - 180;
+  const lat = py => Math.atan(Math.sinh(Math.PI * (1 - 2 * py / width))) * 180 / Math.PI;
+  const [west, south, east, north] = [lon(x * 256), lat((y + 1) * 256), lon((x + 1) * 256), lat(y * 256)];
+  return `위도 ${south.toFixed(3)}~${north.toFixed(3)}°, 경도 ${west.toFixed(3)}~${east.toFixed(3)}°`;
+}
+
+function tileCenter(tx, ty, zoom) {
+  const width = 256 * 2 ** zoom;
+  const lon = (tx + 0.5) * 256 / width * 360 - 180;
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + 0.5) * 256 / width))) * 180 / Math.PI;
+  return [lat, lon];
+}
+
 test("모의 공급처 A 5 m·60 m와 B 30 m에서 실제 선택된 출처와 간격을 확인한다", async () => {
   const { a5, a60, b30, providers } = mockProviders();
   const five = await terrain(...insideFive, { providers });
@@ -67,8 +82,8 @@ test("모의 공급처 A 5 m·60 m와 B 30 m에서 실제 선택된 출처와 �
   assert.match(fallback.notice, /60 m/);
   assert.match(fallback.notice, /범위 밖/);
   assert.match(fallback.notice, /대체/);
-  assert.match(terrainSourceText(fallback), /A60|60 m/);
-  assert.match(terrainSourceText(fallback), /5 m/);
+  assert.match(terrainSourceText(fallback), /A60/);
+  assert.match(terrainSourceText(fallback), /5 m → 60 m/);
   assert.equal(a5.calls.length, 9);
   assert.equal(a60.calls.length, 9);
 
@@ -120,6 +135,12 @@ test("5 m 범위 안의 타일 누락은 60 m로 대체하고 바뀐 구간과 �
     return { status: "missing", reason: "자료 없음" };
   };
   const height = await terrain(lat, lon, { providers });
+  assert.equal(height.status, "selected");
+  assert.equal(height(lat, lon), 5);
+  const east = [lat, lon + 360 / 2048];
+  assert.equal(height(...east), undefined);
+  while (await height.load()) {}
+  assert.equal(height(...east), 60);
   assert.equal(height.status, "fallback");
   assert.equal(height.selection.fallback.reason, "missing");
   assert.equal(height.selection.fallback.from.id, "a5");
@@ -127,12 +148,115 @@ test("5 m 범위 안의 타일 누락은 60 m로 대체하고 바뀐 구간과 �
   assert.match(height.selection.fallback.section, /위도/);
   assert.match(height.notice, /A5 자료 없음/);
   assert.match(height.notice, /5 m → 60 m/);
-  assert.equal(height(lat, lon), 5);
-  const east = [lat, lon + 360 / 2048];
-  assert.equal(height(...east), 60);
   assert.equal(height.cellSource(...east).spacingM, 60);
   assert.equal(height.cellSource(lat, lon).spacingM, 5);
+  assert.match(terrainSourceText(height), /일부 구간 대체/);
+  assert.ok(terrainSourceText(height).includes(height.selection.fallback.section));
   assert.ok(a60.calls.length > 0);
+});
+
+test("지원 범위는 중앙이 아니라 표본 지점마다 확인한다", async () => {
+  const { a5, a60, providers } = mockProviders();
+  const height = await terrain(...insideFive, { providers });
+  assert.equal(height.status, "selected");
+  assert.equal(height(...insideFive), 5);
+  assert.equal(height(...outsideFive), undefined);
+  while (await height.load()) {}
+  assert.equal(height(...outsideFive), 60);
+  assert.equal(height.cellSource(...outsideFive).spacingM, 60);
+  assert.equal(height.selection.status, "fallback");
+  assert.equal(height.selection.fallback.reason, "coverage");
+  assert.ok(a5.calls.length > 0 && a60.calls.length > 0);
+});
+
+test("중앙 5 m 타일이 없어도 이웃 타일의 5 m 자료를 유지한다", async () => {
+  const { a5, a60, providers } = mockProviders();
+  const lat = 35.36, lon = 138.6;
+  const centerX = Math.floor(pixel(lat, lon, 11)[0] / 256);
+  a5.readTile = async (x, y) => {
+    a5.calls.push([x, y]);
+    if (x === centerX) return { status: "missing", reason: "자료 없음" };
+    return { status: "ok", cells: cells(5) };
+  };
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height.status, "fallback");
+  assert.equal(height(lat, lon), 60);
+  const east = [lat, lon + 360 / 2048];
+  assert.equal(height(...east), 60);
+  while (await height.load()) {}
+  assert.equal(height(...east), 5);
+  assert.equal(height.cellSource(...east).spacingM, 5);
+  assert.equal(height.selection.source.id, "a60");
+  assert.equal(height.selection.fallback.from.id, "a5");
+  assert.ok(a60.calls.length > 0);
+});
+
+test("이웃 타일 누락 시 호환되지 않는 성긴 자료를 높이로 채우지 않는다", async () => {
+  const a5 = mockSource("a5", 5, japanFive, 5, { provider: "a", datum: "기준 A" });
+  const a60 = mockSource("a60", 60, japan, 60, { provider: "a", datum: "기준 B" });
+  const providers = [{ id: "a", name: "모의 공급처 A", sources: [a5, a60] }];
+  const lat = 35.36, lon = 138.6;
+  const centerX = Math.floor(pixel(lat, lon, 11)[0] / 256);
+  a5.readTile = async (x, y) => {
+    a5.calls.push([x, y]);
+    return x === centerX ? { status: "ok", cells: cells(5) } : { status: "missing" };
+  };
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height.status, "selected");
+  assert.equal(height(lat, lon), 5);
+  const east = [lat, lon + 360 / 2048];
+  assert.equal(height(...east), undefined);
+  while (await height.load()) {}
+  assert.equal(height(...east), undefined);
+  assert.equal(height.cellSource(...east), undefined);
+  assert.equal(a60.calls.length, 0);
+  assert.ok(height.selection.blocked.length >= 1);
+  assert.match(height.notice, /불일치/);
+  assert.match(height.notice, /보류/);
+  assert.match(terrainSourceText(height), /보류/);
+});
+
+test("중앙 대체는 없는 촘촘한 타일의 구간과 해상도를 알린다", async () => {
+  const lat = 35.36, lon = 138.6;
+  const a5 = mockSource("a5", 5, japanFive, 5, { provider: "a", zoom: 15 });
+  const a60 = mockSource("a60", 60, japan, 60, { provider: "a", zoom: 11 });
+  const providers = [{ id: "a", name: "모의 공급처 A", sources: [a5, a60] }];
+  a5.readTile = async (x, y) => { a5.calls.push([x, y]); return { status: "missing" }; };
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height.status, "fallback");
+  assert.equal(height(lat, lon), 60);
+  const [px, py] = pixel(lat, lon, 15);
+  assert.equal(height.selection.fallback.section, boundsText(Math.floor(px / 256), Math.floor(py / 256), 15));
+  assert.match(height.notice, /A5 자료 없음/);
+  assert.match(height.notice, /5 m → 60 m/);
+});
+
+test("여러 타일이 빠지면 모든 대체 구간을 모아 알린다", async () => {
+  const lat = 35.36, lon = 138.6;
+  const a5 = mockSource("a5", 5, japanFive, 5, { provider: "a" });
+  const a60 = mockSource("a60", 60, japan, 60, { provider: "a" });
+  const providers = [{ id: "a", name: "모의 공급처 A", sources: [a5, a60] }];
+  const [px, py] = pixel(lat, lon, 11);
+  const cx = Math.floor(px / 256), cy = Math.floor(py / 256);
+  a5.readTile = async (x, y) => {
+    a5.calls.push([x, y]);
+    return x === cx && y === cy ? { status: "ok", cells: cells(5) } : { status: "missing" };
+  };
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height(lat, lon), 5);
+  const east = tileCenter(cx + 1, cy, 11);
+  const south = tileCenter(cx, cy + 1, 11);
+  assert.equal(height(...east), undefined);
+  assert.equal(height(...south), undefined);
+  while (await height.load()) {}
+  assert.equal(height(...east), 60);
+  assert.equal(height(...south), 60);
+  assert.equal(height.selection.fallback.sections.length, 2);
+  assert.equal(height.selection.fallback.count, 2);
+  assert.match(height.notice, /외|위도/);
+  for (const section of height.selection.fallback.sections) {
+    assert.ok(height.notice.includes(section));
+  }
 });
 
 test("수직 기준이나 지면·표면 구분이 다르면 자동 대체를 보류하고 높이를 채우지 않는다", async () => {
@@ -155,6 +279,33 @@ test("수직 기준이나 지면·표면 구분이 다르면 자동 대체를 �
   assert.equal(height(...insideFive), undefined);
   assert.match(height.notice, /출처·수직 기준 미확인/);
   assert.equal(unknown.calls.length, 0);
+});
+
+test("온라인 3×3 밖까지 필요한 표본을 모두 읽고 동시 요청을 제한한다", async () => {
+  let active = 0, peak = 0;
+  const source = mockSource("z15", 5, japan, 5, { provider: "a", zoom: 15 });
+  const tileKeys = new Set();
+  source.readTile = async (x, y) => {
+    tileKeys.add(`${x}/${y}`);
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active--;
+    return { status: "ok", cells: cells(100) };
+  };
+  const providers = [{ id: "a", name: "모의 공급처 A", sources: [source] }];
+  const lat = 35.345, lon = 138.867;
+  const height = await terrain(lat, lon, { providers });
+  const points = surveyGrid((east, south) => samplePosition(lat, lon, east, south), 250);
+  let finite = 0;
+  do {
+    finite = points.filter(([la, lo]) => Number.isFinite(height(la, lo))).length;
+  } while (await height.load());
+  assert.equal(finite, 77);
+  for (const [la, lo] of points) assert.equal(height(la, lo), 100);
+  assert.ok(peak <= 6, `동시 요청 ${peak}개`);
+  assert.ok(peak > 1, "동시 요청을 묶어 처리해야 한다");
+  assert.ok(tileKeys.size > 9);
 });
 
 function png(chunkName, data) {
@@ -217,7 +368,8 @@ test("국토지리원 PNG 타일의 높이·음수·결측을 해독하고 실�
   assert.equal(selected.selection.source.spacingM, 5);
   assert.equal(selected.selection.source.kind, "ground");
   assert.match(selected.selection.source.datum, /국토지리원/);
-  assert.ok(Math.abs(selected(lat, lon) - 3767.82) < 1e-9);
+  assert.match(selected.selection.source.datum, /標高/);
+  assert.ok(Math.abs(selected(lat, lon) - 3767.82) < 1e-3);
   assert.ok(seen.every(url => url.includes("dem5a_png")));
   assert.ok(seen.every(url => !url.includes("/xyz/dem/")));
 
@@ -236,6 +388,7 @@ test("국토지리원 PNG 타일의 높이·음수·결측을 해독하고 실�
   assert.equal(fallback.selection.fallback.reason, "missing");
   assert.equal(fallback(lat, lon), 100);
   assert.match(fallback.notice, /5 m → 약 60 m/);
+  assert.match(fallback.notice, /DEM5A 자료 없음/);
   assert.ok(fallbackUrls.some(url => url.includes("/dem5a_png/")));
   assert.ok(fallbackUrls.some(url => url.includes("/xyz/dem/")));
 
