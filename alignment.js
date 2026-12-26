@@ -263,6 +263,7 @@ export async function terrain(lat, lon, {
   let provider = null, providerSources = [], selected = null, status = "selected", retry = false;
   let fineProbes = 0, uniformCoverage = false, uniformCompatible = false, sourceIndex = new Map(), lastLookup = null;
   const loadedCount = new Map(), missingBySource = new Map(), failedSources = new Set(), provisionalRecords = new Map();
+  const provisionalByTile = new Map();
   let loadQueue = Promise.resolve();
 
   function normalize(source, owner) {
@@ -279,7 +280,7 @@ export async function terrain(lat, lon, {
   }
 
   function tileKey(source, tx, ty) {
-    return (sourceIndex.get(source) + 1) * 2 ** 32 + ty * (2 ** source.zoom) + tx;
+    return (sourceIndex.get(source) + 1) * 2 ** 46 + ty * (2 ** source.zoom) + tx;
   }
 
   function cellId(source, px, py) {
@@ -318,7 +319,10 @@ export async function terrain(lat, lon, {
   }
 
   function provisionalMessage(record) {
-    const where = record.sections.size ? ` (${sectionList(record.sections)})` : "";
+    const stored = [...record.sections.values()];
+    const where = record.count ? ` (${stored.length <= 2 && record.count <= 2
+      ? stored.join(", ")
+      : `${stored.slice(0, 2).join(", ")}${record.count > stored.slice(0, 2).length ? ` 외 ${record.count - stored.slice(0, 2).length}구간` : ""}`})` : "";
     return `${record.from.name} ${spacingText(record.from)} 확인 한도로 일부 구간 ${record.to.name} ${spacingText(record.to)} 잠정 사용${where}`;
   }
 
@@ -343,8 +347,8 @@ export async function terrain(lat, lon, {
     }));
     const provisional = [...provisionalRecords.values()].map(record => ({
       from: summary(record.from), to: summary(record.to),
-      section: [...record.sections][0] ?? "", sections: [...record.sections],
-      count: record.sections.size, message: provisionalMessage(record),
+      section: [...record.sections.values()][0] ?? "", sections: [...record.sections.values()],
+      count: record.count, message: provisionalMessage(record),
     }));
     height.zoom = activeZoom();
     height.notice = [...issues, ...fallbacks.map(item => item.message), ...blocked.map(item => item.message),
@@ -363,6 +367,12 @@ export async function terrain(lat, lon, {
     const width = 256 * 2 ** source.zoom;
     let current, active, seen;
     function request(tx, ty) {
+      const lon = (tx + 0.5) * 256 / width * 360 - 180;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + 0.5) * 256 / width))) * 180 / Math.PI;
+      if (!covers(source, lat, lon)) {
+        active = undefined;
+        return false;
+      }
       const key = tileKey(source, tx, ty);
       active = tiles.get(key);
       if (active !== undefined || missing.has(key)) return false;
@@ -425,16 +435,32 @@ export async function terrain(lat, lon, {
 
   function recordProvisional(from, to, latitude, longitude) {
     if (!from || !to || from.id === to.id) return;
+    const [fx, fy] = pixel(latitude, longitude, from.zoom);
+    const fineKey = tileKey(from, Math.floor(fx / 256), Math.floor(fy / 256));
     const key = `${from.id}>${to.id}`;
     let record = provisionalRecords.get(key);
     if (!record) {
-      record = { from, to, sections: new Set() };
+      record = { from, to, sections: new Map(), count: 0 };
       provisionalRecords.set(key, record);
     }
-    const section = sectionText(from, latitude, longitude);
-    if (record.sections.has(section)) return;
-    record.sections.add(section);
-    sync();
+    if (provisionalByTile.has(fineKey)) return;
+    provisionalByTile.set(fineKey, key);
+    record.count++;
+    if (record.sections.size < 4) {
+      record.sections.set(fineKey, sectionText(from, latitude, longitude));
+      sync();
+    }
+  }
+
+  function clearProvisionalTile(key) {
+    const recordKey = provisionalByTile.get(key);
+    if (!recordKey) return;
+    provisionalByTile.delete(key);
+    const record = provisionalRecords.get(recordKey);
+    if (!record) return;
+    record.sections.delete(key);
+    record.count = Math.max(0, record.count - 1);
+    if (!record.count) provisionalRecords.delete(recordKey);
   }
 
   function recordBlocked(from, to, latitude, longitude) {
@@ -499,7 +525,7 @@ export async function terrain(lat, lon, {
         start++;
       }
     }
-    let missed = null, skipped = null;
+    let missed = null, skipped = start > 0 ? covering[0] : null;
     let nx, ny;
     for (let i = start; i < covering.length; i++) {
       const candidate = covering[i];
@@ -639,6 +665,7 @@ export async function terrain(lat, lon, {
     if (result.status === "ok") {
       tiles.set(key, result.cells);
       loadedCount.set(tileSource.id, (loadedCount.get(tileSource.id) ?? 0) + 1);
+      clearProvisionalTile(key);
       if (result.partial) issues.add("일부 셀 자료 없음");
     } else if (result.status === "missing") {
       missing.add(key);
@@ -647,14 +674,19 @@ export async function terrain(lat, lon, {
       const coarser = providerSources.slice(providerSources.indexOf(tileSource) + 1)
         .find(source => source.spacingM > tileSource.spacingM && compatible(tileSource, source));
       if (coarser) {
-        const recordKey = `${tileSource.id}>${coarser.id}:missing`;
-        let record = fallbackRecords.get(recordKey);
-        if (!record) {
-          record = { from: tileSource, to: coarser, reason: "missing", sections: new Set() };
-          fallbackRecords.set(recordKey, record);
+        const [west, south, east, north] = tileBounds(x, y, tileSource.zoom);
+        const [cx, cy] = pixel((south + north) / 2, (west + east) / 2, coarser.zoom);
+        const coarseCells = tiles.get(tileKey(coarser, Math.floor(cx / 256), Math.floor(cy / 256)));
+        if (coarseCells && Number.isFinite(coarseCells[(cy & 255) * 256 + (cx & 255)])) {
+          const recordKey = `${tileSource.id}>${coarser.id}:missing`;
+          let record = fallbackRecords.get(recordKey);
+          if (!record) {
+            record = { from: tileSource, to: coarser, reason: "missing", sections: new Set() };
+            fallbackRecords.set(recordKey, record);
+          }
+          record.sections.add(tileBoundsText(x, y, tileSource.zoom));
+          if (status === "selected") status = "fallback";
         }
-        record.sections.add(tileBoundsText(x, y, tileSource.zoom));
-        if (status === "selected") status = "fallback";
       }
     } else {
       tiles.set(key, null);
@@ -680,17 +712,18 @@ export async function terrain(lat, lon, {
         const key = keys[cursor++];
         if (tiles.has(key) || missing.has(key)) continue;
         if (requests.has(key)) { await requests.get(key).catch(() => {}); continue; }
-        const tileSource = providerSources[Math.floor(key / 2 ** 32) - 1];
+        const tileSource = providerSources[Math.floor(key / 2 ** 46) - 1];
         if (!tileSource) continue;
+        const tileIndex = key % 2 ** 46;
         const size = 2 ** tileSource.zoom;
-        const x = key % size, y = Math.floor(key / size) % size;
+        const x = tileIndex % size, y = Math.floor(tileIndex / size);
         const promise = processTile(key, tileSource, x, y);
         requests.set(key, promise);
         try { await promise; } finally { requests.delete(key); }
       }
     }
-    const workers = Array.from({ length: Math.min(MAX_ONLINE_WORKERS, keys.length) }, worker);
-    const run = loadQueue.then(() => Promise.all(workers)).then(() => {
+    const workers = Array.from({ length: Math.min(MAX_ONLINE_WORKERS, keys.length) }, () => worker);
+    const run = loadQueue.then(() => Promise.all(workers.map(start => start()))).then(() => {
       loads++;
       sync();
       height.onLoad?.();
@@ -763,6 +796,7 @@ export async function terrain(lat, lon, {
         continue;
       }
       tiles.set(key, null);
+      failedSources.add(candidate.id);
       issues.add(result.reason ?? "요청 실패");
       retry = true;
       status = "temporary";
@@ -786,7 +820,15 @@ export async function terrain(lat, lon, {
   signal?.throwIfAborted();
   if (providerSources.length) {
     const farSource = providerSources.at(-1);
-    if (compatible(providerSources[0], farSource)) height.far = farHeight(farSource);
+    const baseSource = selected ?? providerSources[0];
+    if (compatible(baseSource, farSource)) {
+      height.far = farHeight(farSource);
+    } else {
+      const unknownFar = () => undefined;
+      unknownFar.zoom = farSource.zoom;
+      unknownFar.cellAt = () => undefined;
+      height.far = unknownFar;
+    }
   }
   prefetch();
   sync();

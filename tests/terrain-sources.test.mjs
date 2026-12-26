@@ -135,7 +135,7 @@ test("5 m 범위 안의 타일 누락은 60 m로 대체하고 바뀐 구간과 �
     return { status: "missing", reason: "자료 없음" };
   };
   const height = await terrain(lat, lon, { providers });
-  assert.equal(height.status, "fallback");
+  assert.equal(height.status, "selected");
   assert.equal(height(lat, lon), 5);
   const east = [lat, lon + 360 / 2048];
   assert.equal(height(...east), undefined);
