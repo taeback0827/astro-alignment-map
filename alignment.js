@@ -559,7 +559,7 @@ export async function terrain(lat, lon, {
       }
     }
     let missed = null, skipped = start > 0 ? covering[0] : null;
-    let nx, ny;
+    let nx, ny, skippedKey;
     for (let i = start; i < covering.length; i++) {
       const candidate = covering[i];
       if (nx === undefined) {
@@ -571,7 +571,7 @@ export async function terrain(lat, lon, {
       const px = Math.floor(fx), py = Math.floor(fy);
       const tx = Math.floor(fx / 256), ty = Math.floor(fy / 256);
       const key = tileKey(candidate, tx, ty);
-      const cell = cellId(candidate, px, py);
+      const cell = probeFine ? undefined : cellId(candidate, px, py);
       if (missing.has(key)) {
         if (!missed) missed = { source: candidate, tx, ty };
         continue;
@@ -585,7 +585,8 @@ export async function terrain(lat, lon, {
       const coverageRef = reference && reference.spacingM < candidate.spacingM ? reference : null;
       const fallbackFrom = missed?.source ?? coverageRef;
       const fallbackReason = missed ? "missing" : fallbackFrom ? "coverage" : null;
-      if (!tiles.has(key)) {
+      const cells = tiles.get(key);
+      if (cells === undefined) {
         const coarsest = i === covering.length - 1;
         const probe = coarsest || (probeFine && fineProbes < MAX_FINE_PROBES);
         if (enqueue && probe) {
@@ -598,22 +599,26 @@ export async function terrain(lat, lon, {
           return { source: candidate, key, cell, loaded: false, failed: false, blocked: false,
             fallbackFrom, fallbackReason, value: undefined };
         }
-        if (!skipped) skipped = candidate;
+        if (!skipped) {
+          skipped = candidate;
+          skippedKey = key;
+        }
         if (!coarsest) continue;
         return { source: candidate, key, cell, loaded: false, failed: false, blocked: false,
           provisionalFrom: skipped === candidate ? undefined : skipped,
           fallbackFrom: missed?.source ?? null, fallbackReason: missed ? "missing" : null, value: undefined };
       }
-      const cells = tiles.get(key);
       if (cells === null) {
         return { source: candidate, key, cell, loaded: true, failed: true, blocked: false,
           temporary: true, fallbackFrom: null, fallbackReason: null, value: undefined };
       }
       if (skipped) {
-        const [sfx, sfy] = pixel(latitude, longitude, skipped.zoom);
-        const provisionalKey = tileKey(skipped, Math.floor(sfx / 256), Math.floor(sfy / 256));
+        if (skippedKey === undefined) {
+          const [sfx, sfy] = pixel(latitude, longitude, skipped.zoom);
+          skippedKey = tileKey(skipped, Math.floor(sfx / 256), Math.floor(sfy / 256));
+        }
         return { source: candidate, key, cell, loaded: true, failed: false, blocked: false,
-          provisional: true, provisionalFrom: skipped, provisionalKey, fallbackFrom: null, fallbackReason: null,
+          provisional: true, provisionalFrom: skipped, provisionalKey: skippedKey, fallbackFrom: null, fallbackReason: null,
           value: cells[(py & 255) * 256 + (px & 255)] };
       }
       return { source: candidate, key, cell, loaded: true, failed: false, blocked: false,

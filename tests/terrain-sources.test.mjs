@@ -409,6 +409,23 @@ test("잠정 사용은 타일이 확정되면 지우고 누락·임시 실패는
   assert.equal(temp(...tempEast), undefined);
 });
 
+test("정밀 요청 한도 뒤 같은 저해상도 타일에 속한 두 정밀 구간을 따로 기록한다", async () => {
+  const fine = mockSource("fine", 5, japan, 5, { zoom: 15 });
+  const coarse = mockSource("coarse", 60, japan, 60);
+  const height = await terrain(...insideFive, { providers: [{ id: "mock", sources: [fine, coarse] }] });
+  const [x, y] = pixel(...insideFive, 15).map(v => Math.floor(v / 256));
+  for (let i = 2; i < 18; i++) height(...tileCenter(x + i, y, 15), true);
+  const first = Math.ceil((x + 18) / 16) * 16;
+  const points = [first, first + 1].map(tx => tileCenter(tx, y, 15));
+  height(...points[0], true);
+  await height.load();
+  assert.deepEqual(points.map(point => height(...point, true)), [60, 60]);
+  assert.equal(coarse.calls.length, 1);
+  assert.deepEqual(height.selection.provisional[0].sections,
+    [boundsText(first, y, 15), boundsText(first + 1, y, 15)]);
+  assert.notEqual(height.cellAt(...points[0]), height.cellAt(...points[1]));
+});
+
 test("먼 구간은 타일 중심이 범위 밖이어도 지원되는 점의 읽힌 값을 쓰고 요청 상한을 지킨다", async () => {
   const lat = 35.36, lon = 138.6;
   const coverage = [138.59, 35.34, 138.61, 35.38];
