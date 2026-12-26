@@ -18,14 +18,18 @@ function offset(from,to,compass) {
 
 // 온라인 표고는 이미 읽은 셀만 사용한다. alongRay·load를 넘기지 않고 zoom·cellAt은 유지.
 function existingHeight(height) {
-  const read = (lat, lon) => height(lat, lon);
+  const read = typeof height.existing === "function"
+    ? (lat, lon) => height.existing(lat, lon)
+    : (lat, lon) => height(lat, lon);
   if (height.zoom !== undefined) read.zoom = height.zoom;
-  if (height.cellAt) read.cellAt = height.cellAt;
+  if (height.existingCellAt) read.cellAt = height.existingCellAt;
+  else if (height.cellAt) read.cellAt = height.cellAt;
   if (height.sourceAt) read.sourceAt = height.sourceAt;
-  if (height.cellSource) read.cellSource = height.cellSource;
+  if (height.existingSource) read.cellSource = height.existingSource;
+  else if (height.cellSource) read.cellSource = height.cellSource;
   if (height.sourceLabel) read.sourceLabel = height.sourceLabel;
-  if (height.selection) read.selection = height.selection;
-  if (height.source) read.source = height.source;
+  if (height.selection) Object.defineProperty(read, "selection", { get: () => height.selection });
+  if (height.source) Object.defineProperty(read, "source", { get: () => height.source });
   if (height.delft) read.delft = height.delft;
   if (height.cameraM !== undefined) read.cameraM = height.cameraM;
   return read;

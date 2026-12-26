@@ -70,6 +70,20 @@ class BrowserCase(unittest.TestCase):
         self.addCleanup(self.context.close)
         self.context.route("**/*", self.intercept)
         self.page = self.context.new_page()
+        self.page.add_init_script("""
+            (() => {
+                const native = window.fetch;
+                window.fetch = (input, init) => {
+                    const url = typeof input === "string" ? input : input?.url ?? "";
+                    if (!window.__dem5aReal &&
+                        url.startsWith("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/"))
+                        return Promise.resolve(new Response(null, {
+                            status: 404, headers: {"Access-Control-Allow-Origin": "*"},
+                        }));
+                    return native.call(window, input, init);
+                };
+            })();
+        """)
         self.page.set_default_timeout(6000)
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("response", self.check_response)
@@ -1660,7 +1674,7 @@ class MapTests(BrowserCase):
         expect(self.q("#pinText")).to_contain_text("현재 구도 밖")
         expect(self.q("#estimate")).to_have_attribute("aria-pressed", "true")
         expect(self.q("#sampleInfo")).to_be_empty()
-        expect(self.q("#terrain")).to_be_hidden()
+        expect(self.q("#terrain")).to_be_visible()
         expect(self.q("#survey")).to_be_hidden()
         expect(self.q("#geo .sample")).to_have_count(0)
         self.q("#forecasts button").first.click()
@@ -1767,6 +1781,8 @@ class MapTests(BrowserCase):
         expect(self.q("#summary")).to_contain_text("300 mm", timeout=READY_MS)
         expect(self.q("#summary")).to_contain_text("UTC+9")
         expect(self.q("#summary")).not_to_contain_text("Asia/Tokyo")
+        # 지형 요청이 끝난 뒤에 화면을 떠나야 중단된 요청이 다음 화면 검사에 남지 않는다.
+        self.map_ready()
         self.q('nav a[href="./"]').click()
         expect(self.q(".find")).to_contain_text("이어가기")
         self.q(".find").click()
@@ -1972,6 +1988,7 @@ class MapTests(BrowserCase):
         status = self.q("#fieldStatus")
         expect(status).to_contain_text("서쪽 12.0 m")
         expect(status).to_contain_text("중심 일치(기하) · 중심 통과(지형·가림)")
+        expect(status).to_contain_text("5 m → 약 60 m")
         expect(status).to_contain_text("정확도 반경 20.0 m · 주변 9곳")
         expect(status).to_contain_text("전경 가림")
         expect(status).to_contain_text("전체의 일치 여부는 미확인")
@@ -3541,6 +3558,7 @@ class MapTests(BrowserCase):
 
     def test_ridge_edit_and_restore(self):
         tile = FLAT_DEM
+        self.page.add_init_script("window.__dem5aReal = true")
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -4145,9 +4163,26 @@ class MapTests(BrowserCase):
         self.q("#runSurvey").click()
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
 
+    def test_mountain_plan_outside_fuji_reaches_unsupported_terrain(self):
+        self.settings()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("[name=latitude]").fill("37.55")
+        self.q("[name=longitude]").fill("127.0")
+        self.q("#pointList input").last.check()
+        self.q("#calculate").click()
+        expect(self.q("#terrain")).to_be_visible()
+        self.q("#terrain").click()
+        self.q("#survey [name=lat]").fill("37.55")
+        self.q("#survey [name=lon]").fill("127.0")
+        self.q("#runSurvey").click()
+        expect(self.q("#sampleInfo")).to_contain_text("지원 구역 밖")
+        expect(self.q("#geo .sample")).to_have_count(0)
+
     def test_terrain_source_selection_and_failure_notices(self):
         png = gsi_png(900.0)
         seen = []
+        self.page.add_init_script("window.__dem5aReal = true")
         def dem5a(route):
             seen.append(route.request.url)
             route.fulfill(body=png, content_type="image/png", headers={"Access-Control-Allow-Origin": "*"})
@@ -4188,6 +4223,7 @@ class MapTests(BrowserCase):
 
     def test_fuji_online_source_selection_labels(self):
         png = gsi_png(900.0)
+        self.page.add_init_script("window.__dem5aReal = true")
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**",
                         lambda r: r.fulfill(body=png, content_type="image/png",
                                             headers={"Access-Control-Allow-Origin": "*"}))
@@ -4387,6 +4423,7 @@ class MapTests(BrowserCase):
         return original, pin
 
     def test_field_photo_holdout_and_cancel(self):
+        self.page.add_init_script("window.__dem5aReal = true")
         original, _ = self.open_two_hills()
         q = self.q
         q("#fieldOpen").click()

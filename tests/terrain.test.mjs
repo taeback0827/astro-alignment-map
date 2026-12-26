@@ -58,8 +58,23 @@ test("출처·판본·해상도·타일 좌표별로 정상 응답만 재사용�
   let value = 0;
   const fetch = t.mock.method(globalThis, "fetch", async () =>
     new Response(tile.replace(/\d+/g, String(value))));
-  for (const options of [{ ...z11, edition: "a" }, { ...z11, edition: "b" },
-    { edition: "b", source: "https://example.org/dem" }, { ...z11, edition: "b", zoom: 10 }]) {
+  const custom = (id, url, zoom) => ({
+    id: "custom",
+    name: "시험 공급처",
+    sources: [{
+      id, provider: "custom", providerName: "시험 공급처", name: "DEM", spacingM: 60,
+      kind: "ground", kindLabel: "지면", datum: "시험 표고", updated: "2026-12", terms: "시험 조건",
+      coverage: { bounds: [-180, -90, 180, 90], name: "전역" },
+      zoom, format: "gsi-text", url, tileExt: "txt",
+    }],
+  });
+  const cases = [
+    { ...z11, edition: "a" },
+    { ...z11, edition: "b" },
+    { providers: [custom("other", "https://example.org/dem", 11)], edition: "b" },
+    { providers: [custom("ten", "https://cyberjapandata.gsi.go.jp/xyz/dem", 10)], edition: "b" },
+  ];
+  for (const options of cases) {
     value++;
     for (let i = 0; i < 2; i++) {
       const height = await terrain(lat, lon, options);
@@ -69,4 +84,18 @@ test("출처·판본·해상도·타일 좌표별로 정상 응답만 재사용�
   }
   await terrain(lat, lon + 360 / 2048, { ...z11, edition: "a" });
   assert.equal(fetch.mock.callCount(), 39);
+});
+
+test("온라인 타일 캐시는 64장으로 제한하고 오래된 타일은 다시 읽는다", async t => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return new Response(tile);
+  });
+  const points = [[35.0, 136.0], [35.5, 137.0], [35.0, 138.0], [35.5, 138.5],
+    [36.5, 136.5], [36.5, 138.0], [34.5, 134.0], [33.0, 133.0]];
+  for (const [la, lo] of points) await terrain(la, lo, { ...z11, edition: "lru" });
+  assert.equal(calls, 72);
+  await terrain(points[0][0], points[0][1], { ...z11, edition: "lru" });
+  assert.ok(calls > 72, "오래된 캐시 타일을 다시 읽어야 한다");
 });

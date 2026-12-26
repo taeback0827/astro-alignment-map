@@ -12,8 +12,8 @@ const japanRegions = Object.freeze([
 ]);
 const japanCoverage = Object.freeze({ regions: japanRegions, name: "일본" });
 
-const GSI_DATUM = "국토지리원 표고 (JGD2011)";
-const GSI_TERMS = "국토지리원 콘텐츠 이용약관 · 출처 표시";
+const GSI_DATUM = "국토지리원 표고 (標高)";
+const GSI_TERMS = "국토지리원 콘텐츠 이용약관(PDL 1.0) · 출처·가공 표시";
 
 export const gsiProvider = Object.freeze({
   id: "gsi",
@@ -36,7 +36,7 @@ export const gsiProvider = Object.freeze({
       format: "gsi-png",
       url: "https://cyberjapandata.gsi.go.jp/xyz/dem5a_png",
       tileExt: "png",
-      note: "항공 레이저 5 m 격자. 제공되지 않은 타일은 Z11로 대체하며 구간과 간격을 표시한다.",
+      note: "항공 레이저 5 m 격자. 수평 좌표 JGD2011, 높이는 표고(標高) m. 제공되지 않은 타일은 Z11로 대체하며 구간과 간격을 표시한다.",
     }),
     Object.freeze({
       id: "gsi-dem-z11",
@@ -56,7 +56,7 @@ export const gsiProvider = Object.freeze({
       format: "gsi-text",
       url: "https://cyberjapandata.gsi.go.jp/xyz/dem",
       tileExt: "txt",
-      note: "DEM10B 10 m 원자료를 Z11 격자로 평균. 후지산 위도에서 격자 간격 약 62 m.",
+      note: "DEM10B 10 m 원자료를 Z11 격자로 평균. 후지산 위도에서 격자 간격 약 62 m. 수평 좌표 JGD2011, 높이는 표고(標高) m.",
     }),
   ]),
 });
@@ -95,17 +95,21 @@ export function completeSource(source) {
     (source.format || typeof source.readTile === "function");
 }
 
-function inBox([west, south, east, north], lat, lon) {
-  return lon >= west && lon <= east && lat >= south && lat <= north;
-}
-
 export function covers(source, lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
   const coverage = source?.coverage;
   if (typeof coverage === "function") return !!coverage(lat, lon);
-  if (Array.isArray(coverage?.regions)) return coverage.regions.some(box => inBox(box, lat, lon));
+  if (Array.isArray(coverage?.regions)) {
+    const regions = coverage.regions;
+    for (let i = 0; i < regions.length; i++) {
+      const box = regions[i];
+      if (lon >= box[0] && lon <= box[2] && lat >= box[1] && lat <= box[3]) return true;
+    }
+    return false;
+  }
   const bounds = Array.isArray(coverage) ? coverage : coverage?.bounds;
-  return Array.isArray(bounds) && bounds.length === 4 && inBox(bounds, lat, lon);
+  return Array.isArray(bounds) && bounds.length === 4 &&
+    lon >= bounds[0] && lon <= bounds[2] && lat >= bounds[1] && lat <= bounds[3];
 }
 
 export function compatible(finer, coarser) {
@@ -163,42 +167,49 @@ export function rankProviders(providers, lat, lon) {
   return { groups, rejected };
 }
 
-// 선택한 자료보다 촘촘한 같은 공급처 자료가 이 지점을 지원하지 않으면 범위 밖 자동 대체로 기록한다.
-// 수직 기준이나 지면/표면 구분이 다르면 자동 대체하지 않고 보류 사유로 돌려준다.
-export function coverageFallback(provider, selected) {
-  const finer = (provider?.sources ?? [])
-    .filter(source => source !== selected && completeSource(source) && source.spacingM < selected.spacingM)
-    .sort((a, b) => a.spacingM - b.spacingM);
-  if (!finer.length) return { fallback: null, incompatible: null };
-  const from = finer[0];
-  if (!compatible(from, selected)) return { fallback: null, incompatible: from };
-  return { fallback: { from, to: selected, reason: "coverage", section: "선택 구역" }, incompatible: null };
+function sectionSummary(item) {
+  const sections = item.sections?.length ? item.sections : item.section ? [item.section] : [];
+  if (!sections.length) return "";
+  const listed = sections.length <= 2 ? sections.join(", ")
+    : `${sections.slice(0, 2).join(", ")} 외 ${sections.length - 2}구간`;
+  return ` ${listed}`;
 }
 
-export function fallbackText(fallback) {
-  if (!fallback) return "";
-  const from = fallback.from, to = fallback.to;
-  const why = fallback.reason === "coverage"
-    ? `${from.name} ${spacingText(from)} 범위 밖`
-    : `${from.name} 자료 없음`;
-  const where = fallback.section ? ` (${fallback.section})` : "";
-  return `${why}${where} → ${to.name} ${spacingText(to)} 대체 · ${spacingText(from)} → ${spacingText(to)}`;
+function selectionParts(selection) {
+  const parts = [];
+  const source = selection.source;
+  for (const fallback of selection.fallbacks ?? []) {
+    const why = fallback.reason === "coverage"
+      ? `${fallback.from.name} ${fallback.from.spacing} 범위 밖`
+      : `${fallback.from.name} 자료 없음`;
+    const lead = source && source.id === fallback.to.id
+      ? `${fallback.to.name} ${fallback.to.spacing} 대체`
+      : `${fallback.to.name} ${fallback.to.spacing} 일부 구간 대체`;
+    parts.push(`${lead} (${why}${sectionSummary(fallback)}; ${fallback.from.spacing} → ${fallback.to.spacing})`);
+  }
+  for (const item of selection.blocked ?? []) {
+    parts.push(`일부 구간 수직 기준·지면 구분 불일치로 대체 보류 (${item.from.name} → ${item.to.name}${sectionSummary(item)})`);
+  }
+  for (const item of selection.provisional ?? []) {
+    parts.push(`${item.from.name} ${item.from.spacing} 확인 한도로 일부 구간 ${item.to.name} ${item.to.spacing} 잠정 사용${sectionSummary(item)}`);
+  }
+  return parts;
 }
 
 // 화면과 검사 로그에 쓰는 짧은 출처 설명. 실제로 고른 자료의 간격과 종류를 그대로 적는다.
 export function terrainSourceText(height) {
   const selection = height?.selection;
   if (!selection) return "";
-  const { status, source, fallback } = selection;
+  const { status, source } = selection;
   if (status === "unsupported") return "지원 구역 밖";
   if (status === "temporary") return `${source ? source.name + " · " : ""}일시적 요청 실패`;
   if (status === "unconfirmed") return "출처·수직 기준 미확인";
   if (status === "incompatible") return "수직 기준·지면 구분 불일치";
   if (status === "missing") return "자료 없음";
-  if (status === "fallback" && fallback) {
-    return `${source.providerName} ${source.name} ${source.spacing} 대체 (${fallback.reason === "coverage" ? "범위 밖" : "자료 없음"}: ${fallback.from.name} ${fallback.from.spacing} → ${fallback.to.name} ${fallback.to.spacing})`;
-  }
-  return source ? `${source.providerName} ${source.name} (${source.spacing} · ${source.kindLabel})` : "";
+  if (!source) return "";
+  const head = `${source.providerName} ${source.name} (${source.spacing} · ${source.kindLabel})`;
+  const parts = selectionParts(selection);
+  return parts.length ? `${head} · ${parts.join(" · ")}` : head;
 }
 
 export function terrainSourceDetail(height) {
@@ -211,6 +222,5 @@ export function terrainSourceDetail(height) {
   if (!source) return "";
   const parts = [`${source.providerName} ${source.name}`, source.spacing, source.kindLabel, source.datum];
   if (source.updated) parts.push(`갱신 ${source.updated}`);
-  if (selection.fallback) parts.push(fallbackText(selection.fallback));
-  return parts.join(" · ");
+  return [...parts, ...selectionParts(selection)].join(" · ");
 }
