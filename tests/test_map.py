@@ -3561,7 +3561,20 @@ class MapTests(BrowserCase):
         area.click(position={"x": 450, "y": 60})
         self.assertNotEqual(self.page.evaluate(shape), before)
         self.q("#undo").click()
-        self.page.reload()
+        pending = []
+        pattern = "**/dem5a_png/**"
+        self.page.route(pattern, lambda route: pending.append(route))
+        try:
+            with self.page.expect_request(pattern):
+                self.page.reload()
+            self.assertTrue(self.q("#geometry").is_disabled())
+            self.assertTrue(self.q("#sample").is_disabled())
+        finally:
+            self.page.unroute(pattern)
+            for route in pending:
+                route.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"})
+        expect(self.q("#drawing")).to_be_visible()
+        expect(self.q("#geometry")).to_be_enabled()
         expect(self.q("#geometry")).to_have_value("line")
         self.assertEqual(self.page.evaluate(shape), before)
         self.q("#geometry").select_option("point")
