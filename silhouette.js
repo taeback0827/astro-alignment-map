@@ -1,4 +1,4 @@
-import { coverage, ridge, sightSections } from "./alignment.js";
+import { coverage, ridge, sightSections, skyLimit } from "./alignment.js";
 import { localPoint, roofBlocker, roofEdges } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -59,7 +59,10 @@ export function centerSight(site, result, contact) {
   if (site.buildingTrace) return roofBlocker(site, result.azimuth, result.altitude);
   const [, sky] = sightSections(site, result, contact);
   const entry = sky.blocks[0]?.entry;
-  if (!entry) return sky.gaps.length ? "표고 미확인" + coverage(sky.trace) : "통과";
+  if (!entry) {
+    if (!sky.gaps.length) return `통과 · ${(sky.limit / 1000).toFixed(1)} km까지 검사`;
+    return (sky.gaps[0].m >= skyLimit(site) ? "기본 범위 통과 · 원거리 미확인" : "표고 미확인") + coverage(sky.trace);
+  }
   const { m } = entry;
   const where = Math.abs(m - site.distance) <= 30 ? "전경 부근" :
     m < site.distance ? "중간 지형" : "전경 뒤 지형";
@@ -68,7 +71,7 @@ export function centerSight(site, result, contact) {
 
 // 기울어진 사진에서는 같은 방위도 행마다 x가 다르다. 각 화소를 역투영해
 // 그 방향의 가장 가까운 가시 면만 칠하고, 자료 공백을 가로질러 잇지 않는다.
-export function silhouette(site, width, height, focal, lens) {
+export function silhouette(site, width, height, focal, lens, limitM) {
   const layer = document.createElement("canvas");
   layer.width = width;
   layer.height = height;
@@ -84,11 +87,11 @@ export function silhouette(site, width, height, focal, lens) {
   // 지형은 사진 한 열당 두 구간으로 방위를 나눈다. 이웃한 능선의 높이는 섞지 않는다.
   const count = Math.ceil(span) * (origin ? 1 : 2);
   const azimuths = Array.from({ length: count + 1 }, (_, i) => site.az + (2 * i / count - 1) * half / rad);
-  if (!origin && site.height.queueRays?.(site, azimuths)) {
+  if (!origin && site.height.queueRays?.(site, azimuths, limitM)) {
     return { layer, caption: "시선 방향 표고를 읽는 중", rays: [] };
   }
   const rays = azimuths.map(az => {
-    const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az);
+    const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az, limitM);
     return { az, ...ray };
   });
   const line = [159, 224, 213, 255], face = [39, 93, 99, 255], rear = [65, 119, 123, 255];
@@ -120,6 +123,7 @@ export function silhouette(site, width, height, focal, lens) {
   const known = rays.some(ray => ray.edges.length);
   const source = origin ? "3DBAG LoD2.2 지붕" : "국토지리원 DEM 능선";
   const caption = !known && !missing ? `${source} · 화각 내 표본 없음` :
-    source + (missing ? ` · ${known ? "일부" : "전체"} 높이 미확인(사선)` : "");
+    source + (missing ? ` · ${known ? "일부" : "전체"} 높이 미확인(사선)` : "") +
+    (rays.some(ray => ray.far) ? " · 원거리 능선 일부 미확인" : "");
   return { layer, caption, rays };
 }

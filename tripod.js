@@ -1,4 +1,4 @@
-import { alignment, sight, skyLimit } from "./alignment.js";
+import { alignment, centerTrace } from "./alignment.js";
 import { match, profile } from "./foreground.js";
 import { rangesBetween } from "./timeline.js";
 
@@ -27,11 +27,12 @@ export function compareHeight(plan, camera, times, positions) {
 // 구도가 어긋나거나 전경이 가려져 정렬 검사가 먼저 끝나도 천체 시선은 따로 확인한다.
 export function visibility(plan, camera, result) {
   const site = result.anchor ?? camera;
-  const sky = result.trace ?? result.skyTrace ?? (site.observer &&
-    sight(site, result.azimuth, result.altitude, skyLimit(site), result.overlap || plan.moonCriterion === "lower"));
+  const known = result.trace ?? result.skyTrace;
+  const { trace: sky, far } = known ? { trace: known, far: result.far } : site.observer ?
+    centerTrace(site, result.azimuth, result.altitude, result.overlap || plan.moonCriterion === "lower") : {};
   function state(trace) {
     if (!trace || trace.state === "자료 부족") return "미확인";
     return trace.range && trace.range !== trace.state ? `${trace.state} (${trace.range})` : trace.state;
   }
-  return `전경 ${state(site.trace)} · 천체 ${state(sky)}` + (site.uncertain ? " · 높이 불확실" : "");
+  return `전경 ${state(site.trace)} · 천체 ${state(sky)}` + (far ? " (원거리 미확인)" : "") + (site.uncertain ? " · 높이 불확실" : "");
 }

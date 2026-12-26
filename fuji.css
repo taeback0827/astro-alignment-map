@@ -41,13 +41,14 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #survey .timeline { min-width: 0; }
 #minute { height: 44px; }
 .legend span[hidden] { display: none; }
-#grid button::before, .legend :is(.match, .mismatch, .blocked, .building, .unknown, .outside)::before {
+#grid button::before, .legend :is(.match, .far, .mismatch, .blocked, .building, .unknown, .outside)::before {
   content: ""; width: 12px; height: 12px; border: 1px solid #465f62; border-radius: 50%; background: #fff;
 }
 #grid button:hover::before { outline: 1px solid #153a40; outline-offset: 2px; }
 #grid [aria-pressed="true"]::before { outline: 3px solid #97380a; outline-offset: 2px; }
 #grid .match::before, .legend .match::before { background: #00ceb9; border: 2px solid #00534e; }
 #grid .match::before { width: 55%; height: 55%; }
+#grid .far::before, .legend .far::before { background: linear-gradient(90deg, #00ceb9 50%, white 50%); border: 2px solid #00534e; }
 #grid .blocked::before, .legend .blocked::before { border-radius: 2px; background: #73504a; }
 #grid .building::before, .legend .building::before {
   border-radius: 2px; border-color: #284ba1;
@@ -237,6 +238,20 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .target { aspect-ratio: 1; box-sizing: border-box; border: 2px dashed white; background: #72efdc66; box-shadow: 0 0 0 1px #153a40; }
 .plane b { width: 7px; height: 7px; background: #fc6; border: 1px solid #102c40; }
 .plane .point { background: #6ff; width: 11px; height: 11px; }
+#focalRange {
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+#focalRange summary { cursor: pointer; font-weight: bold; padding-block: .75rem; }
+#focalRange .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); gap: .75rem; }
+#focalRange input[type=number] {
+  display: block; width: 100%; box-sizing: border-box; min-height: max(44px, 1.8em);
+  font: inherit; padding-inline: .5rem; color: inherit; background: inherit; border: 1px solid currentColor;
+}
+#focalRange fieldset { min-width: 0; margin-block: .75rem; }
+#focalRange fieldset label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin-inline-start: .75rem; }
+#focalRange input[type=checkbox] { flex: none; width: 20px; height: 20px; min-height: 0; }
+#focalRange p { margin: .5rem 0; }
 #comparison .placement {
   background: #eef7f6;
   padding: 12px;

@@ -1,4 +1,4 @@
-import { bodyPosition, sight, skyLimit } from "./alignment.js";
+import { bodyPosition, centerTrace } from "./alignment.js";
 
 const rad = Math.PI / 180;
 
@@ -21,7 +21,8 @@ export function skyConditions(site, time) {
     separation: angle(moon, center) / rad,
   };
   if (moon.altitude >= 0 && site.height) {
-    result.terrain = sight(site, moon.azimuth, moon.altitude, skyLimit(site), false).state;
+    const { trace, far } = centerTrace(site, moon.azimuth, moon.altitude, false);
+    result.terrain = far ? "원거리 미확인" : trace.state;
   }
   return result;
 }
@@ -159,7 +160,8 @@ export function skyPanel(panel, jump) {
     const { sun, moon, illuminated, separation, terrain } = sample(i);
     const value = (n, unit = "°") => Number.isFinite(n) ? n.toFixed(2) + unit : "미확인";
     const mask = terrain === "가림" ? "지형·건물 가림" :
-      terrain === "통과" ? "검사 범위 내 가림 없음" : "지형 미확인";
+      terrain === "통과" ? "검사 범위 내 가림 없음" :
+      terrain === "원거리 미확인" ? "기본 범위 내 가림 없음 · 원거리 지형 미확인" : "지형 미확인";
     const aligned = ranges.some(({ start, end }) => start <= i && i <= end);
     panel.querySelector("#skyTime").textContent =
       `${minutes[i].label} · ${site.height ? "촬영지" : "촬영지(입력 해발)"} 기준 · ${!site.observer ? "기하 미확인" : aligned ? "기하 정렬" : "기하 미정렬"}`;

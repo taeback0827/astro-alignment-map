@@ -214,7 +214,7 @@ test("분지의 앞턱과 먼 능선이 서로 다른 시선을 가린다", () =
   assert.equal(front.first.m, 300);
   assert.equal(sky.first.m, 900);
   assert.equal(sky.first.height, 80);
-  assert.equal(sky.limit, 15000);
+  assert.equal(sky.basicM, 15000);
   assert.ok(Math.abs(front.samples.at(-1).m - 1199.99) < 1e-6);
   const near = viewpoint({ ...plan, latitude: 300 * metre, elevationM: 20 }, 0, 0,
     lat => Math.abs(lat / metre - 300) < 0.001 ? 20 : 0);

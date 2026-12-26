@@ -10,6 +10,7 @@ const match = { state: "일치", error: 0, skyTrace: pass, fujiBuilding: pass };
 
 test("후지산 표본은 전경과 천체의 지형·건물 검사 네 가지가 모두 끝나야 통과한다", () => {
   assert.equal(fujiVerdict(site, match)[1], "passed");
+  assert.equal(fujiVerdict(site, { ...match, far: unknown })[1], "partial");
   for (const field of ["trace", "fujiBuilding"]) {
     assert.equal(fujiVerdict({ ...site, [field]: unknown }, match)[1], "missing");
   }
