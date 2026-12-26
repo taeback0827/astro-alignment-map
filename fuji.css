@@ -237,6 +237,20 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .target { aspect-ratio: 1; box-sizing: border-box; border: 2px dashed white; background: #72efdc66; box-shadow: 0 0 0 1px #153a40; }
 .plane b { width: 7px; height: 7px; background: #fc6; border: 1px solid #102c40; }
 .plane .point { background: #6ff; width: 11px; height: 11px; }
+#focalRange {
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+#focalRange summary { cursor: pointer; font-weight: bold; padding-block: .75rem; }
+#focalRange .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); gap: .75rem; }
+#focalRange input[type=number] {
+  display: block; width: 100%; box-sizing: border-box; min-height: max(44px, 1.8em);
+  font: inherit; padding-inline: .5rem; color: inherit; background: inherit; border: 1px solid currentColor;
+}
+#focalRange fieldset { min-width: 0; margin-block: .75rem; }
+#focalRange fieldset label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin-inline-start: .75rem; }
+#focalRange input[type=checkbox] { flex: none; width: 20px; height: 20px; min-height: 0; }
+#focalRange p { margin: .5rem 0; }
 #comparison .placement {
   background: #eef7f6;
   padding: 12px;

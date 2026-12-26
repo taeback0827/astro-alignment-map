@@ -2,6 +2,7 @@ import { moonTarget, terrainDepths } from "./alignment.js";
 import { centerLimits, framing } from "./alignment.mjs";
 import { photoDirection, project } from "./silhouette.js";
 import { eligibleVertex, containsEligible } from "./regions.js";
+import { rangePanel } from "./focal-range.js";
 
 const rad = Math.PI / 180;
 const round = value => Number(value.toFixed(7));
@@ -85,6 +86,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   let minute, active = 0, candidates = [];
   const scene = i => sceneAt(entries[i].key, minute, photos[i].querySelector("canvas"));
   const radius = () => scene(active).result.radiusDeg;
+  const range = rangePanel(form, plan, () => scene(active));
   const scale = () => unit.value === "deg" ? 1 : 2 * radius();
   const coordinates = ([lat, lon, z]) => `${lat.toFixed(6)}, ${lon.toFixed(6)} · ${z.toFixed(2)} m`;
   const current = plan.shape ? `기존 형상 · ${document.querySelector("#rule").selectedOptions[0].text}` :
@@ -111,6 +113,7 @@ export function placementEditor(dialog, entries, reopen, plan, sceneAt, apply) {
   function draw() {
     if (!Number.isFinite(radius())) active = photos.findIndex((_, i) => Number.isFinite(scene(i).result.radiusDeg));
     form.hidden = active < 0;
+    range();
     if (form.hidden) {
       active = 0;
       return;
