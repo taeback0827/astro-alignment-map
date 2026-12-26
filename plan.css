@@ -492,6 +492,12 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 .field-panel summary { display: list-item; cursor: pointer; font-weight: 700; padding-block: 10px; }
 .field-panel p { margin: 6px 0; color: var(--muted); font-size: .875rem; }
 .field-panel [role=status] { white-space: pre-line; font-variant-numeric: tabular-nums; }
+#recordForm select { width: auto; max-width: 100%; min-height: 44px; padding: 7px; font-size: .875rem; }
+#recordForm [hidden] { display: none; }
+.field-panel .dateFields label { max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+#recordForm [name=observation] { width: min(20em, 100%); }
+#recordHistory article { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--edge); white-space: pre-line; }
+#shootingRecords :is(#saveRecord, article button) { margin-top: 8px; }
 #geo.mark-field { cursor: crosshair; }
 #refraction { margin: 16px 0; line-height: 1.6; font-variant-numeric: tabular-nums; }
 #refraction summary { cursor: pointer; font-weight: bold; padding: 12px 0; }

@@ -11,6 +11,8 @@ const valid = ([lat,lon]) => Number.isFinite(lat) && Math.abs(lat)<=90 &&
 const ACQUISITION_MS = 60000;
 const FUTURE_MS = 5000;
 
+export { existingHeight, offset, valid };
+
 function offset(from,to,compass) {
   const {metres,bearing} = displacement(from,to);
   return metres < .05 ? "0 m" : `${compass(bearing)} ${metres.toFixed(1)} m`;

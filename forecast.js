@@ -1,5 +1,6 @@
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
 import { pointLabel } from "./points.js";
+import { shootingRecords } from "./shooting-records.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
@@ -236,7 +237,11 @@ export function showForecast(settings, useFujiData) {
       display, compass, roof, pack:fujiData?.pack
     });
     field = fieldCheck(L,map,fieldContext,pause);
-    disposeField = field.dispose;
+    const records = shootingRecords(fieldContext,pause);
+    disposeField = () => {
+      field.dispose();
+      records.reset();
+    };
     let evidence = [];
     evidenceInput(records => {
       evidence = records;
@@ -726,6 +731,7 @@ export function showForecast(settings, useFujiData) {
         else {
           drawSamples();
           field?.update();
+          records.update();
         }
       }).catch(error => {
         if (survey !== current) return;
@@ -763,7 +769,10 @@ export function showForecast(settings, useFujiData) {
       surveyProgress.textContent = "";
       info.textContent = "";
       if (fixed) pick(pin);
-      else field?.update();
+      else {
+        field?.update();
+        records.update();
+      }
       drawSamples();
     }
     cancelSurvey.onclick = () => {
@@ -1084,6 +1093,7 @@ export function showForecast(settings, useFujiData) {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
       field?.update();
+      records.update();
       if (!timer) announce();
     }
 

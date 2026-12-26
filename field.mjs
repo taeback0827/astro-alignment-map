@@ -70,7 +70,7 @@ export function evaluateTerrain(context, ll, time, height, tripod) {
   const site = viewpoint(context.terrainPlan, ll[0], ll[1], height, tripod);
   const result = alignment(context.terrainPlan, site, time);
   const [symbol, style, state] = context.sampleVerdict(site, result);
-  return { symbol, style, state, error: result.error };
+  return { symbol, style, state, error: result.error, result, eye: site.eye };
 }
 
 export function evaluateField(context, ll, time, height, tripod) {
