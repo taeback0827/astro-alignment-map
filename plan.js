@@ -4,9 +4,11 @@ import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
 import { drawTolerance, toleranceEditor } from "./placement.js";
 import { lastCard } from "./field-card.js";
-import { planFiles } from "./plan-file.js";
+import { copyShape, planFiles } from "./plan-file.js";
 import { setupFujiData } from "./fuji-data.js";
 import { summitPicker } from "./summit.js";
+import { setupEquipment } from "./equipment.js";
+import { pathsOf } from "./regions.js";
 
 const key = "shootingPlan";
 export let currentPlan;
@@ -79,6 +81,13 @@ export function readStored(candidate) {
       if (segment && (!Array.isArray(segment) || segment.length > 65 ||
           segment.some(p => !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)))) return null;
     }
+    // 기존 기기 저장본에는 출처·동점 규칙 등이 없을 수 있다. 새 경계 형식만
+    // 파일과 동일하게 검사하고 기기의 측정 메모·ID와 이전 형식은 그대로 둔다.
+    function checkRegions(shape) {
+      if (shape?.paths !== undefined || shape?.excludedEdges !== undefined ||
+          shape?.needsReselection !== undefined) copyShape(shape);
+    }
+    checkRegions(plan.shape);
     if (plan.options) {
       const { points, mode, editing, nextId } = plan.options;
       if (!Array.isArray(points) || points.length > 4 || !["single", "each"].includes(mode)
@@ -94,6 +103,7 @@ export function readStored(candidate) {
         || new Set(points.map(p => p.number)).size !== points.length
         || (points.length && !points.some(p => p.id === editing))
         || (mode === "single" && points.filter(p => p.active).length > 1)) return null;
+      for (const point of points) checkRegions(point.shape);
       if (plan.shape && !points.some(p => p.shape)) {
         const selected = points.filter(p => p.active);
         if (selected.length !== 1) return null;
@@ -200,7 +210,7 @@ if (form) {
   const library = setupLibrary();
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));
-  const fields = [...form.querySelectorAll("input, select:not([data-axes])")];
+  const fields = [...form.querySelectorAll("input[name], select[name]:not([data-axes])")];
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const position = document.querySelector("#framePosition");
@@ -229,6 +239,12 @@ if (form) {
       // 좌우 값은 공통 입력칸을 쓰지만 축별 계획에서는 별도 키로 복원한다.
       names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
+      const lens = ["sensorWidthMm", "sensorHeightMm", "focalLengthMm"];
+      // 상대 탭에서만 보정했더라도 계산값과 원래 장비를 섞지 않는다.
+      const grouped = base?.camera || draft.camera || latest?.camera;
+      if (!same(plan.camera, base?.camera) || (grouped && lens.some(key => changed.includes(key)))) {
+        changed.push("camera", ...lens.filter(key => !changed.includes(key)));
+      }
       if (changed.some(name => target.includes(name)) &&
           [base, draft, latest].some(item => item?.target === "custom")) {
         changed.push(...target.filter(name => !changed.includes(name)));
@@ -307,6 +323,7 @@ if (form) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
+  const equipment = setupEquipment(form, saved, update);
   const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update);
   // 정상부 선택기와 시간별 촬영지에서 같은 ZIP과 불러오기 상태를 공유
@@ -346,11 +363,17 @@ if (form) {
     const roof = option.foreground === "building";
     const type = shape.type === "area" ? (roof ? "지붕 면" : "정상부") : (roof ? "처마선" : "능선");
     const count = shape.vertices?.length ?? 0;
-    const segment = shape.rule === "segment" && shape.segment;
-    const fixed = segment ? segment.point : shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
+    const paths = pathsOf(shape);
+    const holeCount = paths.filter(path => path.role === "hole").length;
+    const partCount = paths.filter(path => path.role === "part").length;
+    const excludedCount = shape.excludedEdges?.length ?? 0;
+    const needs = shape.needsReselection === true;
+    const segment = !needs && shape.rule === "segment" && shape.segment;
+    const fixed = needs ? undefined :
+      segment ? segment.point : shape.rule === "fixed" && (shape.index === -1 ? shape.pin : shape.vertices?.[shape.index]);
     const describe = ([lat, lon, z]) => `${lat}°, ${lon}° · 해발 ${z} m`;
     const hasPoint = Array.isArray(fixed) && fixed.length === 3 && fixed.every(Number.isFinite);
-    const rule = {
+    const rule = needs ? "기준점 다시 선택 필요" : {
       fixed: `${shape.index === -1 ? "채택점" : `${shape.index + 1}번 꼭짓점`} 고정 · ${hasPoint ? describe(fixed) : "좌표 또는 높이 미확인"}`,
       segment: segment && `실제 선분 ${segment.start + 1}번 → ${segment.end + 1}번 · ${+(segment.ratio * 100).toFixed(5)}% · ${hasPoint ? describe(fixed) : "높이 미확인"}`,
       highest: `보이는 최고점 · 동점이면 ${shape.tie === "right" ? "오른쪽" : "왼쪽"}`,
@@ -358,11 +381,14 @@ if (form) {
       any: "구간 안 어디든",
     }[shape.rule];
     const incomplete = count < (shape.type === "area" ? 3 : 2);
-    document.querySelector("#shapeStatus").textContent = `${type} · 꼭짓점 ${count}개 · ${rule ?? "기준 미확인"}` +
+    document.querySelector("#shapeStatus").textContent = `${type} · 꼭짓점 ${count}개` +
+      (holeCount || partCount ? ` · 경로 ${paths.length}개(구멍 ${holeCount} · 분리 ${partCount})` : "") +
+      (excludedCount ? ` · 제외한 변 ${excludedCount}개` : "") +
+      ` · ${rule ?? "기준 미확인"}` +
       (incomplete ? " · 정렬 지도에서 꼭짓점을 더 지정하세요." : "");
     const point = hasPoint ? fixed : [option.latitude, option.longitude, option.elevationM];
     document.querySelector("#pointInfo").textContent =
-      `저장한 형상과 선택 규칙을 지우고 ${hasPoint ? segment ? "고정한 선분 위치" : "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
+      `저장한 형상과 선택 규칙을 지우고 ${!needs && hasPoint ? segment ? "고정한 선분 위치" : "고정한 꼭짓점" : "원래 단일 지점"}(${describe(point)})만 사용합니다.`;
     document.querySelector("#usePoint").onclick = () => {
       if (!currentPlan) {
         form.querySelector(":invalid")?.focus();
@@ -462,6 +488,9 @@ if (form) {
       error.textContent = `오류: ${reason}`;
       errors.push(`${field.labels[0].firstChild.textContent}: ${reason}`);
     }
+    const lensValues = equipment();
+    if (lensValues) Object.assign(plan, lensValues);
+    else if (!errors.length) errors.push("기록 영역의 가로·세로를 0.001 mm 이상, 센서 크기 이내로 입력하세요.");
     frame.hidden = errors.length > 0;
     hint.hidden = frame.hidden;
     position.textContent = "";
@@ -608,8 +637,8 @@ if (form) {
     };
   }
   vertical.onclick = () => {
-    const {sensorHeightMm, focalLengthMm} = form.elements;
-    const half = angle(sensorHeightMm.valueAsNumber / 2, focalLengthMm.valueAsNumber);
+    const lens = equipment();
+    const half = lens && angle(lens.sensorHeightMm / 2, lens.focalLengthMm);
     center(half > 0 ? Math.min(2, half * 0.7).toFixed(5) : 2);
   };
   form.addEventListener("submit", event => {

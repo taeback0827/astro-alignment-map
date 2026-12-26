@@ -1,19 +1,21 @@
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
-import { shootingRecords } from "./shooting-records.js";
-import { fieldCheck } from "./field.js";
 import { pointLabel } from "./points.js";
+import { shootingRecords } from "./shooting-records.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, terrain, viewpoint } from "./alignment.js";
+import { terrainSourceText } from "./terrain-sources.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
+import { refractionPanel } from "./refraction.js";
+import { fieldCheck } from "./field.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
 const compass = bearing => ["북쪽","북동쪽","동쪽","남동쪽","남쪽","남서쪽","서쪽","북서쪽"][Math.round(bearing/45)%8];
 const world = lon => lon >= -180 && lon < 180 ? lon : ((lon % 360 + 540) % 360) - 180;
-let savedCamera;
+let savedCamera, disposeField;
 const styles = [
   {color:"#006862", line:"실선"},
   {color:"#984206", line:"긴 파선", dashArray:"12 6"},
@@ -68,6 +70,8 @@ function drawGrid(L, map, grid) {
 export function showForecast(settings, useFujiData) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
+  disposeField?.();
+  disposeField = null;
   const selected = settings.options ? settings.options.points.filter(p => p.active) : [{ number: 1 }];
   if (!selected.length) throw new Error("계산할 전경을 체크하세요.");
   const minutes = localMinutes(settings.date,settings.timeZone);
@@ -124,7 +128,7 @@ export function showForecast(settings, useFujiData) {
   const clock = el("clock");
   clock.max = rows.length-1;
   let timer, pin, ring, tiles, map, ranges;
-  let survey, fixed, field, records;
+  let survey, fixed, field;
   const markers = [];
   const tolerance = plan.contactToleranceDeg;
   let terrainPlan;
@@ -173,8 +177,8 @@ export function showForecast(settings, useFujiData) {
   function close() {
     stopDates();
     pause();
-    field?.reset();
-    records?.reset();
+    disposeField?.();
+    disposeField = null;
     survey?.controller.abort();
     fujiData?.cancel();
     fujiData?.connect();
@@ -225,13 +229,19 @@ export function showForecast(settings, useFujiData) {
     const follow = on => el("track").setAttribute("aria-pressed",on);
     const tracking = () => el("track").getAttribute("aria-pressed")==="true";
     const index = () => Number(clock.value);
+    const samePin = (a,b) => a === b || (a && b && a[0] === b[0] && a[1] === b[1]);
     const fieldContext = () => ({
       pin, plan, model, terrainPlan, row:rows[index()], label:detail.label,
       survey:detail.visible && !form.hidden && survey?.sites ? survey : null,
-      sampleVerdict, display, compass
+      sampleVerdict: (site, result) => sampleVerdict(site, result, true),
+      display, compass, roof, pack:fujiData?.pack
     });
     field = fieldCheck(L,map,fieldContext,pause);
-    records = shootingRecords(fieldContext,pause);
+    const records = shootingRecords(fieldContext,pause);
+    disposeField = () => {
+      field.dispose();
+      records.reset();
+    };
     let evidence = [];
     evidenceInput(records => {
       evidence = records;
@@ -252,6 +262,7 @@ export function showForecast(settings, useFujiData) {
     }
     el("m31Sky").hidden = true;
     const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), stopAndGo);
+    const showRefraction = refractionPanel(pause);
     let skySite;
     const coordinates = el("coordinates");
     coordinates.onsubmit = event => {
@@ -402,7 +413,7 @@ export function showForecast(settings, useFujiData) {
     }
     function pick(ll, append = false, preferred = plan.date, refresh = false) {
       if (!refresh) pause();
-      if (ll !== pin) field.reset();
+      if (!samePin(ll, pin)) field?.reset();
       if (ll) {
         for (const result of results) {
           for (const day of result.days?.slice(append ? -1 : 0) ?? []) {
@@ -518,12 +529,13 @@ export function showForecast(settings, useFujiData) {
     function dot(ll,color,radius,fill,weight=2) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
     }
-    function sampleVerdict(site,result) {
+    function sampleVerdict(site,result,cacheOnly = false) {
       if (site.height.sourceAt) return fujiVerdict(site,result);
       if (result.error != null) return ["✓","passed","통과"];
       if (result.state.includes("가림")) return ["×","blocked",result.state];
       if (result.state==="반경 밖") return ["○","unchecked","미검사 · 반경 밖"];
-      if (!delft && site.ground===undefined) return ["○","unchecked","미검사 · 표고 요청 실패"];
+      if (!delft && site.ground===undefined)
+        return ["○","unchecked",cacheOnly ? "미검사 · 이미 읽은 표고 자료 없음" : "미검사 · 표고 요청 실패"];
       if (result.state==="자료 부족") return ["?","missing",result.state];
       if (result.state==="방향 불일치") return ["−","outside",`${result.state} · ${site.az.toFixed(3)}°`];
       return ["−","outside","구도 밖"];
@@ -624,9 +636,11 @@ export function showForecast(settings, useFujiData) {
       info.textContent = `${label} · 미검사 · 구역을 검사하거나 표본을 선택하세요.`;
       if (!survey) return;
       const packed = !!survey.dem?.sourceAt;
-      const dem = packed ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : "";
+      const source = packed ? "" : terrainSourceText(survey.dem);
+      const dem = packed ? " · 후지산 Z15 (5 m급 · 10 m급 보완)" : source ? ` · ${source}` : "";
       if (survey.failed) {
-        info.textContent = `${label}${dem} · 선택 구역 미검사 · ${survey.dem?.notice || "자료 요청 실패"} · 구역 검사를 다시 시도하세요.`;
+        info.textContent = `${label}${dem} · 선택 구역 미검사 · ${survey.dem?.notice || "자료 요청 실패"}` +
+          (survey.dem?.retry === false ? "" : " · 구역 검사를 다시 시도하세요.");
         return;
       }
       if (!survey.sites) {
@@ -645,12 +659,14 @@ export function showForecast(settings, useFujiData) {
         if (selected) fixedResult = inspectFujiSky(site,result);
         counts[style]++;
         checks.push({symbol,style,state,error:result.error});
+        const onlineCell = packed ? null : survey.dem?.cellSource?.(site.lat,site.lon);
         const heights = delft && roof.mode === "direct" ? basis : Number.isFinite(site.eye)
           ? `${survey.dem?.sourceAt ? survey.dem.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)} m + 지상 ${site.tripodM} m = 눈높이 해발 ${site.eye.toFixed(2)} m`
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · ${accessAt(evidence,ll,time).text} · ` +
           (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,selected ? fixedResult : result) +
-          coverage(site.trace) + coverage(result.trace ?? result.skyTrace);
+          coverage(site.trace) + coverage(result.trace ?? result.skyTrace) +
+          (onlineCell ? ` · 표고 출처 ${onlineCell.name} ${onlineCell.spacing}` : "");
         if (selected) {
           sampleDetail = description;
           if (detail.terrain) detail.terrain.textContent = `${symbol} ${state}`;
@@ -659,7 +675,7 @@ export function showForecast(settings, useFujiData) {
         if (!choice) {
           choice = document.createElement("button");
           choice.type = "button";
-          choice.onclick = () => pick(ll);
+          choice.onclick = () => { if (!field?.mark(ll)) pick(ll); };
           list.append(choice);
         }
         const reference = survey.reference?.site === site;
@@ -669,7 +685,7 @@ export function showForecast(settings, useFujiData) {
         if (zoomedOut) return;
         if (!markers[i]) {
           const icon = L.divIcon({className:"sample",iconSize:[18,18]});
-          const marker = L.marker(ll,{icon}).on("click",() => pick(ll)).addTo(samples);
+          const marker = L.marker(ll,{icon}).on("click",() => { if (!field?.mark(ll)) pick(ll); }).addTo(samples);
           markers[i] = marker.getElement();
           markers[i].addEventListener("keydown",event => {
             const step = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-11,ArrowDown:11}[event.key];
@@ -682,7 +698,7 @@ export function showForecast(settings, useFujiData) {
             if (event.key!=="Enter" && event.key!==" ") return;
             event.preventDefault();
             event.stopPropagation();
-            pick(ll);
+            if (!field?.mark(ll)) pick(ll);
           });
         }
         const node = markers[i];
@@ -712,7 +728,11 @@ export function showForecast(settings, useFujiData) {
         current.loading = undefined;
         if (current.reference) current.reference.rows = null;
         if (fixed) pick(pin,false,plan.date,true);
-        else drawSamples();
+        else {
+          drawSamples();
+          field?.update();
+          records.update();
+        }
       }).catch(error => {
         if (survey !== current) return;
         clearSurvey();
@@ -728,8 +748,8 @@ export function showForecast(settings, useFujiData) {
       const valid = lat.validity.valid && lon.validity.valid;
       el("runSurvey").disabled = !valid;
       el("areaHint").textContent = valid
-        ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다."
-        : `후지산 주변만 검사할 수 있습니다. 중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
+        ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다. 일본 국토지리원 지원 구역 밖은 미지원으로 표시합니다."
+        : `중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
       if (!valid) return;
       const center = [lat.valueAsNumber,lon.valueAsNumber];
       const points = surveyGrid((east,south) => samplePosition(...center,east,south),250);
@@ -749,7 +769,10 @@ export function showForecast(settings, useFujiData) {
       surveyProgress.textContent = "";
       info.textContent = "";
       if (fixed) pick(pin);
-      else { field.update(); records.update(); }
+      else {
+        field?.update();
+        records.update();
+      }
       drawSamples();
     }
     cancelSurvey.onclick = () => {
@@ -941,6 +964,7 @@ export function showForecast(settings, useFujiData) {
       clock.value = i;
       compareTrips(i);
       if (showSky) showSky(skySite, rows, ranges, i);
+      showRefraction({ ...plan, dateDirection: direction, contactToleranceDeg: terrainRule.contactToleranceDeg }, pin, rows, i);
       comparePin(i);
       const {label,sky,c,time} = rows[i];
       const sun = model.sunAltitude(time);
@@ -972,6 +996,7 @@ export function showForecast(settings, useFujiData) {
         L.circleMarker(display(other.c.ll), {color:"#245888", radius:7, fillOpacity:0.8,
           bubblingMouseEvents:false}).addTo(view).bindTooltip(`${day.plan.date} ${label}`)
           .on("click", () => {
+            if (field?.mark(other.c.ll)) return;
             showDay(day,day.rows.indexOf(other));
             pick(other.c.ll);
           });
@@ -1007,6 +1032,7 @@ export function showForecast(settings, useFujiData) {
           interactive:false,smoothFactor:0}).addTo(view);
         L.circleMarker(point,{color:"#92390c",radius:8,fillColor:"#ff9b34",fillOpacity:1,
           weight:3,bubblingMouseEvents:false}).addTo(view).on("click", () => {
+            if (field?.mark(row.c.ll)) return;
             select(item);
             pick(row.c.ll);
           });
@@ -1025,7 +1051,7 @@ export function showForecast(settings, useFujiData) {
         const {excluded,open,points,mid,metres,info,label} = section;
         const button = document.createElement("button");
         button.textContent = `${label} · ${Math.round(metres)} m · ${info}`;
-        button.onclick = () => pick(mid);
+        button.onclick = () => { if (!field?.mark(mid)) pick(mid); };
         paths.append(button);
         L.polyline(points.map(display), {
           className:excluded ? "access-excluded" : open ? "access-open" : "access-unknown",
@@ -1066,14 +1092,14 @@ export function showForecast(settings, useFujiData) {
       } else {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
-      field.update();
+      field?.update();
       records.update();
       if (!timer) announce();
     }
 
     map.on("click",e => {
       const ll = [e.latlng.lat,world(e.latlng.lng)];
-      if (!field.mark(ll)) pick(ll);
+      if (!field?.mark(ll)) pick(ll);
     });
     map.on("dragstart",() => follow(false));
     el("edit").onclick = close;
@@ -1094,7 +1120,7 @@ export function showForecast(settings, useFujiData) {
       else fit(points);
     };
     el("track").onclick = () => { if (tracking()) follow(false); else near(); };
-    el("fixCandidate").onclick = () => { if (here()) pick(here().ll); };
+    el("fixCandidate").onclick = () => { if (here() && !field?.mark(here().ll)) pick(here().ll); };
     el("unfix").onclick = () => pick(null);
     clock.oninput = () => stopAndGo(index());
     el("previous").onclick = () => stopAndGo(index()-1);
@@ -1118,7 +1144,7 @@ export function showForecast(settings, useFujiData) {
     function select(result) {
       if (result.button.getAttribute("aria-pressed")==="true") return;
       stopDates();
-      field.reset();
+      field?.reset();
       detail = result;
       ({ days, model, delft } = result);
       plan = days.find(day => day.plan.date === plan.date).plan;
@@ -1134,8 +1160,8 @@ export function showForecast(settings, useFujiData) {
       el("runSurvey").textContent = delft ? "구역 검사" : "이 구역 검사";
       toggle.hidden = !delft && (plan.foreground==="building" || plan.latitude<35 || plan.latitude>35.7 ||
         plan.longitude<138.4 || plan.longitude>139.1);
-      Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:35,max:35.7,value:35.345});
-      Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:138.4,max:139.1,value:138.85});
+      Object.assign(form.elements.lat, delft ? {min:51.996,max:52,value:startLat} : {min:-90,max:90,value:35.345});
+      Object.assign(form.elements.lon, delft ? {min:4.365,max:4.371,value:startLon} : {min:-180,max:180,value:138.85});
       el("fujiSource").hidden = delft;
       el("fujiData").hidden = delft;
       el("delftSource").hidden = !delft;

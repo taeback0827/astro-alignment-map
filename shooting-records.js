@@ -1,10 +1,29 @@
-import { localMinutes, targetLabel } from "./alignment.mjs";
-import { evaluate, fieldHeight, offset, scope, valid } from "./field.js";
+import { createSearch, localMinutes, targetLabel } from "./alignment.mjs";
+import { existingHeight, offset, valid } from "./field.js";
+import { evaluateTerrain } from "./field.mjs";
 
 const el = id => document.getElementById(id);
 const prefix = "shootingRecord.v1.";
 const coord = ll => ll.map(n => n.toFixed(6) + "°").join(", ");
 const angle = n => (Math.abs(n)<.0005 ? 0 : n).toFixed(3);
+
+function evaluate(context,ll,time,height,tripod,cameraM) {
+  if (!height) {
+    const model = cameraM == null ? context.model :
+      createSearch({...context.plan,cameraM,mode:"center",dateDirection:context.terrainPlan.dateDirection});
+    const result = model.inspect(model.sky(time),ll);
+    return {state:result?.matched ? "일치" : "구도 밖", result, eye:cameraM ?? context.plan.cameraM};
+  }
+  if (cameraM != null) height = Object.assign(height.bind(null),height,{cameraM});
+  const {style,state,result,eye} = evaluateTerrain(context,ll,time,height,tripod);
+  return {state:style === "passed" ? "통과" : state, result, eye};
+}
+
+function scope(height) {
+  if (!height) return "기하 추정 · 가림 미검사";
+  if (height.sourceAt) return "구도·지형·건물 검사";
+  return height.delft ? "델프트 구도·가림 검사" : "구도·지형 검사 · 건물 미확인";
+}
 
 function actualTime(fields, zone) {
   if (!zone) return null;
@@ -120,7 +139,8 @@ export function shootingRecords(context,pause) {
     const source = fields.source.value.trim(), observation = fields.observation.value.trim();
     const zone = fields.zone.value === "plan" ? plan.timeZone : fields.zone.value;
     const tripod = fields.heightMode.value === "tripod", height = fields.heightM.valueAsNumber;
-    const dem = fieldHeight(survey);
+    const heightData = survey?.height ?? survey?.dem;
+    const dem = heightData && !heightData.sourceAt && !heightData.delft ? existingHeight(heightData) : heightData;
     try {
       if (!valid(ll) || !source || !Number.isFinite(height)) throw new Error("좌표·높이·입력 근거를 확인하세요.");
       if (tripod && height<=0) throw new Error("지상 높이는 0 m보다 크게 입력하세요.");

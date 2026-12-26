@@ -266,7 +266,7 @@
           <legend>카메라</legend>
           <label>센서 가로 (mm)<input name="sensorWidthMm" type="number" required min="0.001" step="any" value="36"></label>
           <label>센서 세로 (mm)<input name="sensorHeightMm" type="number" required min="0.001" step="any" value="24"></label>
-          <label>초점거리 (mm)<input name="focalLengthMm" type="number" required min="0.001" step="any" value="200"></label>
+          <label>실제 초점거리 (mm)<input name="focalLengthMm" type="number" required min="0.001" step="any" value="200"></label>
           <label>카메라 기울기 (°)<input name="rollDeg" type="number" required min="-180" max="180" step="any" value="0"></label>
           <div class="tools">
             <button type="button" data-roll="0">가로 0°</button>
@@ -274,6 +274,46 @@
             <button type="button" data-roll="-90">세로 −90°</button>
           </div>
           <p class="hint">카메라 뒤에서 볼 때 시계 방향은 +, 반시계 방향은 −입니다. 사진 속 장면은 반대로 회전합니다.</p>
+          <div id="lensSummary" class="hint"></div>
+          <details id="equipment">
+            <summary>기록 영역·35 mm 환산·내 장비</summary>
+            <label>기록 영역<select id="recordArea">
+              <option value="full">센서 전체</option>
+              <option value="crop">중앙 잘라 쓰기</option>
+            </select></label>
+            <div class="lensPair" id="cropSize" hidden>
+              <label>기록 가로 (mm)<input id="cropWidth" type="number" min="0.001" step="any"></label>
+              <label>기록 세로 (mm)<input id="cropHeight" type="number" min="0.001" step="any"></label>
+            </div>
+            <p class="hint">36 × 24 mm와 기록 영역의 대각선 길이로 환산합니다. 화면비가 다르면 가로·세로 화각은 다릅니다.</p>
+            <div class="lensPair">
+              <label>35 mm 환산값 (mm)<input id="equivalent" type="number" min="0.001" step="any"></label>
+              <button type="button" id="convertLens">실제 초점거리로 변환</button>
+            </div>
+            <details>
+              <summary>실측한 폭으로 화각 비교</summary>
+              <div class="lensPair">
+                <label>기준 거리 (m)<input id="referenceDistance" type="number" min="0" step="any"></label>
+                <label>화면 전체 폭 (m)<input id="referenceWidth" type="number" min="0" step="any"></label>
+              </div>
+              <p id="measuredAngle" class="hint" role="status"></p>
+              <div class="tools">
+                <button type="button" id="applyMeasured" disabled>보정 화각 적용</button>
+                <button type="button" id="resetMeasured" hidden>보정 해제</button>
+              </div>
+            </details>
+            <label>장비 이름<input id="equipmentName" maxlength="60" placeholder="예: 망원 200 mm"></label>
+            <div class="tools">
+              <button type="button" id="saveEquipment">새 조합 저장</button>
+              <button type="button" id="updateEquipment">선택한 조합 수정</button>
+            </div>
+            <label>이 브라우저의 장비<select id="equipmentList"></select></label>
+            <div class="tools">
+              <button type="button" id="useEquipment">계획에 적용</button>
+              <button type="button" id="deleteEquipment">조합 삭제</button>
+            </div>
+            <p id="equipmentStatus" role="status" class="hint"></p>
+          </details>
         </fieldset>
       </div>
       <section>
@@ -407,6 +447,21 @@
         <small>기하 추정만 비교합니다. 대표점 간 직선거리는 필수 이동량이나 보행 경로가 아닙니다.</small>
       </div>
       <p id="pinText"></p>
+      <details id="refraction" hidden>
+        <summary>고정 위치에서 달의 대기 굴절 비교</summary>
+        <p class="hint">지도는 무굴절 그대로입니다. 카메라 해발 기준으로 선택 시각 전후 5분을 비교합니다. 지형·건물 가림과 지표 시선 굴절은 검사하지 않습니다.</p>
+        <label>비교 기준<select id="refractionRule">
+          <option value="center">계획의 달 중심 간격</option>
+          <option value="lower">달 아래 끝과 전경점 접촉</option>
+        </select></label>
+        <div class="tools">
+          <label>기압 (hPa)<input type="number" id="airPressure" min="300" max="1100" step="any" value="1010" required></label>
+          <label>기온 (°C)<input type="number" id="airTemperature" min="-80" max="60" step="any" value="10" required></label>
+          <button type="button" id="compareRefraction">두 시간대 비교</button>
+        </div>
+        <p class="hint">Saemundsson 근사 · 무굴절 고도 0~15°, 기압 300~1100 hPa, 기온 −80~60 °C. 기본값은 1010 hPa, 10 °C입니다. 중심만 올리고 원반 변형은 계산하지 않습니다.</p>
+        <div id="refractionResult" role="status"></div>
+      </details>
       <ul id="verdicts"></ul>
       <div id="candidate"></div>
       <div id="forecastStatus" role="status"></div>
@@ -417,7 +472,7 @@
       </div>
       <details id="fieldCheck" class="field-panel" hidden>
         <summary>현장에서 고정 위치와 비교</summary>
-        <p>기기 위치는 요청할 때 한 번만 읽습니다. 앱에서 위치를 저장하거나 전송하지 않습니다. 닫으면 현장 위치를 지웁니다.</p>
+        <p>기기 위치는 요청할 때 한 번만 읽습니다. 취득 시각·시간대와 정확도를 표시하며 앱에서 위치를 저장하거나 전송하지 않습니다. 닫으면 현장 위치를 지웁니다.</p>
         <div class="tools">
           <button id="locateOnce" type="button">현재 위치 한 번 확인</button>
           <button id="markField" type="button" aria-pressed="false">지도에서 현장 위치 지정</button>
@@ -475,10 +530,10 @@
           <p id="areaHint" role="status"></p>
         </div>
         <div class="tools">
-          <label>중심 위도 <input type="number" name="lat" min="35" max="35.7" step="any" required value="35.345"></label>
-          <label>경도 <input type="number" name="lon" min="138.4" max="139.1" step="any" required value="138.85"></label>
+          <label>중심 위도 <input type="number" name="lat" min="-90" max="90" step="any" required value="35.345"></label>
+          <label>경도 <input type="number" name="lon" min="-180" max="180" step="any" required value="138.85"></label>
           <button id="runSurvey" type="submit">구역 검사</button>
-          <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공</span>
+          <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택 (DEM5A 5 m → Z11 약 60 m 대체 · 지원 구역 밖은 미지원)</span>
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
         <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>

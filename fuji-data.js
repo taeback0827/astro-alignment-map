@@ -59,7 +59,7 @@ export function setupFujiData(container, change, move) {
   let preferenceValue;
   try { preferenceValue = localStorage.getItem(preference); } catch { /* 저장 제한 */ }
   function display() {
-    get("summary span").textContent = active ? "5 m급 · 10 m급 보완 · 건물 포함" : "온라인 Z11 · 자료 변경";
+    get("summary span").textContent = active ? "5 m급 · 10 m급 보완 · 건물 포함" : "온라인 GSI · 자료 자동 선택";
     zones.hidden = !active || !move;
     zones.replaceChildren();
     for (const zone of zones.hidden ? [] : active.zones) {
@@ -70,7 +70,7 @@ export function setupFujiData(container, change, move) {
       zones.append(button);
     }
     toggle.hidden = !cached;
-    toggle.textContent = active ? "온라인 Z11 사용" : "고해상도 사용";
+    toggle.textContent = active ? "온라인 자료 사용" : "고해상도 사용";
     reset.hidden = !cached?.saved && !preferenceValue;
   }
   function progress(text, value) {

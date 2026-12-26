@@ -31,8 +31,8 @@
     <details id="fujiData" hidden></details>
     <section id="survey" hidden>
       <form>
-        <label>중심 위도 <input required type="number" name="lat" min="35" max="35.7" step="any" value="35.345"></label>
-        <label>경도 <input required type="number" name="lon" min="138.4" max="139.1" step="any" value="138.85"></label>
+        <label>중심 위도 <input required type="number" name="lat" min="-90" max="90" step="any" value="35.345"></label>
+        <label>경도 <input required type="number" name="lon" min="-180" max="180" step="any" value="138.85"></label>
         <button>구역 이동</button>
         <label>탐색 시간대 <select id="period"></select></label>
         <label id="moon-rule" hidden>달 판정
@@ -85,9 +85,17 @@
           <button id="undo" disabled>되돌리기</button>
         </div>
         <div id="drawing" hidden>
+          <div class="tools" id="pathTools">
+            <label>편집 경로 <select id="pathSelect"></select></label>
+            <button id="addHole" type="button">구멍 추가</button>
+            <button id="addPart" type="button">분리 부분 추가</button>
+            <button id="removePath" type="button" disabled>선택 경로 삭제</button>
+          </div>
+          <p id="pathState" role="status"></p>
           <div class="tools">
             <label>지도 클릭 <select id="vertex"></select></label>
             <button id="deleteVertex" disabled>선택한 점 삭제</button>
+            <button id="pickPin" type="button" aria-pressed="false">고정점 지도에서 선택</button>
           </div>
           <dialog id="pinDelete" aria-labelledby="deleteTitle">
             <p id="deleteTitle"></p>
@@ -127,6 +135,7 @@
             <label>실제 선분 <select id="edge"></select></label>
             <button id="insertVertex" disabled>중간점 삽입</button>
             <button id="reverseEdge" hidden>방향 바꾸기</button>
+            <button id="toggleEdge" type="button" disabled>선택한 변 제외</button>
           </div>
           <div id="segmentEditor" hidden>
             <div class="tools">
@@ -142,7 +151,7 @@
             <button id="near">전경 확대</button><button id="all">촬영지 함께 보기</button>
             <label><input type="checkbox" id="base"> 도로 지도 (온라인)</label>
           </div>
-          <p>주황선은 전경, 노란 점은 선택한 기준점입니다. 촬영 표본은 청록이 일치, 갈색이 가림, 파랑이 후지산 건물 가림, 회색이 자료 부족입니다. 검은 테두리는 고정 위치, 점선은 높이가 불확실한 표본입니다.</p>
+          <p>주황선은 전경, 노란 점은 선택한 기준점입니다. 구멍은 보라색 점선, 분리된 부분은 각각 따로 닫히며 경로 사이를 잇지 않습니다. 제외한 변은 회색 점선으로 남고 계산에서만 빠집니다. 구멍 안쪽은 선택 대상에서 빠지지만 처마와 바깥 경계는 고를 수 있습니다. 촬영 표본은 청록이 일치, 갈색이 가림, 파랑이 후지산 건물 가림, 회색이 자료 부족입니다. 검은 테두리는 고정 위치, 점선은 높이가 불확실한 표본입니다.</p>
           <section id="ridgeSuggestions" hidden aria-label="능선 기준점 추천">
             <div class="tools">
               <strong>봉우리와 안부</strong>
@@ -210,6 +219,7 @@
         <span class="match">후보</span><span class="mismatch">구도 밖</span>
         <span class="blocked">가림</span><span class="building" hidden>건물 가림</span><span class="unknown">미확인</span>
         <span class="boundary">경계 · 통과와 가림 모두 가능</span>
+        <span class="excluded">제외한 변</span>
         <span class="outside">반경 밖</span><span class="deck">고정 위치</span>
       </div>
       <div class="controls">
@@ -273,6 +283,7 @@
           <div></div>
         </details>
         <section id="outline" hidden>
+          <p id="selectionState" role="status"></p>
           <div class="tools">
             <label>기준 <select id="rule">
               <option value="fixed">특정 꼭짓점 고정</option><option value="highest">보이는 최고점</option>
@@ -294,6 +305,14 @@
           <strong id="depthLabel" hidden></strong>
           <span id="groundMark" hidden></span>
           <span id="skyMark" hidden></span>
+          <span id="secondaryAMark" class="secondary-mark" hidden aria-hidden="true"></span>
+          <span id="secondaryBMark" class="secondary-mark" hidden aria-hidden="true"></span>
+        </div>
+        <div id="secondaryPhoto" hidden>
+          <div class="tools">
+            <label>고정 사진의 두 번째 전경 <select id="secondaryPoint" aria-describedby="secondaryResult"></select></label>
+          </div>
+          <p id="secondaryResult" role="status"></p>
         </div>
         <p id="fixedCaption" hidden></p>
         <button id="editPhoto" hidden>눈높이 사진에서 달 배치</button>
@@ -302,8 +321,41 @@
           <p>예상 사진을 누르면 가까운 표면부터 표시합니다. 지도에서는 지면을, 단면에서는 지형선의 표본이나 교차 번호를 누르세요.</p>
           <div class="tools">
             <button id="centerRay">사진 중심 보기</button>
+            <button id="fieldOpen" aria-expanded="false" aria-controls="fieldPanel">현장 사진 맞추기</button>
             <button id="depthBase" aria-pressed="false">배경 지도</button>
           </div>
+          <section id="fieldPanel" hidden aria-labelledby="fieldTitle">
+            <div class="tools">
+              <h4 id="fieldTitle">현장 사진 맞추기</h4>
+              <button id="fieldClose">사진 닫기</button>
+            </div>
+            <p id="fieldSite"></p>
+            <label><input type="checkbox" id="fieldOriginal"> 이 위치와 화각으로 찍은 자르지 않은 원본입니다.</label>
+            <label>이 기기에서만 열기 · JPEG 또는 PNG
+              <input id="fieldFile" type="file" accept="image/jpeg,image/png" disabled>
+            </label>
+            <div id="fieldEditor" hidden>
+              <p>사진을 누른 뒤 아래 지도에서 같은 지점을 누르거나 위경도와 해발을 입력하세요. 사진 중심의 상하·좌우에 걸쳐 네 점 이상을 등록하고 다른 한 점으로 검사하세요.</p>
+              <canvas id="fieldCanvas" aria-label="현장 사진과 기준점, 예상 지형 윤곽. 아래 원본 좌표로도 선택할 수 있습니다."></canvas>
+              <p id="fieldOutline"></p>
+              <div class="fieldInputs">
+                <label>왼쪽부터 (px)<input id="fieldX" type="number" step="any" min="0" required></label>
+                <label>위부터 (px)<input id="fieldY" type="number" step="any" min="0" required></label>
+                <label>위도 (°)<input id="fieldLat" type="number" step="any" min="-90" max="90" required></label>
+                <label>경도 (°)<input id="fieldLon" type="number" step="any" min="-180" max="180" required></label>
+                <label>해발 (m)<input id="fieldElevation" type="number" step="any" min="-500" max="10000" required></label>
+              </div>
+              <div class="tools">
+                <button id="fieldAdd">기준점 추가</button>
+                <button id="fieldUndo" disabled>마지막 점 삭제</button>
+                <button id="fieldCheck" disabled>별도 지점 검사</button>
+                <button id="fieldInspect" disabled>입력한 좌표의 후보 보기</button>
+              </div>
+            </div>
+            <p id="fieldStatus" role="status"></p>
+            <p id="fieldResult" role="status"></p>
+            <ol id="fieldPairs"></ol>
+          </section>
           <div id="depthMap" aria-label="촬영지와 전경 교차점 지도"></div>
           <div id="depthPlot" hidden>
             <canvas width="960" height="280" aria-label="촬영지부터의 거리와 해발, 주황색 시선"></canvas>
@@ -361,7 +413,7 @@
         </section>
       </section>
       <p>후지산에서는 후보가 없어도 네 모서리 안쪽을 다시 탐색할 수 있습니다. 1분 간격 · 대기 굴절 제외 · 현장 접근 별도 판정, 밝기 및 날씨 미확인</p>
-      <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 가공 ·
+      <p><a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택(지원 구역 밖은 미지원) ·
         <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine 2.1.19</a></p>
     </section>
     <template id="moonEditor">

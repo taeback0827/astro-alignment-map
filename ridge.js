@@ -1,6 +1,6 @@
 import { pixel } from "./alignment.js";
+import { pathsOf, eligibleVertex, strictlyInsideRing } from "./regions.js";
 
-// 능선은 그린 순서, 윤곽은 화면 왼쪽부터 검사한다. 결측 양쪽은 잇지 않는다.
 function turns(samples, high, low, closed = false) {
   const result = [];
   if (closed) {
@@ -24,13 +24,25 @@ function turns(samples, high, low, closed = false) {
 }
 
 export function outlineSuggestions(columns) {
-  return turns(columns.map(({ top }) => ({
-    value: top.foreground === "통과" ? Math.round(top.alt * 1e8) / 1e8 : null,
-    point: top.point && [top.point.latitude, top.point.longitude, top.point.z],
-  })), "윤곽 높은 곳", "윤곽 낮은 곳");
+  const samples = [];
+  let previous;
+  for (const column of columns) {
+    const { top } = column;
+    const component = top?.component ?? column.component;
+    const current = top && top.foreground === "통과" && !top.empty && top.eligible !== false ? component : undefined;
+    if (samples.length && (previous !== current || (current === null && previous !== undefined))) {
+      samples.push({ value: null, point: null });
+    }
+    samples.push({
+      value: top && top.foreground === "통과" && !top.empty && top.eligible !== false
+        && Number.isFinite(top.alt) && top.point ? Math.round(top.alt * 1e8) / 1e8 : null,
+      point: top?.point && [top.point.latitude, top.point.longitude, top.point.z],
+    });
+    previous = current;
+  }
+  return turns(samples, "윤곽 높은 곳", "윤곽 낮은 곳");
 }
 
-// 위경도 직선의 셀별 내부 표본. 경선과 위선이 동시에 만나는 모서리는 한 번만 처리
 export function interiorFractions(a, b, zoom) {
   const [x0, y0] = pixel(...a, zoom), [x1, y1] = pixel(...b, zoom);
   const count = Math.abs(x1 - x0) + Math.abs(y1 - y0);
@@ -54,8 +66,7 @@ export function interiorFractions(a, b, zoom) {
   return fractions;
 }
 
-// 면은 경계선이 아닌 내부 표고 셀 중심에서 검사한다.
-function surface(vertices, height) {
+function surface(vertices, height, holeRings = []) {
   const zoom = height.zoom ?? 11;
   const corners = vertices.map(([lat, lon]) => pixel(lat, lon, zoom));
   const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
@@ -67,14 +78,9 @@ function surface(vertices, height) {
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / width))) * 180 / Math.PI;
     for (let x = Math.min(...xs); x <= Math.max(...xs); x++) {
       const lon = (x + 0.5) * 360 / width - 180;
-      let inside = false;
-      let prev = vertices.at(-1);
-      for (const p of vertices) {
-        if ((prev[0] > lat) !== (p[0] > lat) &&
-            lon < prev[1] + (lat - prev[0]) * (p[1] - prev[1]) / (p[0] - prev[0])) inside = !inside;
-        prev = p;
-      }
-      if (inside) cells.set(y * width + x, [lat, lon, height(lat, lon)]);
+      if (!strictlyInsideRing([lat, lon], vertices)) continue;
+      if (holeRings.some(ring => strictlyInsideRing([lat, lon], ring))) continue;
+      cells.set(y * width + x, [lat, lon, height(lat, lon)]);
     }
   }
   const offsets = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
@@ -94,7 +100,6 @@ function surface(vertices, height) {
       }
     }
     if (!complete || !lower) continue;
-    // 안부 양쪽의 높은 이웃은 평탄부 둘레에서 서로 이어지지 않는다.
     let groups = 0;
     for (const start of higher) {
       groups++;
@@ -117,26 +122,56 @@ function surface(vertices, height) {
 export function terrainSuggestions(shape, height) {
   const area = shape.type === "area";
   if (shape.vertices.length < (area ? 3 : 2)) return { result: [], missing: true };
-  if (area && shape.source === "dem") return surface(shape.vertices, height);
-  const samples = [];
-  for (const [i, p] of shape.vertices.entries()) {
-    const prev = shape.vertices[i - 1];
-    if (prev && shape.source === "dem") {
-      const steps = Math.ceil(Math.hypot(p[0] - prev[0],
-        (p[1] - prev[1]) * Math.cos(p[0] * Math.PI / 180)) * 111195 / 30);
-      const fractions = height.zoom === 15 ? interiorFractions(prev.slice(0, 2), p.slice(0, 2), height.zoom)
-        : Array.from({ length: steps - 1 }, (_, j) => (j + 1) / steps);
-      if (!fractions) return { result: [], missing: true };
-      for (const t of fractions) {
-        const lat = prev[0] + (p[0] - prev[0]) * t;
-        const lon = prev[1] + (p[1] - prev[1]) * t;
-        const value = height(lat, lon);
-        samples.push({ point: [lat, lon, value], value });
-      }
+  const paths = pathsOf(shape);
+  if (area && shape.source === "dem") {
+    const result = [];
+    let missing = false;
+    for (const [i, path] of paths.entries()) {
+      if (path.role === "hole") continue;
+      const ring = shape.vertices.slice(path.start, path.end);
+      const holes = [];
+      for (let j = i + 1; paths[j]?.role === "hole"; j++)
+        holes.push(shape.vertices.slice(paths[j].start, paths[j].end));
+      const part = surface(ring, height, holes);
+      result.push(...part.result);
+      missing ||= part.missing;
     }
-    const point = shape.source === "dem" && height.zoom === 15 && !shape.vertexData?.[i]?.correction
-      ? [p[0], p[1], height(p[0], p[1])] : p;
-    samples.push({ point, value: point[2] });
+    return { result, missing };
   }
-  return { result: turns(samples, "봉우리", "안부", area), missing: samples.some(s => !Number.isFinite(s.value)) };
+  const result = [];
+  let missing = false;
+  const excluded = new Set(shape.excludedEdges);
+  for (const path of paths) {
+    const samples = [];
+    const count = path.end - path.start;
+    for (let i = 0; i < count; i++) {
+      const index = path.start + i;
+      const p = shape.vertices[index];
+      const prevIndex = i > 0 ? index - 1 : -1;
+      if (i > 0 && excluded.has(prevIndex)) {
+        samples.push({ value: null });
+      } else if (i > 0 && shape.source === "dem") {
+        const prev = shape.vertices[prevIndex];
+        const steps = Math.ceil(Math.hypot(p[0] - prev[0],
+          (p[1] - prev[1]) * Math.cos(p[0] * Math.PI / 180)) * 111195 / 30);
+        const fractions = height.zoom === 15 ? interiorFractions(prev.slice(0, 2), p.slice(0, 2), height.zoom)
+          : Array.from({ length: steps - 1 }, (_, j) => (j + 1) / steps);
+        if (!fractions) return { result: [], missing: true };
+        for (const t of fractions) {
+          const lat = prev[0] + (p[0] - prev[0]) * t;
+          const lon = prev[1] + (p[1] - prev[1]) * t;
+          const value = height(lat, lon);
+          samples.push({ point: [lat, lon, value], value });
+          if (!Number.isFinite(value)) missing = true;
+        }
+      }
+      const point = shape.source === "dem" && height.zoom === 15 && !shape.vertexData?.[index]?.correction
+        ? [p[0], p[1], height(p[0], p[1])] : p;
+      samples.push({ point, value: eligibleVertex(shape, index) ? point[2] : null });
+      if (!Number.isFinite(point[2])) missing = true;
+    }
+    if (area && excluded.has(path.end - 1)) samples.push({ value: null });
+    result.push(...turns(samples, "봉우리", "안부", area));
+  }
+  return { result, missing };
 }

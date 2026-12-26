@@ -189,6 +189,15 @@ input, select {
   gap: 16px;
 }
 #plan fieldset > :is(.tools, .hint, .zone) { grid-column: 1 / -1; margin: 0; }
+#equipment { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+#equipment summary { cursor: pointer; padding: 12px 0; font-weight: bold; }
+#equipment label { display: block; margin-top: 12px; }
+#equipment .lensPair:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  gap: 12px;
+}
 #plan label { min-width: 0; }
 #plan label :is(input, select) { display: block; margin-top: 8px; }
 #plan .zone .hint { display: block; color: #415c60; margin: 4px 0; }
@@ -490,7 +499,11 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
 #recordHistory article { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--edge); white-space: pre-line; }
 #shootingRecords :is(#saveRecord, article button) { margin-top: 8px; }
 #geo.mark-field { cursor: crosshair; }
-#geo.mark-field .leaflet-interactive { pointer-events: none; }
+#refraction { margin: 16px 0; line-height: 1.6; font-variant-numeric: tabular-nums; }
+#refraction summary { cursor: pointer; font-weight: bold; padding: 12px 0; }
+#refraction .tools { align-items: end; }
+#refraction .tools label { flex: 1 1 8rem; min-width: 0; }
+#refraction :is(input, select) { display: block; margin-top: 4px; min-height: 44px; }
 #timeStep { width: auto; min-height: 44px; font-size: 1rem; }
 #timeComparison { margin-top: 12px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 #timeRows { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }

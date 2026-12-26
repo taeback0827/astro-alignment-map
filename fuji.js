@@ -4,12 +4,14 @@ import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
+import { terrainSourceDetail, terrainSourceText } from "./terrain-sources.js";
 import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
 import { shapeMap } from "./shape-map.js";
+import { pathsOf, eligibleVertex, containsEligible } from "./regions.js";
 import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
 import { centerSight, project, silhouette } from "./silhouette.js";
@@ -17,6 +19,7 @@ import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
 import { fujiVerdict, inspectFujiSky, setupFujiData } from "./fuji-data.js";
+import { secondaryForeground } from "./secondary.js";
 
 const $ = selector => document.querySelector(selector);
 
@@ -37,7 +40,26 @@ const period = $("#period");
 const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
+const secondaryPanel = $("#secondaryPhoto");
+const secondarySelect = $("#secondaryPoint");
+const secondaryResult = $("#secondaryResult");
+const secondaryAMark = $("#secondaryAMark");
+const secondaryBMark = $("#secondaryBMark");
 lastCard(readPlan);
+
+// 형상 후보는 두 번째 전경의 단일 위치를 정의하지 않으므로 제외한다.
+function secondarySupported(point) {
+  return !point?.shape;
+}
+
+function clearSecondary() {
+  secondaryResult.replaceChildren();
+  secondaryAMark.hidden = secondaryBMark.hidden = true;
+  secondaryAMark.removeAttribute("style");
+  secondaryBMark.removeAttribute("style");
+  secondaryBMark.removeAttribute("data-state");
+  secondaryAMark.title = secondaryBMark.title = "";
+}
 window.addEventListener("storage", () => lastCard(readPlan));
 
 function obstruction({ shapeBlock, blocks, gaps, first }) {
@@ -148,6 +170,14 @@ async function load() {
     summary.textContent = "천문 계산 자료를 불러오지 못했습니다. 연결을 확인하세요.";
     return;
   }
+  function fillSecondaryOptions() {
+    const alternatives = (plan.options?.points ?? []).filter(point =>
+      point.id !== option?.id && secondarySupported(point));
+    secondarySelect.replaceChildren(new Option("사용 안 함", ""),
+      ...alternatives.map(point => new Option(`${pointLabel(point)} · ID ${point.id}`, point.id)));
+    secondaryPanel.hidden = true;
+  }
+  fillSecondaryOptions();
   let day = localMinutes(plan.date, plan.timeZone);
   let searchPlan = plan;
   const target = targetLabel(plan);
@@ -157,6 +187,7 @@ async function load() {
     const limits = centerLimits(plan);
     const shape = plan.shape;
     const reference = !shape ? `전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m`
+      : shape.needsReselection ? "전경 기준점 다시 선택 필요"
       : shape.rule === "fixed" && shape.index === -1 ? "전경 채택점 고정"
       : shape.rule === "fixed" ? `전경 ${shape.vertices[shape.index] ? (shape.index + 1) + "번 꼭짓점 고정" : "지정 중"}`
       : shape.rule === "segment" ? `전경 실제 선분 ${shape.segment.start + 1}번 → ${shape.segment.end + 1}번 · ${+(shape.segment.ratio * 100).toFixed(5)}% 고정`
@@ -164,7 +195,14 @@ async function load() {
     summary.textContent = (option ? `${pointLabel(option)} · ` : "") +
       `${plan.date} · ${zoneLabel(plan.timeZone, day[0]?.time ?? new Date(plan.date))} · ${target} ${framing} · ${plan.focalLengthMm} mm · ` +
       `오른쪽 ${plan.offsetXDeg}° / 위 ${plan.offsetYDeg}° (좌우 ±${limits.x}° · 상하 ±${limits.y}°) · ` +
-      `${reference} · 반경 ${plan.radiusKm} km`;
+      `${reference} · 반경 ${plan.radiusKm} km` +
+      (shape ? (() => {
+        const paths = pathsOf(shape);
+        const holes = paths.filter(path => path.role === "hole").length;
+        const parts = paths.filter(path => path.role === "part").length;
+        return (holes || parts ? ` · 경로 ${paths.length}개(구멍 ${holes} · 분리 ${parts})` : "") +
+          (shape.excludedEdges?.length ? ` · 제외한 변 ${shape.excludedEdges.length}개` : "");
+      })() : "");
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
     if (plan.target === "custom" && plan.mode === "outline")
       summary.textContent += ` · 입력 타원 ${plan.majorArcmin}′ × ${plan.minorArcmin}′ · 위치각 ${plan.paDeg}°`;
@@ -249,7 +287,7 @@ async function load() {
   let profiles;
   const resolution = () => Math.round(2 * Math.PI * 6371000 * Math.cos(lat * Math.PI / 180) / 524288);
   const dataset = () => height?.sourceAt ? "후지산 DEM Z15 · 5 m급 (DEM5A) · 빈 곳 10 m급 (DEM10B) · 건물 포함" :
-    `국토지리원 DEM Z11 수평 간격 약 ${resolution()} m`;
+    terrainSourceDetail(height) || `국토지리원 DEM Z11 수평 간격 약 ${resolution()} m`;
   if (roof) $("#sampling").textContent = "델프트 © 3DBAG · AHN5 2023 · NAP · 천체 방향 135 m · 지붕 높이 오차는 전경 설정에서 입력합니다.";
   criterion.disabled = tolerance.disabled = tripodM.disabled = errorM.disabled = true;
   let height, data, refreshTerrain, initial, sites;
@@ -319,8 +357,11 @@ async function load() {
     if (roof && basis.value === "ground" && Number.isFinite(site.eye)) {
       return `지면 NAP ${site.ground} m + 지상 높이 ${site.tripodM} m = 카메라 NAP ${Number(site.eye.toFixed(4))} m`;
     }
+    const cell = height.sourceAt ? height.sourceAt(site.lat, site.lon) : height.cellSource?.(site.lat, site.lon);
+    const source = height.sourceAt ? (cell ? `${cell} · ` : "")
+      : cell ? `${cell.name} ${cell.spacing} · ` : "";
     return Number.isFinite(site.eye)
-      ? `${height.sourceAt ? height.sourceAt(site.lat,site.lon) + " · " : ""}지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
+      ? `${source}지면 해발 ${site.ground.toFixed(2)}\u00a0m + 지상 높이 ${site.tripodM}\u00a0m = 카메라 해발 ${site.eye.toFixed(2)}\u00a0m`
       : `지면 해발 미확인 · 지상 높이 ${site.tripodM}\u00a0m · 카메라 해발 미확인`;
   }
   function clearance(name, trace) {
@@ -364,7 +405,8 @@ async function load() {
       if (!roof && plan.shape?.source !== "manual") {
         for (const { top } of result.columns) {
           const source = top.point && height.sourceAt?.(top.point.latitude, top.point.longitude);
-          const spacingM = height.sourceAt ? (source === "DEM5A" ? 5 : 10) : resolution();
+          const cell = top.point && height.cellSource?.(top.point.latitude, top.point.longitude);
+          const spacingM = height.sourceAt ? (source === "DEM5A" ? 5 : 10) : cell ? cell.spacingM : resolution();
           if (height.sourceAt && !source) top.uncertain = true;
           if (Math.atan2(spacingM / 2, top.distance) * 180 / Math.PI > plan.contactToleranceDeg) top.uncertain = true;
         }
@@ -430,7 +472,7 @@ async function load() {
     const matches = corners.filter(i => frame[i].error !== undefined).length;
     const unchecked = corners.filter(i => ["자료 부족", "반경 밖"].includes(frame[i].state)).length;
     $("#coarse").textContent = `최초 250 m 간격 · 표본 4곳 · 검사 완료 ${4 - unchecked}곳 · 일치 ${matches}곳 · ` +
-      `미검사 ${unchecked}곳 · ${height.sourceAt ? dataset() : `원본 DEM 간격 약 ${resolution()}\u00a0m`}`;
+      `미검사 ${unchecked}곳 · ${dataset()}`;
     refine.onclick = async () => {
       if (pendingCell) return clearCell();
       pause();
@@ -680,7 +722,15 @@ async function load() {
           nextDay.findIndex(row => row.label === label(minute).replace(/^(..:..):../, "$1"));
         if (nextMinute < 0) throw new Error("선택한 날짜에 이 현지 시각이 없습니다.");
         if (candidate && plan.shape) {
+          const point = plan.shape.vertices[candidate.index];
+          if (!Number.isInteger(candidate.index) || !point || !eligibleVertex(plan.shape, candidate.index) ||
+              !containsEligible(plan.shape, point)) {
+            throw new Error("제외된 기준점입니다. 다른 기준점을 선택하세요.");
+          }
           draft.shape = { ...plan.shape, rule: "fixed", index: candidate.index };
+          delete draft.shape.segment;
+          delete draft.shape.pin;
+          delete draft.shape.needsReselection;
         } else if (candidate) {
           const [latitude, longitude, elevationM] = candidate.point;
           Object.assign(draft, { latitude, longitude, elevationM });
@@ -706,6 +756,7 @@ async function load() {
         if (draft.shape) {
           $("#rule").value = "fixed";
           $("#anchor").value = candidate.index;
+          $("#selectionState").textContent = "";
         } else if (candidate) sites = survey();
         criterion.value = plan.moonCriterion;
         tolerance.value = plan.contactToleranceDeg;
@@ -922,7 +973,7 @@ async function load() {
         ctx.stroke();
       }
     }
-    const sampling = roof ? "" : ` · ${height.sourceAt ? dataset() : `원본 격자 약 ${resolution()} m`} · 사진 표시용 방위 ${scene.rays.length}개`;
+    const sampling = roof ? "" : ` · ${dataset()} · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.trace?.state ?? a.foreground;
     const center = centerSight(a, r, moon && plan.moonCriterion === "lower");
@@ -1291,6 +1342,8 @@ async function load() {
     searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
     checkDates.disabled = !pendingDates;
     clearLow();
+    clearSecondary();
+    secondaryPanel.hidden = true;
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
     clearCell();
@@ -1427,11 +1480,26 @@ async function load() {
     showLow(m);
     const photo = $("#fixedPhoto"), caption = $("#fixedCaption");
     photo.hidden = !site?.observer;
+    clearSecondary();
+    secondaryPanel.hidden = photo.hidden || secondarySelect.options.length < 2;
     $("#editPhoto").hidden = !moon || photo.hidden;
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
     if (site) {
       save.disabled = false;
+      let secondary;
+      const bPoint = !photo.hidden && !slider.disabled && secondarySelect.value !== ""
+        ? plan.options?.points.find(point => String(point.id) === secondarySelect.value &&
+            point.id !== option?.id && secondarySupported(point))
+        : undefined;
+      if (bPoint) {
+        const result = frame[selected];
+        const verdict = height.sourceAt ? fujiVerdict(site, result) : null;
+        const passed = verdict ? verdict[1] === "passed" : result.error !== undefined;
+        // 두 번째 전경의 타일 요청도 paint의 height.load가 함께 읽도록 먼저 계산한다.
+        const outcome = secondaryForeground(plan, { site, passed }, bPoint);
+        secondary = { bPoint, verdict, outcome };
+      }
       const text = paint(preview, selected, frame[selected], show);
       save.onclick = () => {
         pause();
@@ -1452,6 +1520,38 @@ async function load() {
       if (!marker.hidden) {
         marker.style.left = `${x}%`;
         marker.style.top = `${y}%`;
+      }
+      if (secondary) {
+        const { bPoint, verdict, outcome } = secondary;
+        const aId = option?.id;
+        const aText = verdict ? verdict[2] : frame[selected].state;
+        const parts = [
+          ["a", `A${aId === undefined ? "" : ` #${aId}`} · ${aText}`],
+          ["b", `B #${bPoint.id} · ${outcome.state}`],
+          ["together", `함께 ${outcome.together ? "통과" : "통과 불가"}`],
+        ];
+        secondaryResult.replaceChildren();
+        for (const [index, [part, text]] of parts.entries()) {
+          if (index) secondaryResult.append(" · ");
+          const span = document.createElement("span");
+          span.dataset.part = part;
+          span.textContent = text;
+          secondaryResult.append(span);
+        }
+        secondaryAMark.hidden = false;
+        secondaryAMark.textContent = "A";
+        secondaryAMark.title = `A${aId === undefined ? "" : ` #${aId}`} · ${aText}`;
+        secondaryAMark.style.left = `${plan.frameX ?? 50}%`;
+        secondaryAMark.style.top = `${plan.frameY ?? 50}%`;
+        const inside = Number.isFinite(outcome.x) && Number.isFinite(outcome.y);
+        secondaryBMark.hidden = !inside;
+        if (inside) {
+          secondaryBMark.textContent = "B";
+          secondaryBMark.title = `B #${bPoint.id} · ${outcome.state}`;
+          secondaryBMark.dataset.state = outcome.state;
+          secondaryBMark.style.left = `${outcome.x}%`;
+          secondaryBMark.style.top = `${outcome.y}%`;
+        }
       }
     }
     scan.hidden = !moon || !site;
@@ -1507,6 +1607,10 @@ async function load() {
       $("#windows").append(row);
     }
   }
+  secondarySelect.onchange = () => {
+    clearSecondary();
+    if (frames && !slider.disabled && selected !== undefined) show();
+  };
   period.onchange = () => {
     previous = undefined;
     calculate().catch(reportError);
@@ -1561,6 +1665,8 @@ async function load() {
       clearDates();
       resetScan();
       clearCell();
+      clearSecondary();
+      secondaryPanel.hidden = true;
       selected = previous = undefined;
       compare(null, true);
       drawMap(null);

@@ -74,6 +74,30 @@ export function foregroundAngles(plan, lat, lon, eye) {
   return {bearing,altitude};
 }
 
+// Astronomy Engine "normal"의 Saemundsson 근사. 지평선 아래 외삽은 쓰지 않는다.
+// 낮은 달 비교용 범위만 허용하며 1010 hPa, 10 °C 기준에서 기압·기온을 보정한다.
+export function moonRefraction(altitude, { pressure, temperature }) {
+  if (![altitude, pressure, temperature].every(Number.isFinite) ||
+      altitude < 0 || altitude > 15 || pressure < 300 || pressure > 1100 ||
+      temperature < -80 || temperature > 60) return null;
+  return globalThis.Astronomy.Refraction("normal", altitude) * (pressure / 1010) * (283 / (273 + temperature));
+}
+
+// 같은 촬영지에서 천체 중심만 이동한다. 전경 시선과 원반의 각반지름은 그대로다.
+export function compareMoon(position, evaluate, correction) {
+  const before = evaluate(position);
+  if (!Number.isFinite(correction)) return { before, after: null };
+  const after = evaluate({ ...position, altitude: position.altitude + correction });
+  return { before, after };
+}
+
+export function moonSite(plan, [lat, lon]) {
+  const anchor = ecef(plan.latitude, plan.longitude, plan.elevationM);
+  const { bearing, altitude, metres } = sightline(anchor, lat, lon, plan.cameraM);
+  if (!(metres > 0.01 && metres <= plan.radiusKm * 1000 && altitude > 0)) return null;
+  return { az: bearing, alt: altitude, observer: new globalThis.Astronomy.Observer(lat, lon, plan.cameraM) };
+}
+
 // 고정점에서 대표 후보까지의 WGS84 직선거리와 진북 기준 방위각
 export function displacement(from, to) {
   const delta = add(ecef(...to,0),ecef(...from,0),-1);
@@ -82,6 +106,36 @@ export function displacement(from, to) {
     metres: Math.hypot(...delta),
     bearing: (360+deg(Math.atan2(dot(delta,east),dot(delta,north))))%360,
   };
+}
+
+// 고정점에서 지정 방위각·WGS84 직선거리에 있는 지표점. 반경이 지나치게 크면 null.
+export function chordPoint(from, bearing, metres) {
+  const [lat, lon] = from ?? [];
+  if (![lat, lon, bearing, metres].every(Number.isFinite) ||
+      Math.abs(lat) > 90 || Math.abs(lon) > 180 || metres <= 0 || metres > 2*a) return null;
+  const anchor = ecef(lat, lon, 0);
+  const local = basis(lat, lon);
+  const angle = bearing * rad;
+  const tangent = [0,1,2].map(i => local.east[i]*Math.sin(angle) + local.north[i]*Math.cos(angle));
+  const radius = metres * (1 - 1e-9);
+  // 타원체 식에 기준점 + 거리 × 단위 방향을 대입한 뒤 기준점 항을 소거한다.
+  // 1에 가까운 두 값을 직접 빼면 수 cm 거리에서 교점의 부호가 사라진다.
+  const n = a*a / dot(anchor,local.up);
+  function residual(beta) {
+    const s = Math.sin(beta);
+    const z = Math.cos(beta)*tangent[2] - s*local.up[2];
+    return radius*(1 + (a*a/(b*b) - 1)*z*z) - 2*n*s;
+  }
+  if (residual(Math.PI/2) > 0) return null;
+  let lo = 0, hi = Math.PI/2;
+  for (let i = 0; i < 64; i++) {
+    const mid = (lo + hi)/2;
+    if (residual(mid) > 0) lo = mid;
+    else hi = mid;
+  }
+  const beta = (lo + hi)/2;
+  const [latitude, longitude] = latLon(add(add(anchor,tangent,radius*Math.cos(beta)),local.up,-radius*Math.sin(beta)));
+  return Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : null;
 }
 
 function latLon(p) {
