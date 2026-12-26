@@ -5,7 +5,7 @@ import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } fro
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage, farLimit, skyLimit } from "./alignment.js";
 import { terrainSourceDetail, terrainSourceText } from "./terrain-sources.js";
-import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
+import { playback, minuteControls, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
@@ -703,6 +703,9 @@ async function load() {
   };
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
+  const steps = minuteControls(slider, jump);
+  steps.box.addEventListener("focusin", pause);
+  slider.closest(".controls").append(steps.box);
   const showSky = plan.target === "M31" && skyPanel($("#m31Sky"), jump);
   const updateDepth = !roof && depthPicker(plan, pause, point => {
     if (!form.reportValidity()) return;
@@ -1084,6 +1087,18 @@ async function load() {
     }
   }
   const sampleRow = $("#sampleRow"), sampleCol = $("#sampleCol");
+  const sampleList = document.createElement("select");
+  sampleList.id = "sampleList";
+  sampleList.setAttribute("aria-label", "표본 번호와 판정으로 고정");
+  sampleList.add(new Option("고정 없음", ""));
+  for (const i of sites.keys()) sampleList.add(new Option("", i));
+  sampleList.onchange = () => {
+    if (sampleList.value === "") $("#clear").click();
+    else grid.children[sampleList.value].click();
+  };
+  const sampleLabel = document.createElement("label");
+  sampleLabel.append("표본 번호와 판정으로 고정", sampleList);
+  $("#sampleInfo").before(sampleLabel);
   for (let i = 1; i <= 7; i++) sampleRow.add(new Option(`${i}행`));
   for (let i = 1; i <= 11; i++) sampleCol.add(new Option(`${i}열`));
   let cursor = 0;
@@ -1132,12 +1147,16 @@ async function load() {
         clearLow();
       }
       selected = i;
+      let previewLayer;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
         accessAt: m => access(i,m).text + " · " + (roof ? "델프트 3DBAG 발췌 구역" :
           height.sourceAt ? "후지산 Z15 · 건물 포함" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
-        paint: (canvas, m, refresh) => paint(canvas, i, frames.get(m)[i], refresh),
+        paint(canvas, m, refresh) {
+          if (!layers.has(canvas) && previewLayer) layers.set(canvas, previewLayer);
+          return paint(canvas, i, frames.get(m)[i], refresh);
+        },
         view(m) {
           const r = frames.get(m)[i];
           const site = r.anchor ?? sites[i];
@@ -1158,6 +1177,8 @@ async function load() {
         },
       });
       show();
+      // 로딩 중인 사진은 공유하지 않는다. paint는 기준점이 달라지면 새 윤곽을 그린다.
+      if (!preview.hidden && !save.disabled) previewLayer = layers.get(preview);
     };
     grid.append(dot);
   }
@@ -1459,9 +1480,14 @@ async function load() {
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${verdict ? verdict[2] : state}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
-      dot.setAttribute("aria-label", `${position(i)} · ${dot.title}`);
+      dot.setAttribute("aria-label", `${i + 1}번 · ${position(i)} · ${dot.title}`);
       dot.setAttribute("aria-pressed", String(selected === i));
+      const item = sampleList.options[i + 1];
+      const text = `${i + 1}번 · ${verdict ? verdict[2] : state}`;
+      if (item.text !== text) item.text = text;
     }
+    sampleList.value = selected === undefined ? "" : String(selected);
+    steps.sync();
     $("#samplePicker").hidden = false;
     pointTo(cursor);
     showCell(frame, m);
