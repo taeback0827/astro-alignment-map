@@ -1767,6 +1767,8 @@ class MapTests(BrowserCase):
         expect(self.q("#summary")).to_contain_text("300 mm", timeout=READY_MS)
         expect(self.q("#summary")).to_contain_text("UTC+9")
         expect(self.q("#summary")).not_to_contain_text("Asia/Tokyo")
+        # 지형 요청이 끝난 뒤에 화면을 떠나야 중단된 요청이 다음 화면 검사에 남지 않는다.
+        self.map_ready()
         self.q('nav a[href="./"]').click()
         expect(self.q(".find")).to_contain_text("이어가기")
         self.q(".find").click()
