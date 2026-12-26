@@ -265,8 +265,8 @@ export function showForecast(settings, useFujiData) {
       pick([coordinates.elements.lat.valueAsNumber, coordinates.elements.lon.valueAsNumber]);
       map.panTo(display(pin), {animate:false});
     };
-    function showDay(day, i) {
-      pause();
+    function showDay(day, i, refresh = false) {
+      if (!refresh) pause();
       rows = day.rows;
       plan = day.plan;
       clock.max = rows.length - 1;
@@ -407,7 +407,6 @@ export function showForecast(settings, useFujiData) {
       if (states && style !== "outside") states.add(state);
     }
     function pick(ll, append = false, preferred = plan.date, refresh = false) {
-      if (!refresh) pause();
       if (!samePin(ll, pin)) field?.reset();
       if (ll) {
         for (const result of results) {
@@ -478,7 +477,7 @@ export function showForecast(settings, useFujiData) {
       }
       const current = days.find(d => d.plan.date === preferred) ?? days[0];
       const same = current.rows.findIndex(r => r.label === rows[index()].label);
-      showDay(current, same < 0 ? 0 : same);
+      showDay(current, same < 0 ? 0 : same, refresh);
       const scope = fixed ? el("surveyRule").textContent : "기하 추정 · 지형 미검사";
       el("coverageDates").textContent = `${scope} · ${days.length}일 · 1분 간격`;
     }
