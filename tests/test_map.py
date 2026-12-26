@@ -25,7 +25,7 @@ def dem_tile(cells):
     return "\n".join(",".join(cells[i:i + 256]) for i in range(0, len(cells), 256))
 
 
-def gsi_png(height):
+def gsi_png(height: float) -> bytes:
     value = round(height * 100) if height >= 0 else 0x1000000 + round(height * 100)
     rgb = bytes([value >> 16 & 255, value >> 8 & 255, value & 255])
     raw = b"".join(b"\x00" + rgb * 256 for _ in range(256))
