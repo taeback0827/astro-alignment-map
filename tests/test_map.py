@@ -70,6 +70,19 @@ class BrowserCase(unittest.TestCase):
         self.addCleanup(self.context.close)
         self.context.route("**/*", self.intercept)
         self.page = self.context.new_page()
+        self.page.add_init_script("""
+            (() => {
+                const native = window.fetch;
+                window.fetch = (input, init) => {
+                    const url = typeof input === "string" ? input : input?.url ?? "";
+                    if (!window.__dem5aReal && url.includes("/xyz/dem5a_png/"))
+                        return Promise.resolve(new Response(null, {
+                            status: 404, headers: {"Access-Control-Allow-Origin": "*"},
+                        }));
+                    return native.call(window, input, init);
+                };
+            })();
+        """)
         self.page.set_default_timeout(6000)
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("response", self.check_response)
@@ -3544,6 +3557,7 @@ class MapTests(BrowserCase):
 
     def test_ridge_edit_and_restore(self):
         tile = FLAT_DEM
+        self.page.add_init_script("window.__dem5aReal = true")
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -4167,6 +4181,7 @@ class MapTests(BrowserCase):
     def test_terrain_source_selection_and_failure_notices(self):
         png = gsi_png(900.0)
         seen = []
+        self.page.add_init_script("window.__dem5aReal = true")
         def dem5a(route):
             seen.append(route.request.url)
             route.fulfill(body=png, content_type="image/png", headers={"Access-Control-Allow-Origin": "*"})
@@ -4207,6 +4222,7 @@ class MapTests(BrowserCase):
 
     def test_fuji_online_source_selection_labels(self):
         png = gsi_png(900.0)
+        self.page.add_init_script("window.__dem5aReal = true")
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**",
                         lambda r: r.fulfill(body=png, content_type="image/png",
                                             headers={"Access-Control-Allow-Origin": "*"}))
