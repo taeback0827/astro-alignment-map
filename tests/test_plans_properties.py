@@ -9,6 +9,39 @@ from tests.test_map import BrowserCase
 
 
 class PlanProperties(BrowserCase):
+    def test_point_id_exhaustion_preserves_saved_plan(self) -> None:
+        self.settings()
+        limit = 2**53 - 1
+        options = "JSON.parse(localStorage.shootingPlan).options"
+        self.page.evaluate("""nextId => {
+            const plan = JSON.parse(localStorage.shootingPlan);
+            plan.options.nextId = nextId;
+            plan.options.points[0].name = "원본";
+            localStorage.shootingPlan = JSON.stringify(plan);
+        }""", limit - 1)
+        self.page.reload()
+        add = self.q("#addPoint")
+        expect(self.q("#pointName")).to_have_value("원본")
+        add.click()
+        last = self.page.evaluate(options)
+        self.assertEqual(last["editing"], limit - 1)
+        self.assertEqual(last["nextId"], limit)
+        self.q("#undoPoint").click()
+        expect(add).to_be_enabled()
+        add.click()
+        self.assertEqual(self.page.evaluate(options), last)
+        add.evaluate("button => button.click()")
+        self.assertEqual(self.page.evaluate(options), last)
+        expect(add).to_be_disabled()
+        expect(self.q("#selection")).to_contain_text("전경 ID")
+        self.q("#pointName").fill("마지막")
+        self.page.reload()
+        expect(self.q("#pointName")).to_have_value("마지막")
+        restored = self.page.evaluate(options)
+        self.assertEqual([p["id"] for p in restored["points"]], [1, limit - 1])
+        self.assertEqual(restored["points"][0]["name"], "원본")
+        expect(add).to_be_disabled()
+
     def test_malformed_plan_recovers(self) -> None:
         self.settings()
         rng = Random(10)
