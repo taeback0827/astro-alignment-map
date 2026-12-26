@@ -190,6 +190,9 @@ function selectionParts(selection) {
   for (const item of selection.blocked ?? []) {
     parts.push(`일부 구간 수직 기준·지면 구분 불일치로 대체 보류 (${item.from.name} → ${item.to.name}${sectionSummary(item)})`);
   }
+  for (const item of selection.provisional ?? []) {
+    parts.push(`${item.from.name} ${item.from.spacing} 확인 한도로 일부 구간 ${item.to.name} ${item.to.spacing} 잠정 사용${sectionSummary(item)}`);
+  }
   return parts;
 }
 

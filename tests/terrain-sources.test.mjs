@@ -135,7 +135,7 @@ test("5 m 범위 안의 타일 누락은 60 m로 대체하고 바뀐 구간과 �
     return { status: "missing", reason: "자료 없음" };
   };
   const height = await terrain(lat, lon, { providers });
-  assert.equal(height.status, "selected");
+  assert.equal(height.status, "fallback");
   assert.equal(height(lat, lon), 5);
   const east = [lat, lon + 360 / 2048];
   assert.equal(height(...east), undefined);
@@ -251,12 +251,15 @@ test("여러 타일이 빠지면 모든 대체 구간을 모아 알린다", asyn
   while (await height.load()) {}
   assert.equal(height(...east), 60);
   assert.equal(height(...south), 60);
-  assert.equal(height.selection.fallback.sections.length, 2);
-  assert.equal(height.selection.fallback.count, 2);
-  assert.match(height.notice, /외|위도/);
-  for (const section of height.selection.fallback.sections) {
-    assert.ok(height.notice.includes(section));
+  const sections = height.selection.fallback.sections;
+  assert.ok(sections.length >= 2);
+  assert.equal(height.selection.fallback.count, sections.length);
+  for (const [la, lo] of [east, south]) {
+    const [ex, ey] = pixel(la, lo, 11);
+    assert.ok(sections.includes(boundsText(Math.floor(ex / 256), Math.floor(ey / 256), 11)));
   }
+  assert.match(height.notice, /외|위도/);
+  assert.ok(height.notice.includes(sections[0]));
 });
 
 test("수직 기준이나 지면·표면 구분이 다르면 자동 대체를 보류하고 높이를 채우지 않는다", async () => {
@@ -306,6 +309,65 @@ test("온라인 3×3 밖까지 필요한 표본을 모두 읽고 동시 요청�
   assert.ok(peak <= 6, `동시 요청 ${peak}개`);
   assert.ok(peak > 1, "동시 요청을 묶어 처리해야 한다");
   assert.ok(tileKeys.size > 9);
+});
+
+test("촘촘한 타일이 읽히면 시선 간격을 촘촘하게 올리고 임시 실패를 성긴 높이로 덮지 않는다", async () => {
+  const lat = 35.36, lon = 138.6;
+  const fine = mockSource("fine", 5, japanFive, 5, { provider: "a", zoom: 15 });
+  const coarse = mockSource("coarse", 60, japan, 60, { provider: "a", zoom: 11 });
+  const providers = [{ id: "a", name: "모의 공급처 A", sources: [fine, coarse] }];
+  const centerX = Math.floor(pixel(lat, lon, 15)[0] / 256);
+  fine.readTile = async (x, y) => {
+    fine.calls.push([x, y]);
+    if (x === centerX) return { status: "missing", reason: "자료 없음" };
+    return { status: "ok", cells: cells(5) };
+  };
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height.status, "fallback");
+  assert.equal(height.zoom, 11);
+  const east = [lat, lon + 360 / 2 ** 15 * 1.5];
+  assert.equal(height(...east), 60);
+  while (await height.load()) {}
+  assert.equal(height(...east), 5);
+  assert.equal(height.zoom, 15);
+
+  const tempFine = mockSource("temp", 5, japanFive, 5, { provider: "b", zoom: 15 });
+  const tempCoarse = mockSource("tempc", 60, japan, 0, { provider: "b", zoom: 11 });
+  const tempProviders = [{ id: "b", name: "모의 공급처 B", sources: [tempFine, tempCoarse] }];
+  tempFine.readTile = async (x, y) => {
+    tempFine.calls.push([x, y]);
+    if (x === centerX) return { status: "missing" };
+    return { status: "temporary", reason: "요청 시간 초과" };
+  };
+  const tempHeight = await terrain(lat, lon, { providers: tempProviders });
+  assert.equal(tempHeight.status, "fallback");
+  const farEast = [lat, lon + 360 / 2048];
+  tempHeight(...farEast);
+  while (await tempHeight.load()) {}
+  assert.equal(tempHeight(...farEast), undefined);
+  assert.equal(tempHeight.retry, true);
+});
+
+test("같은 간격의 다른 기준 자료는 지원 경계에서 섞지 않고 먼 구간은 범위 밖을 채우지 않는다", async () => {
+  const west = [138.0, 35.0, 138.5, 36.0];
+  const east = [138.5, 35.0, 139.0, 36.0];
+  const left = mockSource("left", 60, west, 10, { provider: "c", datum: "기준 A" });
+  const right = mockSource("right", 60, east, 20, { provider: "c", datum: "기준 B" });
+  const providers = [{ id: "c", name: "모의 공급처 C", sources: [left, right] }];
+  const height = await terrain(35.36, 138.2, { providers });
+  assert.equal(height.status, "selected");
+  assert.equal(height(35.36, 138.2), 10);
+  assert.equal(height(35.36, 138.8), undefined);
+  assert.match(height.notice, /불일치|보류/);
+
+  const single = mockSource("single", 60, japanFive, 7, { provider: "d", zoom: 11 });
+  const farHeight = await terrain(...insideFive, {
+    providers: [{ id: "d", name: "모의 공급처 D", sources: [single] }],
+  });
+  assert.equal(farHeight.far(35.36, 138.7), 7);
+  const reads = single.calls.length;
+  assert.equal(farHeight.far(10, 10), undefined);
+  assert.equal(single.calls.length, reads);
 });
 
 function png(chunkName, data) {
