@@ -346,7 +346,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #fine p { text-align: left; font-size: 14px; }
 #fine #finePoint { font-size: 16px; padding: 8px; background: #eef7f6; font-variant-numeric: tabular-nums; }
 #plot { align-self: start; background: #f2f6f5; }
-#plot div { display: grid; grid-template-columns: repeat(26, 1fr); }
+#plot div { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); }
 #plot .current { outline: 2px solid #b84b16; }
 #plot i { aspect-ratio: 1; margin: 2px; border-radius: 50%; background: #697e7c; cursor: pointer; }
 #plot i[data-point] { outline: 3px solid #153a40; outline-offset: 1px; }
