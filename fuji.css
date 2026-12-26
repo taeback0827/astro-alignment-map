@@ -32,9 +32,18 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #grid button { width: 100%; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 0; display: grid; place-items: center; background: var(--cell); }
 #survey #grid button:focus-visible { outline-offset: -3px; outline-style: dashed; }
 #samplePicker { padding: 16px; background: white; }
-#samplePicker .tools { gap: 16px; font-size: 16px; }
-#samplePicker p { margin: 8px 0 0; font-size: 14px; text-align: left; line-height: 1.5; }
-#samplePicker #sampleInfo { font-size: 16px; font-variant-numeric: tabular-nums; }
+#samplePicker .tools { gap: 16px; font-size: 1rem; }
+#samplePicker p { margin: 8px 0 0; font-size: .875rem; text-align: left; line-height: 1.5; }
+#samplePicker #sampleInfo { font-size: 1rem; font-variant-numeric: tabular-nums; }
+#sampleList { width: 100%; font: inherit; }
+#sampleList:has(option:checked:not([value=""])) { font-weight: bold; border: 2px solid var(--accent); }
+.night-mode #grid [aria-pressed=true]::before { outline-color: #ffcd84; }
+.night-mode #survey #grid button:focus-visible { outline-color: var(--focus); }
+.minute-steps, .minute-steps label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.minute-steps { margin-block: 8px; }
+.minute-steps input[type=number] { width: 5em; flex: none; font: inherit; padding: 4px; }
+.minute-steps button { width: auto; padding-inline: .75em; }
+.controls:has(#minute:disabled) .minute-steps { display: none; }
 #survey .legend { font-size: 14px; }
 #survey #status { line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
 #survey #status::before { display: none; }
@@ -237,6 +246,19 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .obscured .plane::after { border: 2px dashed #ff9271; }
 .target { aspect-ratio: 1; box-sizing: border-box; border: 2px dashed white; background: #72efdc66; box-shadow: 0 0 0 1px #153a40; }
 .plane b { width: 7px; height: 7px; background: #fc6; border: 1px solid #102c40; }
+.plane .pick-marker {
+  width: 18px; height: 18px; border: 3px solid white; box-shadow: 0 0 0 2px black;
+  border-radius: 0; pointer-events: none; z-index: 1;
+}
+#photoPick { min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--edge); }
+#photoPick .axes { margin-bottom: 8px; }
+#comparison .placement .tools button { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 40em) {
+  #comparison:has(.placement)[open] { display: block; overflow: auto; }
+  #comparison:has(.placement) .comparison-details { overflow: visible; }
+  #comparison:has(.placement) > label { margin-block: 12px; }
+  #comparison .placement .tools label { max-width: 100%; }
+}
 .plane .point { background: #6ff; width: 11px; height: 11px; }
 #focalRange {
   margin-block: 1rem;

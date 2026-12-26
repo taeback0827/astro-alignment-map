@@ -1,4 +1,4 @@
-import { rangesBetween } from "./timeline.js";
+import { minuteControls, rangesBetween } from "./timeline.js";
 
 export function comparison(slider, pause, label, equipment, edit) {
   const bar = document.createElement("div");
@@ -28,6 +28,11 @@ export function comparison(slider, pause, label, equipment, edit) {
   const saved = bar.querySelector("#saved-sites");
   const hint = bar.querySelector("#site-hint");
   const clock = dialog.querySelector("input");
+  const steps = edit && minuteControls(clock, minute => {
+    clock.value = minute;
+    clock.dispatchEvent(new Event("input"));
+  });
+  if (steps) dialog.querySelector(".comparison-details").prepend(steps.box);
   const views = dialog.querySelector("#views");
   const common = dialog.querySelector("#common");
   dialog.querySelector("button").onclick = () => dialog.close();
@@ -123,6 +128,7 @@ export function comparison(slider, pause, label, equipment, edit) {
       const m = clock.valueAsNumber;
       dialog.querySelector("output").value = label(m);
       clock.setAttribute("aria-valuetext", label(m));
+      steps?.sync();
       for (const render of renderers) render(m);
       refresh?.(m);
     }

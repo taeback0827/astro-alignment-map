@@ -78,6 +78,38 @@ export function exposureShots(samples, first, duration, count, interval) {
   });
 }
 
+export function minuteControls(slider, jump) {
+  const box = document.createElement("div");
+  box.className = "minute-steps";
+  box.innerHTML = `
+    <label>시작부터 (분) <input id="${slider.id}-offset" type="number" min="0" required></label>
+    <button type="button" id="${slider.id}-back">−1분</button>
+    <button type="button">+1분</button>`;
+  const input = box.querySelector("input");
+  const [back, next] = box.querySelectorAll("button");
+  back.onclick = () => jump(slider.valueAsNumber - 1);
+  next.onclick = () => jump(slider.valueAsNumber + 1);
+  function change() {
+    if (input.reportValidity()) jump(+slider.min + input.valueAsNumber);
+  }
+  input.onchange = change;
+  input.onkeydown = event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      change();
+    }
+  };
+  return {
+    box,
+    sync() {
+      input.max = slider.max - slider.min;
+      input.value = slider.valueAsNumber - slider.min;
+      back.disabled = slider.value === slider.min;
+      next.disabled = slider.value === slider.max;
+    },
+  };
+}
+
 export function playback(slider, button, showMinute) {
   let timer;
   function pause() {
