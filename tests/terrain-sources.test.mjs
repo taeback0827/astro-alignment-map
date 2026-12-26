@@ -370,6 +370,99 @@ test("같은 간격의 다른 기준 자료는 지원 경계에서 섞지 않고
   assert.equal(single.calls.length, reads);
 });
 
+test("잠정 사용은 타일이 확정되면 지우고 누락·임시 실패는 잠정으로 남기지 않는다", async () => {
+  const lat = 35.36, lon = 138.6;
+  const fine = mockSource("fine", 5, japan, 5, { provider: "e", zoom: 15 });
+  const coarse = mockSource("coarse", 60, japan, 60, { provider: "e", zoom: 11 });
+  const providers = [{ id: "e", name: "모의 공급처 E", sources: [fine, coarse] }];
+  const [cx, cy] = pixel(lat, lon, 15).map(v => Math.floor(v / 256));
+  let mode = "missing";
+  fine.readTile = async (x, y) => {
+    if (x === cx && y === cy) return { status: "missing" };
+    if (mode === "missing") return { status: "missing" };
+    if (mode === "temp") return { status: "temporary", reason: "요청 시간 초과" };
+    return { status: "ok", cells: cells(5) };
+  };
+  const height = await terrain(lat, lon, { providers });
+  const east = [lat, lon + 360 / 2 ** 15 * 1.2];
+  assert.equal(height(...east), 60);
+  assert.equal(height.selection.provisional.length, 1);
+  while (await height.load()) {}
+  assert.equal(height.selection.provisional.length, 0);
+  assert.equal(height(...east), 60);
+  assert.equal(height.selection.fallbacks[0].reason, "missing");
+
+  mode = "temp";
+  const temp = await terrain(lat, lon, { providers });
+  const tempEast = [lat, lon + 360 / 2 ** 15 * 1.2];
+  assert.equal(temp(...tempEast), 60);
+  assert.equal(temp.selection.provisional.length, 1);
+  while (await temp.load()) {}
+  assert.equal(temp.selection.provisional.length, 0);
+  assert.equal(temp(...tempEast), undefined);
+});
+
+test("먼 구간은 타일 중심이 범위 밖이어도 지원되는 점의 읽힌 값을 쓰고 요청 상한을 지킨다", async () => {
+  const lat = 35.36, lon = 138.6;
+  const coverage = [138.59, 35.34, 138.61, 35.38];
+  const single = mockSource("single", 1, coverage, 7, { provider: "f", zoom: 11 });
+  const providers = [{ id: "f", name: "모의 공급처 F", sources: [single] }];
+  const height = await terrain(lat, lon, { providers });
+  assert.equal(height.far(lat, lon), 7);
+  const reads = single.calls.length;
+  assert.equal(height.far(10, 10), undefined);
+  assert.equal(single.calls.length, reads);
+
+  const many = mockSource("many", 5, japan, 3, { provider: "g", zoom: 15 });
+  let requestCount = 0;
+  many.readTile = async () => { requestCount++; return { status: "ok", cells: cells(3) }; };
+  const farHeight = await terrain(lat, lon, {
+    providers: [{ id: "g", name: "모의 공급처 G", sources: [many] }],
+  });
+  const before = requestCount;
+  for (let i = 0; i < 60; i++) farHeight.far(lat, lon + i * 360 / 2 ** 15 * 1.1);
+  while (await farHeight.load()) {}
+  assert.ok(requestCount - before <= 16);
+});
+
+test("겹친 타일 요청은 한 요청이 실패해도 최대 6개를 넘지 않는다", async () => {
+  let active = 0, peak = 0, armed = false, failOnce = true;
+  const source = mockSource("batch", 5, japan, 5, { provider: "h", zoom: 15 });
+  source.readTile = async (x, y) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 3));
+    active--;
+    if (armed && failOnce && x === Math.floor(pixel(35.345, 138.867, 15)[0] / 256) + 10) {
+      failOnce = false;
+      throw new Error("boom");
+    }
+    return { status: "ok", cells: cells(5) };
+  };
+  const height = await terrain(35.345, 138.867, {
+    providers: [{ id: "h", name: "모의 공급처 H", sources: [source] }],
+  });
+  armed = true;
+  for (let i = 1; i <= 10; i++) height(35.345, 138.867 + i * 360 / 2 ** 15);
+  const first = height.load();
+  for (let i = 11; i <= 20; i++) height(35.345, 138.867 + i * 360 / 2 ** 15);
+  const second = height.load();
+  await Promise.allSettled([first, second]);
+  assert.ok(peak <= 6, `동시 요청 ${peak}개`);
+  assert.equal(failOnce, false);
+});
+
+test("먼 고줌 셀 식별자는 가까운 두 화소를 구분한다", async () => {
+  const lat = 35.36, lon = 138.6;
+  const source = mockSource("z22", 1, japan, 12, { provider: "i", zoom: 22 });
+  const height = await terrain(lat, lon, {
+    providers: [{ id: "i", name: "모의 공급처 I", sources: [source] }],
+  });
+  const near = [lat, lon + 40 / (256 * 2 ** 22) * 360];
+  assert.notEqual(height.cellAt(lat, lon), height.cellAt(...near));
+  assert.equal(height(lat, lon), 12);
+});
+
 function png(chunkName, data) {
   const bytes = Buffer.alloc(12 + data.length);
   bytes.writeUInt32BE(data.length);
