@@ -1243,6 +1243,30 @@ function cellRidge(site, az, to, slope = -Infinity) {
 
 function nearRidge(site, az) {
   if (site.height.wordAt) return cellRidge(site, az, skyLimit(site));
+  if (site.height.selection && !site.fromM && !site.buildingTrace) {
+    const bearing = az * rad;
+    const cuts = crossings(site.lat * rad, site.lon, bearing, skyLimit(site) - 1e-6, true, site.height.zoom);
+    let start = 0, alt = -90, peak, peakHeight, missing = false;
+    for (const stop of cuts) {
+      if (stop - start < 1e-6) continue;
+      // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
+      const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
+      const height = site.height(lat, lon, true);
+      if (!Number.isFinite(height)) missing = true;
+      else {
+        const angle = elevation(start / earth, height, site.eye);
+        if (angle > alt) {
+          alt = angle;
+          peak = start;
+          peakHeight = height;
+        }
+      }
+      start = stop;
+    }
+    if (peak === undefined) return { missing, edges: [] };
+    const { lat, lon } = rayPosition(site, bearing, peak / earth);
+    return { missing, edges: [alt], point: [lat, lon, peakHeight] };
+  }
   const samples = [];
   const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
   let alt = -90, point;
