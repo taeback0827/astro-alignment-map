@@ -419,6 +419,7 @@
       </svg>
       <div id="sampleLegend" hidden aria-label="검사한 촬영 표본 범례">
         <span><b data-state="passed">✓</b>구도·지형·건물 통과</span>
+        <span><b data-state="partial">◐</b>기본 범위만 통과·원거리 미확인</span>
         <span><b data-state="blocked">×</b>지형 가림</span>
         <span><b data-state="building">▥</b>건물 가림</span>
         <span><b data-state="missing">?</b>자료 부족</span>
@@ -509,7 +510,7 @@
           <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택 (DEM5A 5 m → Z11 약 60 m 대체 · 지원 구역 밖은 미지원)</span>
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
         </div>
-        <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
+        <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　◐ 기본 범위만 통과·원거리 미확인　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
         <div id="sampleInfo"></div>
         <section id="siteMargin" hidden aria-label="위치와 시간 여유">
           <div class="tools">

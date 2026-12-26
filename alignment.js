@@ -78,10 +78,12 @@ async function packedTerrain(lat, lon, pack, signal) {
   const height = (a, b) => meters(wordAt(...pixel(a, b, zoom)));
   height.zoom = zoom;
   height.wordAt = wordAt;
+  // 직전에 조회한 타일이 ZIP에 없다고 확인된 상태
+  height.absent = () => active === null;
   // 사진을 그리기 전 같은 대권을 타일 단위로 먼저 순회
-  height.queueRays = (site, azimuths) => {
+  height.queueRays = (site, azimuths, limitM = skyLimit(site)) => {
     const queue = (start, stop, x, y) => wordAt(x * size, y * size);
-    for (const az of azimuths) walkCells(site, az, skyLimit(site), queue, zoom - 8);
+    for (const az of azimuths) walkCells(site, az, limitM, queue, zoom - 8);
     return needed.size > 0 || !!loading;
   };
   height.sourceAt = (a, b) => sources[wordAt(...pixel(a, b, zoom)) & 255];
@@ -305,6 +307,48 @@ export async function terrain(lat, lon, {
     };
   }
 
+  // 기본 범위 밖은 가장 성긴 자료만 읽는다. 바다처럼 빈 먼 타일이 가까운 자료의 상태를 바꾸지 않는다.
+  const distant = new Set();
+  let loads = 0;
+  function farHeight(source) {
+    const width = 256 * 2 ** source.zoom;
+    let current, active, seen;
+    // 이미 읽었거나 빈 타일이면 false
+    function request(tx, ty) {
+      const key = tileKey(source, tx, ty);
+      active = tiles.get(key);
+      if (active !== undefined || missing.has(key)) return false;
+      needed.add(key);
+      distant.add(key);
+      return true;
+    }
+    const far = (latitude, longitude) => far.valueAt(...pixel(latitude, longitude, source.zoom));
+    far.zoom = source.zoom;
+    far.cellAt = (latitude, longitude) => {
+      const [x, y] = pixel(latitude, longitude, source.zoom);
+      return y * width + x;
+    };
+    far.valueAt = (x, y) => {
+      const index = (y >> 8) * width + (x >> 8);
+      if (index !== current || seen !== loads) {
+        current = index;
+        seen = loads;
+        request(x >> 8, y >> 8);
+      }
+      return active?.[(y & 255) * 256 + (x & 255)];
+    };
+    // 사진을 그리기 전 늘린 구간의 타일을 먼저 모은다.
+    height.queueRays = (site, azimuths, limitM = 0) => {
+      let waiting = false;
+      current = undefined;
+      for (const az of azimuths) walkCells(site, az, limitM, (start, stop, x, y) => {
+        if (stop > skyLimit(site) && request(x, y)) waiting = true;
+      }, source.zoom - 8);
+      return waiting;
+    };
+    return far;
+  }
+
   height.cellAt = (latitude, longitude) => sourceFor(latitude, longitude)?.cell;
   height.sourceLabel = (latitude, longitude) => {
     const found = sourceFor(latitude, longitude);
@@ -340,7 +384,7 @@ export async function terrain(lat, lon, {
             }
             status = "fallback";
             enqueueBounds(needed, next, tileBounds(x, y, z));
-          } else if (!next) {
+          } else if (!next && !distant.has(key)) {
             issues.add(result.reason ?? "자료 없음");
             if (status === "selected") status = "missing";
           }
@@ -348,7 +392,7 @@ export async function terrain(lat, lon, {
           tiles.set(key, null);
           issues.add(result.reason ?? "요청 실패");
           retry = true;
-          if (status === "selected") status = "temporary";
+          if (status === "selected" && !distant.has(key)) status = "temporary";
         }
         requests.delete(key);
         sync();
@@ -358,6 +402,7 @@ export async function terrain(lat, lon, {
     }
     if (!pending.length) return;
     return Promise.all(pending).then(() => {
+      loads++;
       sync();
       height.onLoad?.();
       return true;
@@ -447,6 +492,7 @@ export async function terrain(lat, lon, {
   sync();
   await select();
   signal?.throwIfAborted();
+  if (chain.length) height.far = farHeight(chain.findLast(source => compatible(chain[0], source)));
   prefetch();
   sync();
   while (needed.size) {
@@ -567,6 +613,12 @@ function* sightPoints(cuts, lowest, grid) {
   }
 }
 
+function* pointsBeyond(points, fromM) {
+  for (const [m, inside] of points) {
+    if (inside > fromM) yield [Math.max(m, fromM), inside];
+  }
+}
+
 // 사진의 깊이 보간은 가림 판정과 달리 등간격 표고 표본 사이의 경사를 사용한다.
 function* depthPoints(limit) {
   const end = limit - 0.01;
@@ -597,7 +649,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   const end = limit - (site.height.cellAt ? 1e-6 : 0.01);
   const trace = previous ?? { state: "통과", lastM: end, clearanceM: Infinity, sameCellM: Infinity };
   const slope = Math.tan(alt * rad);
-  let checkedM = 0;
+  let checkedM = site.fromM ?? 0;
   const lowest = -earth * Math.atan(slope);
   function check(m, h, cell, source) {
     const a = m / earth;
@@ -634,7 +686,10 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   }
   if (site.height.wordAt && (!points || points === "depth")) {
     let flags = 0;
+    const { fromM = 0 } = site;
     walkCells(site, az, end, (start, stop, x, y, cell) => {
+      if (stop <= fromM) return;
+      start = Math.max(start, fromM);
       const word = site.height.wordAt(x, y);
       flags |= word & 255;
       const m = points === "depth" ? (start + stop) / 2 : Math.max(start, Math.min(stop, lowest));
@@ -652,6 +707,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   } else {
     const { cellAt, zoom } = site.height;
     points ??= sightPoints(crossings(phi, site.lon, bearing, end, cellAt, zoom), lowest, cellAt);
+    if (site.fromM) points = pointsBeyond(points, site.fromM);
     for (const [m, inside] of points) {
       const { lat, lon } = rayPosition(site, bearing, inside / earth);
       const cell = checkTargetCell && site.targetCell != null ? cellAt(lat, lon) : null;
@@ -697,6 +753,38 @@ export function surveyNeighbors(index, spacing) {
 
 export const skyLimit = site => Math.max(15000, site.distance + 2000);
 
+// 일본 표고 자료의 최고점(후지산 검봉). 시선이 이보다 높아지면 더 먼 지형은 가릴 수 없다.
+const highestM = 3776;
+
+// 기본 범위보다 짧아지지 않는다. 해수면 아래로 내려가는 시선은 해수면에 닿는 곳에서 끝낸다.
+export function farLimit(site, altitude) {
+  const h = altitude * rad;
+  const nearest = (earth + site.eye) * Math.cos(h);
+  const angle = h < 0 && nearest < earth - 1 ? -h - Math.acos(nearest / earth)
+    : Math.acos(Math.min(1, nearest / (earth + highestM))) - h;
+  return Math.max(skyLimit(site), earth * angle);
+}
+
+// 늘린 구간만 보는 촬영지. 온라인에서는 1 km 타일 수백 장 대신 같은 공급처의 성긴 자료를 쓴다.
+const beyond = site => ({ ...site, height: site.height.far ?? site.height, fromM: skyLimit(site) });
+
+// 기본 범위를 통과한 시선만 이어서 검사한다. 늘린 구간의 결측은 far에 따로 남긴다.
+function extendSight(site, trace, rays) {
+  if (trace.state !== "통과" || site.buildingTrace) return { trace };
+  const extended = { ...trace };
+  for (const [az, alt] of rays) {
+    const limit = farLimit(site, alt);
+    if (limit > skyLimit(site)) sight(beyond(site), az, alt, limit, false, site.errorM, extended);
+  }
+  if (extended.state === "자료 부족") return { trace, far: extended };
+  if (extended.state === "통과") extended.lastM = farLimit(site, rays[0][1]);
+  return { trace: extended };
+}
+
+export function centerTrace(site, az, alt, checkTargetCell) {
+  return extendSight(site, sight(site, az, alt, skyLimit(site), checkTargetCell), [[az, alt]]);
+}
+
 // 표본 사이의 진입과 이탈을 모두 남긴다. 지도에서 지정한 실제 지점은
 // 30 m 격자에 맞추지 않고 그 거리에서 시선과 만나는 표본으로 넣는다.
 export function terrainDepths(site, { az, alt }, point) {
@@ -728,29 +816,57 @@ export function terrainDepths(site, { az, alt }, point) {
   return { samples, hits, missing };
 }
 
-// 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
-export function ridge(site, az) {
-  if (site.height.wordAt) {
-    let missing = false, peak, slope = -Infinity;
-    const eye = earth + site.eye;
-    walkCells(site, az, skyLimit(site), (start, stop, x, y) => {
-      const word = site.height.wordAt(x, y);
-      const h = meters(word);
-      if (h === undefined) { missing = true; return; }
-      // 눈높이 아래의 셀은 끝점 또는 접선에서 고도각 최대
-      if (h <= site.eye && slope >= 0) return;
-      const angle = h > site.eye ? start / earth :
-        Math.max(start / earth, Math.min(stop / earth, Math.acos((earth + h) / eye)));
-      const value = (Math.cos(angle) - eye / (earth + h)) / Math.sin(angle);
-      if (value > slope) {
-        slope = value;
-        peak = { inside: (start + stop) / (2 * earth), h, source: sources[word & 255] };
-      }
-    });
-    if (!peak) return { missing, edges: [] };
-    const { lat, lon } = rayPosition(site, az * rad, peak.inside);
-    return { missing, edges: [Math.atan(slope) / rad], point: [lat, lon, peak.h], source: peak.source };
-  }
+// 천체가 낮아져 한계만 늘어날 때 같은 촬영지의 가까운 능선을 다시 계산하지 않는다.
+const nearRidges = new WeakMap();
+
+// 천체 중심 검사와 같은 거리까지 가장 높은 고도각을 찾는다. far는 늘린 구간의 결측이다.
+export function ridge(site, az, limitM = skyLimit(site)) {
+  if (!nearRidges.has(site)) nearRidges.set(site, new Map());
+  const known = nearRidges.get(site);
+  const near = known.get(az) ?? nearRidge(site, az);
+  // 읽지 않은 타일이 남은 결과는 다음에 다시 검사
+  if (!near.missing) known.set(az, near);
+  if (limitM <= skyLimit(site)) return near;
+  const line = cellRidge(beyond(site), az, limitM, near.edges.length ? Math.tan(near.edges[0] * rad) : undefined);
+  return { ...near, ...(line.edges.length && line), missing: near.missing, far: line.missing };
+}
+
+// 셀마다 시선 기울기를 비교한다. 늘린 구간은 최고봉도 이미 찾은 능선을 넘지 못하는 거리에서 끝낸다.
+function cellRidge(site, az, to, slope = -Infinity) {
+  const { height, fromM = 0 } = site;
+  let missing = false, peak;
+  const eye = earth + site.eye;
+  const rise = (angle, h) => (Math.cos(angle) - eye / (earth + h)) / Math.sin(angle);
+  walkCells(site, az, to, (start, stop, x, y) => {
+    if (stop <= fromM) return;
+    if (fromM && rise(start / earth, highestM) <= slope) return false;
+    const word = height.wordAt?.(x, y);
+    let h = height.valueAt ? height.valueAt(x, y) : meters(word);
+    if (!height.wordAt && !height.valueAt) {
+      const { lat, lon } = rayPosition(site, az * rad, (start + stop) / (2 * earth));
+      h = height(lat, lon, true);
+    }
+    if (!Number.isFinite(h)) {
+      missing = true;
+      return fromM && height.absent?.() ? false : undefined;
+    }
+    // 눈높이 아래의 셀은 끝점 또는 접선에서 고도각 최대
+    if (h <= site.eye && slope >= 0) return;
+    const angle = h > site.eye ? start / earth :
+      Math.max(start / earth, Math.min(stop / earth, Math.acos((earth + h) / eye)));
+    const value = rise(angle, h);
+    if (value > slope) {
+      slope = value;
+      peak = { inside: (start + stop) / (2 * earth), h, source: sources[word & 255] };
+    }
+  }, height.zoom ?? 11);
+  if (!peak) return { missing, edges: [] };
+  const { lat, lon } = rayPosition(site, az * rad, peak.inside);
+  return { missing, edges: [Math.atan(slope) / rad], point: [lat, lon, peak.h], source: peak.source };
+}
+
+function nearRidge(site, az) {
+  if (site.height.wordAt) return cellRidge(site, az, skyLimit(site));
   const samples = [];
   const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
   let alt = -90, point;
@@ -766,10 +882,11 @@ export function ridge(site, az) {
 }
 
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
-export function sightSections(site, target, contact = false, limitM = skyLimit(site)) {
+export function sightSections(site, target, contact = false, limitM = farLimit(site, target.altitude)) {
   function section(az, alt, limit, checkTargetCell) {
     const samples = [{ m: 0, height: site.ground, line: site.eye }];
-    const trace = sight({ ...site }, az, alt, limit, checkTargetCell, undefined, undefined, samples);
+    const trace = sight({ ...site }, az, alt, Math.min(limit, skyLimit(site)), checkTargetCell, undefined, undefined, samples);
+    if (limit > skyLimit(site)) sight(beyond(site), az, alt, limit, false, undefined, trace, samples);
     const blocks = [];
     const gaps = [];
     let active;
@@ -789,7 +906,7 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
     }
     const entry = blocks[0]?.entry;
     const first = gaps.length && gaps[0].m < entry?.m ? undefined : entry;
-    return { az, limit, samples, blocks, gaps, first, trace };
+    return { az, limit, basicM: skyLimit(site), samples, blocks, gaps, first, trace };
   }
   const front = section(site.terrainAz ?? site.az, site.terrainAlt ?? site.alt, site.distance, true);
   if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
@@ -1166,7 +1283,9 @@ export function alignment(plan, site, date, position, columns = []) {
   // 타원 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
+  const inspected = [];
   function inspect(az, alt, trace) {
+    inspected.push([az, alt]);
     if (site.height.fujiRay) {
       const ray = site.height.fujiRay(site, az, alt, limit);
       const previous = result.fujiBuilding;
@@ -1183,16 +1302,17 @@ export function alignment(plan, site, date, position, columns = []) {
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";
   const excluded = result.phaseExcluded || plan.brightOnly && result.brightContact === false;
   if (site.scene) return excluded ? result : { ...result, state, error };
-  const { trace } = sky;
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
     const alt = altitude - radius * Math.sqrt(1 - t * t);
-    inspect(az, alt, trace);
+    inspect(az, alt, sky.trace);
   }
-  if (result.fujiBuilding?.hit) return { ...result, state: "천체 가림", trace };
+  if (result.fujiBuilding?.hit) return { ...result, state: "천체 가림", trace: sky.trace };
+  const { trace, far } = extendSight(site, sky.trace, inspected);
   if (trace.state !== "통과") {
     return { ...result, state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
   }
   if (result.fujiBuilding?.state === "자료 부족") return { ...result, state: "자료 부족", trace };
-  return excluded ? { ...result, skyTrace: trace } : { ...result, skyTrace: trace, state, error };
+  if (excluded) return { ...result, skyTrace: trace, far };
+  return { ...result, skyTrace: trace, far, state: state + (far ? " · 원거리 미확인" : ""), error };
 }

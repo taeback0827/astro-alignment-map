@@ -403,7 +403,7 @@ export function showForecast(settings, useFujiData) {
     function sampleScore(site, time, states) {
       const result = alignment(terrainPlan,site,time);
       const [,style,state] = sampleVerdict(site,result);
-      if (style === "passed") return result.error;
+      if (matched(style)) return result.error;
       if (states && style !== "outside") states.add(state);
     }
     function pick(ll, append = false, preferred = plan.date, refresh = false) {
@@ -524,8 +524,13 @@ export function showForecast(settings, useFujiData) {
     function dot(ll,color,radius,fill,weight=2) {
       return L.circleMarker(ll,{color,radius,fillColor:fill,fillOpacity:1,weight,interactive:false}).addTo(view);
     }
+    // 원거리 자료가 없어도 기본 범위의 구도 오차와 시간 여유는 계산한다.
+    function matched(style) {
+      return style === "passed" || style === "partial";
+    }
     function sampleVerdict(site,result,cacheOnly = false) {
       if (site.height.sourceAt) return fujiVerdict(site,result);
+      if (result.far && result.error != null) return ["◐","partial","기본 범위 통과 · 원거리 지형 미확인"];
       if (result.error != null) return ["✓","passed","통과"];
       if (result.state.includes("가림")) return ["×","blocked",result.state];
       if (result.state==="반경 밖") return ["○","unchecked","미검사 · 반경 밖"];
@@ -576,13 +581,13 @@ export function showForecast(settings, useFujiData) {
         const node = document.createElement("article");
         const heading = document.createElement("strong");
         heading.textContent = `${title} · ${coords([site.lat,site.lon])}`;
-        const error = check.style === "passed" ? `${check.error.toFixed(3)}°` : "—";
+        const error = matched(check.style) ? `${check.error.toFixed(3)}°` : "—";
         node.append(heading, document.createElement("br"), `${check.symbol} ${check.state}`,
           document.createElement("br"), `구도 오차 ${error} · 주변 통과 ${passed}곳`);
-        const span = check.style === "passed" && windows.find(w => w.start <= minute && minute <= w.end);
+        const span = matched(check.style) && windows.find(w => w.start <= minute && minute <= w.end);
         const timing = !span ? "—" : span.start === span.end ? `${rows[minute].label} 한 시각만 통과` :
           `${rows[span.start].label}–${rows[span.end].label} · 이전 ${minute-span.start}분 / 이후 ${span.end-minute}분`;
-        node.append(document.createElement("br"), "시간 여유 " + timing);
+        node.append(document.createElement("br"), "시간 여유 " + (check.style === "partial" ? "기본 범위 기준 · " : "") + timing);
         const list = document.createElement("ul");
         for (const n of neighbors) {
           const li = document.createElement("li");
@@ -645,7 +650,7 @@ export function showForecast(settings, useFujiData) {
       let fixedResult;
       const checks = [];
       let sampleDetail = pin && !fixed ? " · 고정 위치 미검사" : "";
-      const counts = {passed:0, blocked:0, building:0, missing:0, unchecked:0, outside:0};
+      const counts = {passed:0, partial:0, blocked:0, building:0, missing:0, unchecked:0, outside:0};
       survey.sites.forEach((site,i) => {
         const ll = [site.lat,site.lon];
         const selected = pin?.[0]===site.lat && pin[1]===site.lon;
@@ -660,7 +665,7 @@ export function showForecast(settings, useFujiData) {
           : "지면·눈높이 해발 미확인";
         const description = ` · ${coords(ll)} · ${state} · ${heights} · ${accessAt(evidence,ll,time).text} · ` +
           (site.scene ? site.scene.terrain + " · " : "") + buildingText(result.buildings,site,selected ? fixedResult : result) +
-          coverage(site.trace) + coverage(result.trace ?? result.skyTrace) +
+          coverage(site.trace) + coverage(result.far ?? result.trace ?? result.skyTrace) +
           (onlineCell ? ` · 표고 출처 ${onlineCell.name} ${onlineCell.spacing}` : "");
         if (selected) {
           sampleDetail = description;
@@ -710,6 +715,7 @@ export function showForecast(settings, useFujiData) {
       const rule = delft ? "구도·가림 검사" : packed ? "구도·지형·건물" : "지형";
       const blocked = packed ? `지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳` : `가림 ${counts.blocked}곳`;
       info.textContent = `${label}${dem} · 선택 구역 ${rule} 통과 ${counts.passed}/${survey.sites.length}` +
+        (counts.partial ? ` · 기본 범위만 통과 ${counts.partial}곳 (원거리 미확인)` : "") +
         ` · 구도 밖 ${counts.outside}곳 · ${blocked} · 자료 부족 ${counts.missing}곳 · 미검사 ${counts.unchecked}곳` +
         " · 표본 사이와 구역 밖은 미검사" + sampleDetail.replaceAll(" m","\u00a0m") +
         (survey.dem?.notice ? ` · ${packed ? "자료" : "표고"}: ${survey.dem.notice}` : "") +
@@ -1072,7 +1078,7 @@ export function showForecast(settings, useFujiData) {
         const estimate = mismatch(plan) || (model.matches(sky,pin) ? "구도 일치" : "구도 밖");
         const [symbol,,state] = sampleVerdict(fixed,result);
         el("pinText").textContent = `고정 위치 ${coords(pin)} · ${symbol} ${state} · ${accessAt(evidence,pin,time).text} · ` +
-          `기하 추정(해발 ${plan.cameraM} m) ${estimate} · ${fixed.height.sourceAt ? "전경 지형 " : ""}${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
+          `기하 추정(해발 ${plan.cameraM} m) ${estimate} · ${fixed.height.sourceAt || result.far ? "전경 지형 " : ""}${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
           `${buildingText(result.buildings,fixed,result)} · 검사 일치 시간대`;
       } else if (pin) {
         dot(display(pin),"white",5,"#6a2ead");

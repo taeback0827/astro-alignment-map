@@ -41,13 +41,14 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #survey .timeline { min-width: 0; }
 #minute { height: 44px; }
 .legend span[hidden] { display: none; }
-#grid button::before, .legend :is(.match, .mismatch, .blocked, .building, .unknown, .outside)::before {
+#grid button::before, .legend :is(.match, .far, .mismatch, .blocked, .building, .unknown, .outside)::before {
   content: ""; width: 12px; height: 12px; border: 1px solid #465f62; border-radius: 50%; background: #fff;
 }
 #grid button:hover::before { outline: 1px solid #153a40; outline-offset: 2px; }
 #grid [aria-pressed="true"]::before { outline: 3px solid #97380a; outline-offset: 2px; }
 #grid .match::before, .legend .match::before { background: #00ceb9; border: 2px solid #00534e; }
 #grid .match::before { width: 55%; height: 55%; }
+#grid .far::before, .legend .far::before { background: linear-gradient(90deg, #00ceb9 50%, white 50%); border: 2px solid #00534e; }
 #grid .blocked::before, .legend .blocked::before { border-radius: 2px; background: #73504a; }
 #grid .building::before, .legend .building::before {
   border-radius: 2px; border-color: #284ba1;
