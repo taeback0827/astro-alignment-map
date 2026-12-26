@@ -40,6 +40,10 @@ function invalidateSelection(shape) {
     if (shape?.needsReselection) delete shape.needsReselection;
     return;
   }
+  requireReselection(shape);
+}
+
+function requireReselection(shape) {
   shape.rule = "fixed";
   shape.index = -1;
   delete shape.pin;
@@ -55,41 +59,24 @@ function remapSelection(shape, before, height) {
     else if (!before.vertices.length) shape.index = 0;
     else shape.index = -1;
   }
-  if (shape.rule === "segment" && shape.segment) {
-    const segment = shape.segment;
-    const start = newIndex(before.vertexData[segment.start]?.id);
-    const end = newIndex(before.vertexData[segment.end]?.id);
-    if (start >= 0 && end >= 0) {
-      const edge = edgeFor(shape, start, end);
-      if (edge?.excluded) {
-        shape.rule = "fixed";
-        shape.index = -1;
-        delete shape.pin;
-        delete shape.segment;
-        shape.needsReselection = true;
-        return;
-      }
-      if (edge) {
-        const next = segmentPoint(shape, start, end, segment.ratio, height);
-        if (containsEligible(shape, next.point)) {
-          shape.segment = next;
-          return;
-        }
-      }
-      if (!edge && containsEligible(shape, segment.point)) {
-        shape.rule = "fixed";
-        shape.index = -1;
-        shape.pin = [...segment.point];
-        delete shape.segment;
-        return;
-      }
+  if (shape.rule !== "segment" || !shape.segment) return;
+  const segment = shape.segment;
+  const start = newIndex(before.vertexData[segment.start]?.id);
+  const end = newIndex(before.vertexData[segment.end]?.id);
+  const edge = start >= 0 && end >= 0 && edgeFor(shape, start, end);
+  if (edge?.excluded) return requireReselection(shape);
+  if (edge) {
+    const next = segmentPoint(shape, start, end, segment.ratio, height);
+    if (containsEligible(shape, next.point)) {
+      shape.segment = next;
+      return;
     }
-    if (containsEligible(shape, segment.point)) {
-      shape.rule = "fixed";
-      shape.index = -1;
-      shape.pin = [...segment.point];
-      delete shape.segment;
-    }
+  }
+  if (containsEligible(shape, segment.point)) {
+    shape.rule = "fixed";
+    shape.index = -1;
+    shape.pin = [...segment.point];
+    delete shape.segment;
   }
 }
 
