@@ -82,7 +82,13 @@ export function placePicker(current, apply) {
     status.textContent = "주황색 원은 대표 위치입니다. 실제 정상이나 지붕 끝을 누르세요.";
   }
 
+  function dispose() {
+    request?.abort();
+    map?.remove();
+    map = undefined;
+  }
   el("findPlace").onclick = () => {
+    dispose();
     const point = current();
     el("placeKind").value = point.foreground;
     query.value = "";
@@ -109,8 +115,7 @@ export function placePicker(current, apply) {
     };
   };
   dialog.onclose = () => {
-    request?.abort();
-    map.remove();
+    if (!dialog.open) dispose();
   };
   el("cancelPlace").onclick = () => dialog.close();
   confirm.onclick = () => {
