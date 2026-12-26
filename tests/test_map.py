@@ -75,7 +75,8 @@ class BrowserCase(unittest.TestCase):
                 const native = window.fetch;
                 window.fetch = (input, init) => {
                     const url = typeof input === "string" ? input : input?.url ?? "";
-                    if (!window.__dem5aReal && url.includes("/xyz/dem5a_png/"))
+                    if (!window.__dem5aReal &&
+                        url.startsWith("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/"))
                         return Promise.resolve(new Response(null, {
                             status: 404, headers: {"Access-Control-Allow-Origin": "*"},
                         }));
@@ -4422,6 +4423,7 @@ class MapTests(BrowserCase):
         return original, pin
 
     def test_field_photo_holdout_and_cancel(self):
+        self.page.add_init_script("window.__dem5aReal = true")
         original, _ = self.open_two_hills()
         q = self.q
         q("#fieldOpen").click()
