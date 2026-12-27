@@ -79,6 +79,8 @@ async function packedTerrain(lat, lon, pack, signal) {
   const height = (a, b) => meters(wordAt(...pixel(a, b, zoom)));
   height.zoom = zoom;
   height.wordAt = wordAt;
+  height.cachedElevation = (x, y) => tiles.has((y >> 8) * 32768 + (x >> 8))
+    ? meters(wordAt(x, y)) : undefined;
   // 직전에 조회한 타일이 ZIP에 없다고 확인된 상태
   height.absent = () => active === null;
   // 사진을 그리기 전 같은 대권을 타일 단위로 먼저 순회
@@ -1353,7 +1355,12 @@ export function viewpoint(plan, lat, lon, height, tripodM = 1.6, errorM, blocker
   const { bearing: az, altitude: alt } = foregroundAngles(plan, lat, lon, eye);
   const targetCell = height.cellAt?.(plan.latitude, plan.longitude);
   // DEM 윤곽을 추정할 때만 해당 표고 셀을 전경 자체로 취급한다.
-  const sampled = plan.shape?.source === "dem" && plan.shape.rule !== "fixed";
+  const surface = plan.demSurface === true && !plan.shape && plan.foreground === "mountain" &&
+    targetCell != null && typeof height.sourceAt === "function" &&
+    /^후지산 DEM(?:5[ABC]|10B)$/.test(plan.source) &&
+    plan.source === `후지산 ${height.sourceAt(plan.latitude, plan.longitude)}` &&
+    Number.isFinite(plan.elevationM) && height(plan.latitude, plan.longitude) === plan.elevationM;
+  const sampled = surface || (plan.shape?.source === "dem" && plan.shape.rule !== "fixed");
   const site = { lat, lon, height, ground, tripodM, eye, errorM, distance, az, alt, targetCell, sampled };
   if (distance > plan.radiusKm * 1000) site.foreground = "반경 밖";
   else if (![eye, distance, az, alt].every(Number.isFinite) || distance < 1 ||

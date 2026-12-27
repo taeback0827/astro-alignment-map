@@ -55,7 +55,7 @@ export function setupFujiData(container, change, move) {
   const direct = get("#downloadPack"), cancel = get("#cancelPack"), reset = get("#deletePack");
   const toggle = get("#switchPack"), zones = get("#packZones");
   direct.hidden = document.querySelector('meta[name="fuji-pack"]')?.content !== fujiRelease.name;
-  let active, cached, controller;
+  let active, cached, controller, report;
   let preferenceValue;
   try { preferenceValue = localStorage.getItem(preference); } catch { /* 저장 제한 */ }
   function display() {
@@ -76,12 +76,14 @@ export function setupFujiData(container, change, move) {
   function progress(text, value) {
     meter.value = value;
     status.textContent = text + " " + value + "%";
+    report?.(status.textContent, true);
   }
   async function run(action, initial = false) {
     if (controller) return;
     controller = new AbortController();
     const { signal } = controller;
     const before = active;
+    report?.(initial ? "저장한 자료 확인 중" : "자료 확인 중", true);
     meter.hidden = false;
     cancel.hidden = action === "delete";
     for (const control of [choose, toggle, reset, direct, zones]) control.inert = true;
@@ -125,6 +127,7 @@ export function setupFujiData(container, change, move) {
       meter.hidden = cancel.hidden = true;
       for (const control of [choose, toggle, reset, direct, zones]) control.inert = false;
       display();
+      report?.(status.textContent, false);
     }
     if (!initial && before !== active) change?.(active);
   }
@@ -145,7 +148,20 @@ export function setupFujiData(container, change, move) {
   const ready = preferenceValue ? run("restore", true) : Promise.resolve();
   return {
     ready, get pack() { return active; }, cancel: () => controller?.abort(),
+    get available() { return cached ? "cached" : !direct.hidden ? "download" : "file"; },
+    get busy() { return !!controller; },
+    activate() {
+      if (active || controller) return;
+      if (cached) return run("toggle");
+      if (!direct.hidden) return run("download");
+      input.click();
+    },
+    watch(callback) {
+      report = callback;
+      if (controller) report(status.textContent || "저장한 자료 확인 중", true);
+    },
     connect(onChange, onMove) {
+      report = undefined;
       change = onChange;
       move = onMove;
       display();
@@ -187,7 +203,7 @@ export function fujiVerdict(site, result) {
   if (Number.isFinite(result.error)) {
     if ([front.trace, sky, front.fujiBuilding, result.fujiBuilding].every(check => check?.state === "통과")) {
       if (result.far) return ["◐", "partial", "기본 범위 통과 · 원거리 지형 미확인"];
-      return ["✓", "passed", "통과 · 구도·지형·건물"];
+      return ["✓", "passed", "통과 · 구도·지형·건물" + (front.sampled ? " · 전경 셀 표면 추정" : "")];
     }
     return ["?", "missing", "자료 부족 · 시선 미확인"];
   }

@@ -1,5 +1,7 @@
 import { planetFor } from "./planets.mjs";
+import { drawSketch } from "./composition.js";
 import { showForecast } from "./forecast.js";
+import { fujiExample } from "./shot-search.js";
 import { framing, targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
 import { verifiedRoof } from "./roof-pick.js";
@@ -216,6 +218,7 @@ if (form) {
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const position = document.querySelector("#framePosition");
+  const arrangement = document.querySelector("#arrangement");
   const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
   const angles = document.querySelector("#angles");
@@ -226,7 +229,8 @@ if (form) {
   const query = new URLSearchParams(location.search);
   const previous = readStored();
   const saved = query.has("new") ? null : structuredClone(previous);
-  let preview = !saved && !!previous;
+  const example = !query.has("new") && !query.has("import") && ["fuji-m31","fuji-moon"].includes(query.get("example"));
+  let preview = example || !saved && !!previous;
   let importError;
   if (query.get("import") === "lake") {
     try {
@@ -520,8 +524,9 @@ if (form) {
     if (lensValues) Object.assign(plan, lensValues);
     else if (!errors.length) errors.push("기록 영역의 가로·세로를 0.001 mm 이상, 센서 크기 이내로 입력하세요.");
     frame.hidden = errors.length > 0;
+    arrangement.hidden = document.querySelector("#frameKey").hidden = frame.hidden;
     hint.hidden = frame.hidden;
-    position.textContent = "";
+    position.textContent = arrangement.textContent = "";
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
       conflict.hidden = true;
@@ -559,6 +564,7 @@ if (form) {
         roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
     const stale = points.state.points.find(p => (p.active || p === points.current) && !verifiedRoof(p));
     if (stale) {
+      frame.hidden = arrangement.hidden = hint.hidden = document.querySelector("#frameKey").hidden = true;
       stored = false;
       conflict.hidden = true;
       result.textContent = `전경 ${stale.number}번 · 원자료 또는 부위가 달라졌습니다. 지붕점을 다시 확인하고 확정하세요.`;
@@ -593,10 +599,12 @@ if (form) {
       marker.style.top = `${50 + 100 * point[1] / height}%`;
     }
     drawTolerance(box, plan, { x, y });
+    drawSketch(plan, point, points.current);
 
     const name = targetLabel(plan);
-    position.textContent = `전경: 왼쪽에서 ${plan.frameX}%, 위에서 ${plan.frameY}%. ` +
-      `${name} 중심: 좌우 ${x}° (오른쪽 +), 상하 ${y}° (위쪽 +).`;
+    position.textContent = `${name} 중심 간격 · 좌우 ${x}° / 상하 ${y}°` +
+      (plan.target === "moon" ? " · 달 지름은 약 0.5°로 표시합니다." :
+        plan.target === "M31" ? " · 타원은 190′ × 60′ 크기 예시이며 방향은 촬영 시각에 따라 달라집니다." : "");
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 전경 배치나 초점거리를 조절하세요.`;
     if (plan.stars) {
@@ -606,9 +614,10 @@ if (form) {
     } else if (plan.mode === "outline" && inside) {
       result.textContent += plan.foreground === "building"
         ? " 네 건물 예제는 중심 정렬만 지원합니다. 전체 윤곽은 델프트 지형·건물 검사에서 확인하세요."
-        : " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
+        : " 전체 윤곽의 실제 포함 여부는 후지산 정렬 지도에서 확인하세요.";
     }
-    if (preview) result.textContent += " 조건을 변경하거나 계산하면 이전 계획을 대체합니다.";
+    if (preview && example) result.textContent += " 조건을 바꾸거나 계산하면 이 계획을 저장합니다.";
+    else if (preview) result.textContent += " 조건을 변경하거나 계산하면 이전 계획을 대체합니다.";
     else if (!stored && conflict.hidden) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
     form.dispatchEvent(new Event("planchange"));
   }
@@ -620,7 +629,7 @@ if (form) {
     const placing = frame.classList.toggle("placing");
     place.setAttribute("aria-pressed", placing);
     hint.textContent = placing
-      ? "사진을 누르거나 위의 전경 가로·세로 비율을 입력해 십자를 옮기세요. 천체와의 간격은 유지됩니다."
+      ? "십자를 놓을 곳을 누르세요. 천체와의 간격은 유지됩니다. 전경 옮기기를 다시 누르면 천체를 옮깁니다."
       : originalHint;
   };
   document.querySelector("#resetFront").onclick = () => {
@@ -732,4 +741,14 @@ if (form) {
     }
   }
   planFiles(form, key, readStored, saveOptions, () => stored && currentPlan, library);
+  function openExample(target) {
+    try {
+      showForecast(fujiExample(target), useFujiData, undefined, undefined, true);
+    } catch (error) {
+      problem.textContent = error.message || "후지산 예시를 열 수 없습니다.";
+    }
+  }
+  document.querySelector("#openFujiExample").onclick = () => openExample("M31");
+  document.querySelector("#openMoonExample").onclick = () => openExample("moon");
+  if (!view && example) openExample(query.get("example") === "fuji-m31" ? "M31" : "moon");
 }

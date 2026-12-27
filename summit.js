@@ -38,23 +38,44 @@ export async function summitGrid(pack, signal) {
 }
 
 // 북서광 음영과 20 m 등고선. 결측은 빈 칸으로 유지
-function relief(cells) {
+function relief(cells, base = 3430, range = 340) {
   const layer = document.createElement("canvas");
-  layer.width = layer.height = size;
+  const width = layer.width = cells[0].length;
+  const rows = layer.height = cells.length;
   const ctx = layer.getContext("2d");
-  const image = ctx.createImageData(size, size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+  const image = ctx.createImageData(width, rows);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < width; x++) {
     const z = cells[y][x];
     if (!Number.isFinite(z)) continue;
     const west = cells[y][x - 1] ?? z, north = cells[y - 1]?.[x] ?? z;
     const slope = (cells[y][x + 1] ?? z) - west + (cells[y + 1]?.[x] ?? z) - north;
     const contour = [west, north].some(h => Math.floor(h / 20) !== Math.floor(z / 20));
     const shade = Math.max(-55, Math.min(55, 5 * slope)) - (contour ? 32 : 0);
-    const t = Math.max(0, Math.min(1, (z - 3430) / 340));
-    image.data.set([51 + 196 * t + shade, 107 + 109 * t + shade, 120 + 44 * t + shade, 255], (y * size + x) * 4);
+    const t = Math.max(0, Math.min(1, (z - base) / range));
+    image.data.set([51 + 196 * t + shade, 107 + 109 * t + shade, 120 + 44 * t + shade, 255], (y * width + x) * 4);
   }
   ctx.putImageData(image, 0, 0);
   return layer;
+}
+
+// 이미 읽은 Z15 타일만 그린다. 배경 표시가 시선 판정에 필요한 타일 목록을 바꾸지 않는다.
+export function surveyRelief(L, map, sites, height) {
+  const ground = sites.map(site => site.ground).filter(Number.isFinite);
+  if (!ground.length || !height.cachedElevation) return null;
+  const box = L.latLngBounds(sites.map(s => [s.lat, s.lon]));
+  const nw = map.project(box.getNorthWest(), zoom).floor();
+  const se = map.project(box.getSouthEast(), zoom).ceil();
+  const width = se.x - nw.x, rows = se.y - nw.y;
+  if (width <= 0 || rows <= 0 || width > 1024 || rows > 768) return null;
+  const cells = Array.from({length:rows}, (_, y) =>
+    Array.from({length:width}, (_, x) => height.cachedElevation(nw.x + x, nw.y + y)));
+  const min = Math.min(...ground), range = Math.max(60, Math.max(...ground) - min);
+  const layer = relief(cells, min, range);
+  const bounds = [map.unproject(nw, zoom), map.unproject(se, zoom)];
+  return L.imageOverlay(layer.toDataURL(), bounds, {
+    opacity:.8, className:"surveyRelief", pane:"tilePane", interactive:false,
+    alt:"일본 국토지리원 표고를 가공한 검사 구역 지형",
+  });
 }
 
 export function summitPicker(points, useFujiData) {

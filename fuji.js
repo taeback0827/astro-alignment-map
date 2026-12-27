@@ -18,7 +18,7 @@ import { shapeMap } from "./shape-map.js";
 import { pathsOf, eligibleVertex, containsEligible } from "./regions.js";
 import { directionEditor } from "./direction.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings, saveRoofSettings } from "./roof.js";
-import { centerSight, project, silhouette } from "./silhouette.js";
+import { centerSight, paintBody, project, silhouette } from "./silhouette.js";
 import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
@@ -912,48 +912,7 @@ async function load() {
     const x0 = canvas.width / 2, y0 = canvas.height / 2;
     ctx.translate(x0, y0);
     const pixel = direction => project(a, direction, focal * scale, lens);
-    ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
-    ctx.lineWidth = 2;
-    let connected = false, complete = true;
-    for (let j = 0; r.ellipse !== null && j <= 120; j++) {
-      const p = pixel(skyEdge(a, r, j * Math.PI / 60));
-      if (p) {
-        if (connected) disk.lineTo(...p);
-        else disk.moveTo(...p);
-      }
-      connected = !!p;
-      complete &&= connected;
-    }
-    if (moon && complete) {
-      const { fraction, angle } = r.light;
-      ctx.save();
-      ctx.clip(disk);
-      ctx.fillStyle = fraction === 1 ? "#ffcd63" : "#293948";
-      ctx.strokeStyle = "#bfccd5";
-      ctx.fill(disk);
-      ctx.stroke(disk);
-      if (angle !== null) {
-        const arc = new Path2D(), boundary = new Path2D();
-        // 태양 방향을 +x로 놓고 반원의 x만 줄이거나 뒤집어 명암 경계를 만든다.
-        for (let j = 0; j <= 60; j++) {
-          const t = (j - 30) * Math.PI / 60;
-          const x = (1 - 2 * fraction) * Math.cos(t), y = Math.sin(t);
-          const limb = pixel(skyEdge(a, r, angle + t));
-          const terminator = pixel(skyEdge(a, r, angle + Math.atan2(y, x), Math.hypot(x, y)));
-          if (limb) arc.lineTo(...limb);
-          if (terminator) boundary.lineTo(...terminator);
-        }
-        const lit = new Path2D(arc);
-        lit.addPath(boundary);
-        ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
-        ctx.fill(lit, "evenodd");
-        ctx.stroke(arc);
-        ctx.strokeStyle = "#fff8de";
-        ctx.lineWidth = 1.5;
-        ctx.stroke(boundary);
-      }
-      ctx.restore();
-    } else ctx.stroke(disk);
+    paintBody(ctx, a, r, pixel, moon, disk);
     let scene = layers.get(canvas);
     // 단면과 같은 한계를 쓰되 시각을 옮길 때마다 다시 그리지 않도록 20 km 단위로 올린다.
     let limitM = farLimit(a, r.altitude);
