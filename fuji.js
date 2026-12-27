@@ -1141,11 +1141,12 @@ async function load() {
     const dot = document.createElement("button");
     dot.tabIndex = -1;
     dot.onfocus = () => {
-      gridDetails(true);
+      if (dot.matches(":focus-visible")) gridDetails(true);
       pointTo(i);
     };
     shadeCell(dot, sites[i]);
     dot.onclick = () => {
+      gridDetails(true);
       const site = sites[i];
       pause();
       if (cursor !== i) pointTo(i);
