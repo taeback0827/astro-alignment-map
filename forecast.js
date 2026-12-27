@@ -9,6 +9,7 @@ import { terrainSourceText } from "./terrain-sources.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
 import { refractionPanel } from "./refraction.js";
+import { weatherPanel } from "./weather.js";
 import { fieldCheck } from "./field.js";
 
 const el = id => document.getElementById(id);
@@ -180,7 +181,9 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       center: [lat, lng], zoom: map.getZoom(), follow: el("track").getAttribute("aria-pressed") === "true"};
     history.replaceState({...history.state, forecast}, "");
   }
+  const weather = weatherPanel(el("weather"));
   function close() {
+    weather.close();
     window.removeEventListener("pagehide", remember);
     if (history.state?.forecast) history.replaceState({...history.state, forecast: null}, "");
     stopDates();
@@ -976,6 +979,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
     }
     function draw(i) {
       clock.value = i;
+      weather.update({row:rows[i], pin, anchor, days, plan});
       compareTrips(i);
       if (showSky) showSky(skySite, rows, ranges, i);
       showRefraction({ ...plan, dateDirection: direction, contactToleranceDeg: terrainRule.contactToleranceDeg }, pin, rows, i);

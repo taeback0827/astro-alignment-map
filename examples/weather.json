@@ -1,0 +1,19 @@
+{
+  "source": "후지산 모의 예보 · 실제 기상 아님",
+  "issued": "2026-12-20T03:00:00Z",
+  "spacingKm": 5,
+  "sites": [
+    {
+      "latitude": 35.329542, "longitude": 138.936096, "radiusKm": 2.5,
+      "periods": [
+        {"from": "2026-12-20T05:00:00Z", "until": "2026-12-20T06:00:00Z", "cloudPct": 24, "visibilityM": 18500}
+      ]
+    },
+    {
+      "latitude": 35.36, "longitude": 138.73, "radiusKm": 2.5,
+      "periods": [
+        {"from": "2026-12-20T05:00:00Z", "until": "2026-12-20T06:00:00Z", "cloudPct": 76}
+      ]
+    }
+  ]
+}
