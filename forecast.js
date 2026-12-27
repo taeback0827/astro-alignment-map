@@ -277,10 +277,15 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
     const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), stopAndGo);
     const showRefraction = refractionPanel(pause);
     let skySite;
+    // Firefox의 valueAsNumber가 긴 소수의 뒷자리를 반올림하므로 검증된 문자열을 직접 변환
+    function readCoordinates({ elements: { lat, lon } }) {
+      return [Number(lat.value), Number(lon.value)];
+    }
     const coordinates = el("coordinates");
     coordinates.onsubmit = event => {
       event.preventDefault();
-      pick([coordinates.elements.lat.valueAsNumber, coordinates.elements.lon.valueAsNumber]);
+      if (!coordinates.reportValidity()) return;
+      pick(readCoordinates(coordinates));
       map.panTo(display(pin), {animate:false});
     };
     function showDay(day, i, refresh = false) {
@@ -762,7 +767,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
     }
     map.on("zoomend",drawSamples);
     function surveyCenter() {
-      const center = [form.elements.lat.valueAsNumber,form.elements.lon.valueAsNumber];
+      const center = readCoordinates(form);
       return samePin(center,pin) ? pin : center;
     }
     function previewArea(focus) {
