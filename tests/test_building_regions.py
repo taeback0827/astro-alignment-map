@@ -1,6 +1,6 @@
 from playwright.sync_api import expect
 
-from test_map import BrowserCase
+from tests.test_map import BrowserCase
 
 
 class BuildingTests(BrowserCase):
