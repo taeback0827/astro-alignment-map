@@ -1,3 +1,4 @@
+import { metres } from "./terrain-sources.js";
 import { pathsOf } from "./regions.js";
 
 // © 3DBAG by tudelft3d and 3DGI · https://docs.3dbag.nl/en/copyright/
@@ -233,7 +234,15 @@ export function buildingRay(scene, direction, contact) {
   const dy = direction ? Math.cos(angle) : (ty - y) / distance;
   const slope = direction ? Math.tan(direction.alt * rad) : Number.isFinite(z) ? (z - eye) / distance : NaN;
   if (!(limit > 0) || ![limit, dx, dy, slope].every(Number.isFinite)) return unknown;
-  const ray = trace(x, y, eye, dx, dy, slope, limit, blocks,
+  const roof = scene.roofHeights;
+  if (roof !== undefined && (!Number.isFinite(metres(1, roof?.unit)) ||
+      !["absolute", "ground"].includes(roof.reference) ||
+      (roof.reference === "ground" && typeof roof.groundAt !== "function"))) return unknown;
+  const walls = roof ? blocks.map(block => ({ ...block, ring: block.ring.map(([a, b, h]) => {
+    const ground = roof.reference === "ground" ? roof.groundAt(a, b) : 0;
+    return [a, b, Number.isFinite(ground) ? ground + metres(h, roof.unit) : NaN];
+  }) })) : blocks;
+  const ray = trace(x, y, eye, dx, dy, slope, limit, walls,
     contact ? scene.point : undefined, direction ? undefined : scene.point);
   if (ray.state === "통과" && !(contains?.(x, y) && contains(x + limit * dx, y + limit * dy))) return unknown;
   return ray;

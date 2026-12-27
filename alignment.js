@@ -2,7 +2,7 @@ import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inD
 import { buildingRay } from "./roof.js";
 import { decodeGsiTerrain, decodeTerrain } from "./terrain-png.js";
 import { fujiBuildings } from "./fuji-buildings.js";
-import { compatible, completeSource, covers, rankProviders, spacingText, summary, terrainProviders } from "./terrain-sources.js";
+import { compatible, completeSource, covers, rankProviders, spacingText, summary, terrainProviders, verticalProvider, metres } from "./terrain-sources.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -192,7 +192,16 @@ function tileBoundsText(x, y, zoom) {
   return `위도 ${south.toFixed(3)}~${north.toFixed(3)}°, 경도 ${west.toFixed(3)}~${east.toFixed(3)}°`;
 }
 
-async function readOnlineTile(source, x, y, { signal, edition }) {
+async function readOnlineTile(source, x, y, options) {
+  const result = await readRawTile(source, x, y, options);
+  const raw = source.vertical;
+  if (result.status !== "ok" || !raw || (raw.unit === "m" && !raw.geoid)) return result;
+  // 원본 캐시를 공유하므로 변환은 요청별 사본에 한 번만 적용한다.
+  const cells = Float32Array.from(result.cells, value => metres(value, raw.unit) - (raw.geoid?.heightM ?? 0));
+  return { ...result, cells };
+}
+
+async function readRawTile(source, x, y, { signal, edition }) {
   if (typeof source.readTile === "function") {
     const result = await source.readTile(x, y, { zoom: source.zoom, signal });
     if (result?.status === "ok" && result.cells) {
@@ -245,7 +254,7 @@ export async function terrain(lat, lon, {
   sourceId, providers, edition = "current", signal, pack,
 } = {}) {
   if (pack) return packedTerrain(lat, lon, pack, signal);
-  let list = providers ?? terrainProviders;
+  let list = (providers ?? terrainProviders).map(verticalProvider);
   if (sourceId) {
     list = list.map(provider => ({
       ...provider,
