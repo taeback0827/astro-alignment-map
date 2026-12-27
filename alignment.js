@@ -1679,7 +1679,57 @@ export function pointGeometry(plan, site, position, columns = []) {
   return { result, matches, error: inside && matches ? error : undefined };
 }
 
+// 한 노출의 고정된 전경 축에 각 점만 투영한다. 별 사이를 잇는 선은 검사하지 않는다.
+export function inspectStars(plan, site, date, reference) {
+  const rows = [plan, ...plan.stars].map((star, index) => {
+    const position = index ? skyPosition({ ...star, target: "custom" }, site, date) : reference;
+    const { azimuth: az, altitude: alt } = position;
+    const { frame } = pointGeometry(plan, site, position).result;
+    let terrain, building;
+    if (site.scene) {
+      terrain = site.scene.starTerrain?.(az, alt) ?? "자료 부족";
+      building = buildingRay(site.scene, { az, alt }).state;
+    } else if (site.buildingTrace) {
+      terrain = "자료 부족";
+      building = site.buildingTrace(az, alt, skyLimit(site), false).state;
+    } else {
+      const { trace, far } = centerTrace(site, az, alt, false);
+      terrain = far || trace.range === "경계" ? "자료 부족" : trace.state;
+      building = site.height.fujiRay?.(site, az, alt, skyLimit(site))?.state ?? "자료 부족";
+    }
+    const role = index ? star.role : "reference";
+    return { name: star.targetName.trim(), role, az, alt, frame, terrain, building };
+  });
+  const required = rows.filter(row => row.role !== "optional");
+  const cut = required.find(row => row.frame !== "화면 안");
+  const blocked = required.find(row => row.terrain === "가림" || row.building === "가림");
+  const missing = required.find(row => row.terrain !== "통과" || row.building !== "통과");
+  const cause = cut ?? blocked ?? missing;
+  const reason = cut ? "화면 밖" : blocked ? (blocked.terrain === "가림" ? "지형 가림" : "건물 가림")
+    : missing ? (missing.terrain !== "통과" ? "지형 미확인" : "건물 미확인") : "";
+  return { rows, reason: cause ? `${cause.name} · ${reason}` : "",
+    state: cut ? "별 잘림" : blocked ? "천체 가림" : missing ? "자료 부족" : "통과" };
+}
+
 export function alignment(plan, site, date, position, columns = []) {
+  const result = referenceAlignment(plan, site, date, position, columns);
+  if (plan.target !== "custom" || !plan.stars?.length || !site.observer ||
+      site.foreground !== "통과" || result.state === "방향 불일치" ||
+      !centerMatches(centerLimits(plan), Math.abs(result.x - plan.offsetXDeg), Math.abs(result.y - plan.offsetYDeg)))
+    return result;
+  const group = inspectStars(plan, site, date, result);
+  result.group = group;
+  if (group.state !== "통과") {
+    result.state = group.state;
+    delete result.error;
+  } else if (site.trace?.range === "경계") {
+    result.state = "자료 부족";
+    delete result.error;
+  }
+  return result;
+}
+
+function referenceAlignment(plan, site, date, position, columns) {
   if (!site.observer) return { state: site.foreground };
   const { result, matches, error } = pointGeometry(plan, site, position ?? skyPosition(plan, site, date), columns);
   if (result.state !== "불일치") return result;

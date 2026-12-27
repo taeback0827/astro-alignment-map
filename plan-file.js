@@ -112,6 +112,11 @@ function copyPoint(input) {
 
 function transferPlan(input, form, validate) {
   const plan = pick(input, Object.keys(labels));
+  if (input.stars !== undefined) {
+    check(plan.target === "custom" && Array.isArray(input.stars) && input.stars.length <= 12 &&
+      input.stars.every(s => s && typeof s === "object"), "별 목록을 확인하세요.");
+    if (input.stars.length) plan.stars = input.stars.map(s => pick(s, ["role", "targetName", "frameEpoch", "raUnit", "ra", "dec"]));
+  }
   if (plan.rollDeg === undefined) plan.rollDeg = 0;
   if (plan.frameX === undefined) plan.frameX = 50;
   if (plan.frameY === undefined) plan.frameY = 50;
@@ -170,6 +175,8 @@ function changes(before, after) {
     compare(label, text(before[key]), text(after[key]));
   }
   const coordinate = v => v && `${v[0]}°, ${v[1]}° · ${v[2] === null ? "높이 미상" : `${v[2]} m`}`;
+  const stars = plan => plan.stars?.map(s => `${s.targetName} (${s.role === "required" ? "필수" : "참고"}) J2000 ${s.ra} ${s.raUnit} / ${s.dec}°`).join(", ");
+  compare("함께 담을 별", stars(before), stars(after));
   function vertices(label, a = [], b = []) {
     for (let i = 0; i < Math.max(a.length, b.length); i++)
       compare(`${label} ${i + 1}번`, coordinate(a[i]), coordinate(b[i]));
@@ -243,7 +250,7 @@ export function planFiles(form, key, validate, save, current, library) {
     const snapshot = localStorage.getItem(key);
     const original = JSON.parse(snapshot);
     check(JSON.stringify(original.options) === JSON.stringify(before.options) &&
-      Object.keys(labels).every(k => original[k] === before[k]), "저장본이 바뀌었습니다. 새로고침 후 다시 선택하세요.");
+      JSON.stringify(original.stars) === JSON.stringify(before.stars) && Object.keys(labels).every(k => original[k] === before[k]), "저장본이 바뀌었습니다. 새로고침 후 다시 선택하세요.");
     const saved = localStorage.getItem(library.key);
     const items = library.load();
     check(items, "기기에 저장한 계획 목록을 읽을 수 없습니다.");

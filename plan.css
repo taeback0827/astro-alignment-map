@@ -139,6 +139,15 @@ fieldset {
   border-radius: 12px;
 }
 legend { float: left; grid-column: 1 / -1; font-weight: bold; }
+#starGroup { grid-column: 1 / -1; min-width: 0; border-top: 1px solid #bacccb; padding-top: 1rem; }
+#starGroup .hint { margin: .4rem 0 .8rem; }
+#starGroup .starRow {
+  display: grid; gap: .6rem; align-items: end; margin-bottom: .8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  border-left: 3px solid #3c8881; padding: .5rem .75rem;
+}
+#starGroup .tools { flex-wrap: wrap; }
+#starGroup button { white-space: normal; }
 #customTarget[hidden], #targetProblem:empty { display: none; }
 #customTarget .hint, #targetProblem { grid-column: 1 / -1; margin: 0; }
 #targetProblem { color: #a4320e; }

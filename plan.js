@@ -5,6 +5,7 @@ import { verifiedRoof } from "./roof-pick.js";
 import { drawTolerance, toleranceEditor } from "./placement.js";
 import { lastCard } from "./field-card.js";
 import { copyShape, planFiles } from "./plan-file.js";
+import { starEditor } from "./star-editor.js";
 import { setupFujiData } from "./fuji-data.js";
 import { summitPicker } from "./summit.js";
 import { setupEquipment } from "./equipment.js";
@@ -250,12 +251,13 @@ if (form) {
     // 전경 목록과 편집 중인 지점의 좌표는 항상 한 묶음으로 다룬다.
     const foreground = ["options", "foreground", "latitude", "longitude", "elevationM"];
     // 다른 탭에서 바꾼 천체의 적경과 이 탭의 적위가 섞이지 않게 한다.
-    const target = ["target", "mode", ...[...custom.elements].map(field => field.name)];
+    const target = ["target", "mode", "stars", ...[...custom.elements].map(field => field.name).filter(Boolean)];
     const changes = plan => {
       const names = fields.map(field => field.name).filter(name => !foreground.includes(name));
       // 좌우 값은 공통 입력칸을 쓰지만 축별 계획에서는 별도 키로 복원한다.
       names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
+      if (!same(plan.stars, base?.stars)) changed.push("stars");
       const lens = ["sensorWidthMm", "sensorHeightMm", "focalLengthMm"];
       // 상대 탭에서만 보정했더라도 계산값과 원래 장비를 섞지 않는다.
       const grouped = base?.camera || draft.camera || latest?.camera;
@@ -272,6 +274,8 @@ if (form) {
     };
     const describe = (plan, keys) => {
       const values = [];
+      if (keys.includes("stars")) values.push((plan.stars ?? []).map(s =>
+        `${s.targetName} ${s.role === "required" ? "필수" : "참고"} ${s.ra} ${s.raUnit} / ${s.dec}°`).join(", ") || "추가 별 없음");
       if (keys.includes("roofPin")) {
         values.push(plan.roofPin ? `촬영지 ${plan.roofPin.index + 1}번 고정` : "촬영지 고정 해제");
       }
@@ -340,6 +344,7 @@ if (form) {
     for (const field of fields) if (Object.hasOwn(saved, field.name)) field.value = saved[field.name];
   }
 
+  const readStars = starEditor(form, saved, update);
   const equipment = setupEquipment(form, saved, update);
   const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update);
@@ -464,8 +469,10 @@ if (form) {
     }
     const manual = form.elements.target.value === "custom";
     custom.hidden = custom.disabled = !manual;
-    const plan = Object.fromEntries(fields.filter(field =>
-      !custom.contains(field) || (manual && (field.type !== "number" || field.value !== ""))
+    const stars = manual ? readStars() : [];
+    const inputs = stars.length ? [...fields, { name: "stars", value: stars }] : fields;
+    const plan = Object.fromEntries(inputs.filter(field =>
+      field.name === "stars" || !custom.contains(field) || (manual && (field.type !== "number" || field.value !== ""))
     ).map(field => [field.name, field.type === "number" ? field.valueAsNumber : field.value]));
     const problemText = targetError(plan);
     document.querySelector("#targetProblem").textContent = problemText;
@@ -588,7 +595,9 @@ if (form) {
       `${name} 중심: 좌우 ${x}° (오른쪽 +), 상하 ${y}° (위쪽 +).`;
     result.textContent = inside ? `${name} 중심이 화면 안에 있습니다.`
       : `${name} 중심이 화면 밖입니다. 전경 배치나 초점거리를 조절하세요.`;
-    if (shape && inside) {
+    if (plan.stars) {
+      result.textContent += " 미리보기는 기준별만 표시합니다. 계산하면 정렬 지도에서 같은 시각의 별을 함께 검사합니다.";
+    } else if (shape && inside) {
       result.textContent += " 실제 전경과 천체의 정렬은 정렬 지도에서 확인하세요.";
     } else if (plan.mode === "outline" && inside) {
       result.textContent += plan.foreground === "building"
@@ -668,7 +677,7 @@ if (form) {
       return;
     }
     const selected = points.state.points.filter(p => p.active);
-    if (selected.some(p => p.shape)) {
+    if (currentPlan.stars || selected.some(p => p.shape)) {
       if (!stored) {
         problem.textContent = "변경 사항을 저장하지 못해 정렬 지도를 열 수 없습니다.";
         return;
@@ -677,14 +686,14 @@ if (form) {
         location.assign(`fuji.html?point=${selected[0].id}`);
         return;
       }
-      problem.textContent = "시간별 촬영지 계산은 단일 지점만 지원합니다. 선·면은 전경별 정렬 지도에서 계산하세요.";
+      problem.textContent = currentPlan.stars ? "별을 함께 검사할 전경을 선택하세요." : "시간별 촬영지 계산은 단일 지점만 지원합니다. 선·면은 전경별 정렬 지도에서 계산하세요.";
       for (const point of selected) {
         const link = document.createElement("a");
         link.href = `fuji.html?point=${point.id}`;
         link.textContent = `${pointLabel(point)} 정렬 지도`;
         shapeResults.append(link);
       }
-      if (selected.some(p => !p.shape)) {
+      if (!currentPlan.stars && selected.some(p => !p.shape)) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = "단일 지점만 시간별 계산";

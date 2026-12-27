@@ -216,6 +216,14 @@ export function delftHeight(grid, mode, cameraM) {
     const [x, y] = vertex ?? xy;
     const scene = delftScene(origin, eye, [x, y, plan.elevationM]);
     if (plan.foreground === "building") scene.blocks = courtyardBlocks(plan.shape, scene.blocks);
+    scene.starTerrain = (az, alt) => {
+      if (mode === "flat") return "자료 부족";
+      const angle = az * rad + scene.north;
+      const end = [origin[0] + scene.limit * Math.sin(angle), origin[1] + scene.limit * Math.cos(angle),
+        eye + scene.limit * Math.tan(alt * rad)];
+      const { terrain } = roofSight(origin, end, grid, "direct", eye);
+      return terrain === "지형 통과" ? "통과" : terrain === "지형 가림" ? "가림" : "자료 부족";
+    };
     scene.front = buildingRay(scene);
     scene.terrain = roofSight(origin, scene.point, grid, mode === "flat" ? "flat" : "direct", eye).terrain;
     return scene;

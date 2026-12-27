@@ -8,6 +8,8 @@ import { surfacePanel } from "./surface-view.js";
 import { terrainSourceDetail, terrainSourceText } from "./terrain-sources.js";
 import { playback, minuteControls, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
+import { starPlaces, starDetails, paintStars } from "./star-results.js";
+import { minuteIndex } from "./alignment.mjs";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
 import { profile, match } from "./foreground.js";
@@ -213,6 +215,9 @@ async function load() {
     if (plan.target === "M31" && plan.mode === "outline") summary.textContent += " · 광학 타원 190′ × 60′";
     if (plan.target === "custom" && plan.mode === "outline")
       summary.textContent += ` · 입력 타원 ${plan.majorArcmin}′ × ${plan.minorArcmin}′ · 위치각 ${plan.paDeg}°`;
+    if (plan.stars?.length) summary.textContent += " · 기준별과 함께 검사 · " +
+      plan.stars.map(s => s.targetName + (s.role === "required" ? " (필수)" : " (참고)")).join(", ") +
+      " · 건물 또는 지형 자료가 없으면 통과를 보류합니다.";
     const direction = searchPlan.dateDirection;
     if (direction) summary.textContent += ` · 전경 방위 ${direction.az}° ±${direction.width}°`;
   }
@@ -987,6 +992,7 @@ async function load() {
         ctx.stroke();
       }
     }
+    paintStars(ctx, r.group ?? r.previewGroup, pixel);
     const sampling = roof ? "" : ` · ${dataset()} · 사진 표시용 방위 ${scene.rays.length}개`;
     const estimate = roof && plan.shape?.source === "manual" ? " · 입력 높이의 흰 점은 추정 형상" : "";
     const front = a.trace?.reason ?? a.trace?.state ?? a.foreground;
@@ -1383,6 +1389,7 @@ async function load() {
     () => { if (frames && !slider.disabled) show(); });
   async function calculate(minute = Number(period.value)) {
     save.disabled = true;
+    $("#starPlaces").hidden = $("#starDetails").hidden = true;
     searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
     checkDates.disabled = !pendingDates;
     clearLow();
@@ -1430,7 +1437,7 @@ async function load() {
       const row = [];
       for (const i of sites.keys()) {
         row.push(resultAt(i, day[m].time));
-      if ((height.sourceAt || shape || !moon && plan.mode === "outline") && performance.now() - lastPaint > 45) {
+      if ((height.sourceAt || shape || plan.stars?.length || !moon && plan.mode === "outline") && performance.now() - lastPaint > 45) {
           slider.disabled = $("#play").disabled = true;
           $("#fixed").hidden = $("#light").hidden = true;
           grid.style.visibility = "hidden";
@@ -1454,6 +1461,12 @@ async function load() {
       return calculate(minute);
     }
     frames = next;
+    if (plan.stars?.length) starPlaces($("#starPlaces"), frames, plan, label, i => coordinates(sites[i]),
+      ({ index, minute }) => {
+        jump(minute);
+        grid.children[index].click();
+        $("#starDetails").scrollIntoView({ block: "center" });
+      });
     calculated = new Date().toISOString();
     checkDates.disabled = false;
     $("#ridgeSuggestions").inert = false;
@@ -1475,6 +1488,7 @@ async function load() {
     for (const [i, result] of frame.entries()) {
       const dot = grid.children[i];
       const { state, error } = result;
+      const explanation = result.group?.reason || state;
       const verdict = height.sourceAt && fujiVerdict(sites[i], result);
       if (verdict) {
         const code = verdict[1];
@@ -1484,7 +1498,7 @@ async function load() {
       } else {
         delete dot.dataset.state;
         dot.className = error !== undefined ? "match" : state.endsWith("가림") ? "blocked"
-          : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림"].includes(state) ? "" : "unknown";
+          : state === "반경 밖" ? "outside" : ["불일치", "방향 불일치", "윤곽 잘림", "별 잘림"].includes(state) ? "" : "unknown";
       }
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
@@ -1495,7 +1509,7 @@ async function load() {
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
       const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
       dot.classList.toggle("boundary", boundary);
-      dot.title = `${coordinates(sites[i])} · ${verdict ? verdict[2] : state}` + (boundary ? " · 경계" : "") +
+      dot.title = `${coordinates(sites[i])} · ${verdict ? verdict[2] : explanation}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
       if (sizes[i]) dot.title += sizes[i].text;
       dot.toggleAttribute("data-ratio", !!sizes[i]?.within);
@@ -1545,6 +1559,11 @@ async function load() {
     $("#editPhoto").hidden = !moon || photo.hidden;
     if (!roof) updateDepth(photo.hidden ? null : site);
     caption.hidden = !site;
+    if (plan.stars?.length) {
+      const result = frame[selected];
+      const group = starDetails($("#starDetails"), plan, site, day[m].time, result, label(m));
+      if (group && !result.group) result.previewGroup = group;
+    }
     if (site) {
       save.disabled = false;
       let secondary;
@@ -1764,7 +1783,9 @@ async function load() {
     showTerrain();
     initial = null;
   }
-  await calculate();
+  const start = plan.stars?.length ? minuteIndex(day, plan) : undefined;
+  if (start !== undefined) period.value = Math.floor(start / 120) * 120;
+  await calculate(start);
 }
 
 function reportError(error) {

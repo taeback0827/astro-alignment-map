@@ -285,6 +285,15 @@
           <label>단축 전체 각지름 (′)<input name="minorArcmin" type="number" step="any"></label>
           <label>위치각 (°) · 북에서 동으로<input name="paDeg" type="number" step="any"></label>
           <p class="hint">세 칸을 비우면 점으로 계산합니다. 모두 입력하면 포함 조건에서 전체 윤곽을 선택할 수 있습니다.</p>
+          <section id="starGroup">
+            <strong>여러 별을 한 장에 담기</strong>
+            <p class="hint">위 천체가 기준별입니다. 기준별과 필수 별이 모두 화면에 들어오고 지형·건물에 가리지 않는 곳을 찾습니다. 참고 별은 결과에 영향을 주지 않습니다.</p>
+            <div id="starRows"></div>
+            <div class="tools">
+              <button type="button" id="addStar">별 추가</button>
+              <button type="button" id="orionStars">오리온 삼태성 불러오기</button>
+            </div>
+          </section>
           <div id="targetProblem" role="alert"></div>
         </fieldset>
         <p class="hint" id="heightHint"></p>

@@ -211,6 +211,21 @@ export function targetError(plan) {
   const ra = coordinate(plan.ra);
   if (!(ra >= 0 && ra < limit)) return `적경은 0 이상 ${limit} 미만, 분과 초는 60 미만으로 입력하세요.`;
   if (!(Math.abs(coordinate(plan.dec)) <= 90)) return "적위는 −90°부터 +90°까지, 분과 초는 60 미만으로 입력하세요.";
+  if (plan.stars !== undefined) {
+    if (!Array.isArray(plan.stars) || plan.stars.length > 12) return "함께 담을 별은 최대 12개입니다.";
+    const names = new Set([plan.targetName.trim()]);
+    for (const [i, star] of plan.stars.entries()) {
+      const prefix = `${i + 1}번 별 · `;
+      if (!star || !["required", "optional"].includes(star.role)) return prefix + "필수 또는 참고를 선택하세요.";
+      const { targetName, frameEpoch, raUnit, ra, dec } = star;
+      const problem = targetError({ target: "custom", targetName, frameEpoch, raUnit, ra, dec });
+      if (problem) return prefix + problem;
+      if (targetName.length > 60 || names.has(targetName.trim())) return prefix + "서로 다른 이름을 60자 이내로 입력하세요.";
+      names.add(targetName.trim());
+    }
+    if (plan.stars.length && [plan.majorArcmin, plan.minorArcmin, plan.paDeg].some(v => v !== undefined))
+      return "여러 별을 함께 검사하려면 기준별의 장축·단축·위치각을 비워 주세요.";
+  }
   const {majorArcmin, minorArcmin, paDeg} = plan;
   const axes = [majorArcmin, minorArcmin, paDeg];
   if (axes.every(value => value === undefined)) return "";
