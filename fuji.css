@@ -397,3 +397,14 @@ select { width: auto; margin-left: auto; min-height: 44px; }
   border-color: var(--edge);
 }
 .night-mode #depth .leaflet-control-attribution { background: var(--panel); }
+#surface label { display: block; margin: 10px 0; }
+#surface :is(input, textarea) {
+  display: block; box-sizing: border-box; width: 100%; margin-top: 5px;
+  font: inherit; padding: 8px; border: 1px solid #526f70; border-radius: 6px;
+}
+#surfaceResult p {
+  white-space: pre-line; padding: 8px 12px; border-left: 4px solid #548883;
+  font-variant-numeric: tabular-nums; max-height: 20em; overflow: auto;
+}
+#surfaceResult p.interference { border-color: #b84b16; }
+#surfaceResult p::first-line { font-weight: bold; }

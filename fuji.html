@@ -286,6 +286,21 @@
           <p>고정한 촬영지에서 전경과 천체 중심까지의 지형을 검사합니다. 천체가 낮아 더 먼 지형까지 검사하면 두 단면의 축척이 다릅니다. 방위도 다를 수 있습니다.</p>
           <div></div>
         </details>
+        <details class="section-view" id="surface" hidden>
+          <summary>표면·수관 간섭 검사</summary>
+          <p id="surfaceEye"></p>
+          <p>같은 표고 기준의 DSM(표면 해발) 또는 CHM(지면 위 수관 높이)을 한 줄에 하나씩 입력하세요. 이 화면에서만 사용하며 후보 판정은 그대로 유지됩니다.</p>
+          <label>출처 · 측정 시기 · 계절<input id="surfaceSource" maxlength="140" placeholder="현장 측량 · 2026년 7월 · 여름"></label>
+          <label>위도, 경도, 격자 직경(m), 높이(m), 유형
+            <textarea id="surfaceRows" rows="3" maxlength="40000" spellcheck="false" placeholder="35.36, 138.72, 5, 8, CHM"></textarea>
+          </label>
+          <div class="tools">
+            <button type="button" id="surfaceExample">전경 앞 합성 예시</button>
+            <button type="button" id="surfaceClear">입력 지우기</button>
+          </div>
+          <div id="surfaceResult" role="status"></div>
+          <p>격자를 같은 직경의 원으로 근사합니다. 경계와 작은 물체는 놓칠 수 있고 계절·측정 시기에 따라 달라집니다. 수관과 겹쳐도 잎 사이의 실제 가시성은 미확인입니다. 건물 검사와 표면 높이를 합산하지 않습니다.</p>
+        </details>
         <section id="outline" hidden>
           <p id="selectionState" role="status"></p>
           <div class="tools">

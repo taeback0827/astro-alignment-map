@@ -4,6 +4,7 @@ import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage, farLimit, skyLimit } from "./alignment.js";
+import { surfacePanel } from "./surface-view.js";
 import { terrainSourceDetail, terrainSourceText } from "./terrain-sources.js";
 import { playback, minuteControls, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
@@ -388,6 +389,7 @@ async function load() {
     evidence = records;
     if (frames && !slider.disabled) show();
   });
+  const surface = surfacePanel($("#surface"));
   const inspection = $("#inspection");
   let sections;
   function inspect() {
@@ -1514,6 +1516,7 @@ async function load() {
     showDirection(site);
     inspection.hidden = roof || !site?.observer;
     sections = inspection.hidden ? null : sightSections(site, frame[selected], moon && plan.moonCriterion === "lower");
+    surface(site, inspected, sections, target);
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
     else inspect();
     if (!moon) {
