@@ -1660,6 +1660,7 @@ export function pointGeometry(plan, site, position, columns = []) {
       // 판정 기준을 지정하지 않은 기존 호출의 중심 겹침 조건.
       matches &&= result.overlap;
     }
+    result.aligned = matches;
     const filter = plan.phaseFilter;
     if (filter) {
       const percent = light.fraction * 100;
