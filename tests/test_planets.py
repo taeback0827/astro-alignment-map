@@ -59,6 +59,28 @@ class PlanetTests(BrowserCase):
         days.first.click()
         expect(self.q("#pinText")).to_contain_text("✓")
 
+        # 경도 138° 부근에서 숫자 입력란의 마지막 비트가 달라지는 브라우저 재현
+        coords = self.q("#coordinates")
+        pin = coords.evaluate("form => [form.elements.lat.value, form.elements.lon.value]")
+        self.q("#usePin").click()
+        self.q("#survey [name=lon]").evaluate("el => el.value = Number(el.value) + 2 ** -45")
+        self.q("#runSurvey").click()
+        expect(now).to_contain_text("상세 검사", timeout=20000)
+        self.assertEqual(coords.evaluate("form => [form.elements.lat.value, form.elements.lon.value]"), pin)
+        center = self.q("#sampleList button").nth(38)
+        expect(center).to_have_attribute("aria-pressed", "true")
+        expect(days.first).to_have_attribute("aria-pressed", "true")
+        expect(self.q("#when")).to_have_text("09:00")
+        for delta, selected in [(2 ** -45, True), (1e-9, False)]:
+            coords.evaluate("""(form, delta) => {
+              form.elements.lon.value = Number(form.elements.lon.value) + delta;
+              form.requestSubmit();
+            }""", delta)
+            expect(center).to_have_attribute("aria-pressed", str(selected).lower())
+            expect(now).to_contain_text("상세 검사" if selected else "기하 추정")
+            expect(days.first).to_have_attribute("aria-pressed", "true")
+            expect(self.q("#when")).to_have_text("09:00")
+
     def test_venus_and_date_limits(self):
         self.settings()
         self.q("[name=target]").select_option("venus")

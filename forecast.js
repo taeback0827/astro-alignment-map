@@ -240,7 +240,9 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
     const follow = on => el("track").setAttribute("aria-pressed",on);
     const tracking = () => el("track").getAttribute("aria-pressed")==="true";
     const index = () => Number(clock.value);
-    const samePin = (a,b) => a === b || (a && b && a[0] === b[0] && a[1] === b[1]);
+    // 숫자 입력란 왕복 시 마지막 몇 비트만 달라진 좌표 허용
+    const sameCoordinate = (a,b) => Math.abs(a-b) <= 4 * Number.EPSILON * Math.max(1,Math.abs(a),Math.abs(b));
+    const samePin = (a,b) => a === b || (a && b && sameCoordinate(a[0],b[0]) && sameCoordinate(a[1],b[1]));
     const fieldContext = () => ({
       pin, plan, model, terrainPlan, row:rows[index()], label:detail.label,
       survey:detail.visible && !form.hidden && survey?.sites ? survey : null,
@@ -432,7 +434,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
         }
       }
       pin = ll;
-      fixed = pin && detail.visible && !form.hidden && survey?.sites?.find(s => s.lat === pin[0] && s.lon === pin[1]);
+      fixed = pin && detail.visible && !form.hidden && survey?.sites?.find(s => samePin([s.lat,s.lon],pin));
       if (!fixed && pin && detail.visible && !form.hidden && survey?.height) {
         fixed = viewpoint(terrainPlan, ...pin, survey.height, survey.tripod);
       }
@@ -670,7 +672,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       const counts = {passed:0, partial:0, blocked:0, building:0, missing:0, unchecked:0, outside:0};
       survey.sites.forEach((site,i) => {
         const ll = [site.lat,site.lon];
-        const selected = pin?.[0]===site.lat && pin[1]===site.lon;
+        const selected = fixed === site;
         const result = alignment(terrainPlan,site,time);
         const [symbol,style,state] = sampleVerdict(site,result);
         if (selected) fixedResult = inspectFujiSky(site,result);
@@ -759,6 +761,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       return fixedResult;
     }
     map.on("zoomend",drawSamples);
+    function surveyCenter() {
+      const center = [form.elements.lat.valueAsNumber,form.elements.lon.valueAsNumber];
+      return samePin(center,pin) ? pin : center;
+    }
     function previewArea(focus) {
       area.clearLayers();
       if (delft || form.hidden) return;
@@ -769,7 +775,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
         ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다. 일본 국토지리원 지원 구역 밖은 미지원으로 표시합니다."
         : `중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
       if (!valid) return;
-      const center = [lat.valueAsNumber,lon.valueAsNumber];
+      const center = surveyCenter();
       const points = surveyGrid((east,south) => samplePosition(...center,east,south),250);
       const bounds = L.latLngBounds(points);
       L.rectangle(bounds,{color:"#794417",weight:2,dashArray:"6 4",fillOpacity:0.04,
@@ -802,8 +808,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       pause();
       clearSurvey();
       if (!form.reportValidity()) return;
-      const lat = form.elements.lat.valueAsNumber;
-      const lon = form.elements.lon.valueAsNumber;
+      const [lat,lon] = surveyCenter();
       const pending = {controller:new AbortController()};
       survey = pending;
       const { signal } = pending.controller;
