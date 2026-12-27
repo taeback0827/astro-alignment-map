@@ -1,10 +1,11 @@
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
+import { planetDateError, planetDirection, planetFor } from "./planets.mjs";
 import { pointLabel } from "./points.js";
 import { shootingRecords } from "./shooting-records.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
-import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, terrain, viewpoint } from "./alignment.js";
+import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, skyPosition, terrain, viewpoint } from "./alignment.js";
 import { terrainSourceText } from "./terrain-sources.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
@@ -124,6 +125,8 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
   const display = ([lat,lon]) => [lat,plan.longitude+world(lon-plan.longitude)];
   let name;
   const body = targetLabel(plan);
+  const planetNow = el("planetNow");
+  planetNow.hidden = !planetFor(plan.target);
   const mode = plan.offsetXDeg===0 && plan.offsetYDeg===0 ? "중심 겹침" :
     `좌우 ${plan.offsetXDeg}° · 상하 ${plan.offsetYDeg}°`;
   const clock = el("clock");
@@ -240,7 +243,9 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
     const follow = on => el("track").setAttribute("aria-pressed",on);
     const tracking = () => el("track").getAttribute("aria-pressed")==="true";
     const index = () => Number(clock.value);
-    const samePin = (a,b) => a === b || (a && b && a[0] === b[0] && a[1] === b[1]);
+    // 숫자 입력란 왕복 시 마지막 몇 비트만 달라진 좌표 허용
+    const sameCoordinate = (a,b) => Math.abs(a-b) <= 4 * Number.EPSILON * Math.max(1,Math.abs(a),Math.abs(b));
+    const samePin = (a,b) => a === b || (a && b && sameCoordinate(a[0],b[0]) && sameCoordinate(a[1],b[1]));
     const fieldContext = () => ({
       pin, plan, model, terrainPlan, row:rows[index()], label:detail.label,
       survey:detail.visible && !form.hidden && survey?.sites ? survey : null,
@@ -275,10 +280,15 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
     const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), stopAndGo);
     const showRefraction = refractionPanel(pause);
     let skySite;
+    // Firefox의 valueAsNumber가 긴 소수의 뒷자리를 반올림하므로 검증된 문자열을 직접 변환
+    function readCoordinates({ elements: { lat, lon } }) {
+      return [Number(lat.value), Number(lon.value)];
+    }
     const coordinates = el("coordinates");
     coordinates.onsubmit = event => {
       event.preventDefault();
-      pick([coordinates.elements.lat.valueAsNumber, coordinates.elements.lon.valueAsNumber]);
+      if (!coordinates.reportValidity()) return;
+      pick(readCoordinates(coordinates));
       map.panTo(display(pin), {animate:false});
     };
     function showDay(day, i, refresh = false) {
@@ -432,7 +442,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
         }
       }
       pin = ll;
-      fixed = pin && detail.visible && !form.hidden && survey?.sites?.find(s => s.lat === pin[0] && s.lon === pin[1]);
+      fixed = pin && detail.visible && !form.hidden && survey?.sites?.find(s => samePin([s.lat,s.lon],pin));
       if (!fixed && pin && detail.visible && !form.hidden && survey?.height) {
         fixed = viewpoint(terrainPlan, ...pin, survey.height, survey.tripod);
       }
@@ -544,6 +554,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       return style === "passed" || style === "partial";
     }
     function sampleVerdict(site,result,cacheOnly = false) {
+      if (result.state === "지평선 이하") return ["−", "outside", result.state];
       if (site.height.sourceAt) return fujiVerdict(site,result);
       if (result.far && result.error != null) return ["◐","partial","기본 범위 통과 · 원거리 지형 미확인"];
       if (result.error != null) return ["✓","passed","통과"];
@@ -669,7 +680,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       const counts = {passed:0, partial:0, blocked:0, building:0, missing:0, unchecked:0, outside:0};
       survey.sites.forEach((site,i) => {
         const ll = [site.lat,site.lon];
-        const selected = pin?.[0]===site.lat && pin[1]===site.lon;
+        const selected = fixed === site;
         const result = alignment(terrainPlan,site,time);
         const [symbol,style,state] = sampleVerdict(site,result);
         if (selected) fixedResult = inspectFujiSky(site,result);
@@ -758,6 +769,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       return fixedResult;
     }
     map.on("zoomend",drawSamples);
+    function surveyCenter() {
+      const center = readCoordinates(form);
+      return samePin(center,pin) ? pin : center;
+    }
     function previewArea(focus) {
       area.clearLayers();
       if (delft || form.hidden) return;
@@ -768,7 +783,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
         ? "11열 × 7행 · 중심에서 동서 ±1,250 m, 남북 ±750 m · 지도를 옮겨도 구역은 유지됩니다. 일본 국토지리원 지원 구역 밖은 미지원으로 표시합니다."
         : `중심 위도 ${lat.min}~${lat.max}°, 경도 ${lon.min}~${lon.max}°를 입력하세요.`;
       if (!valid) return;
-      const center = [lat.valueAsNumber,lon.valueAsNumber];
+      const center = surveyCenter();
       const points = surveyGrid((east,south) => samplePosition(...center,east,south),250);
       const bounds = L.latLngBounds(points);
       L.rectangle(bounds,{color:"#794417",weight:2,dashArray:"6 4",fillOpacity:0.04,
@@ -801,8 +816,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       pause();
       clearSurvey();
       if (!form.reportValidity()) return;
-      const lat = form.elements.lat.valueAsNumber;
-      const lon = form.elements.lon.valueAsNumber;
+      const [lat,lon] = surveyCenter();
       const pending = {controller:new AbortController()};
       survey = pending;
       const { signal } = pending.controller;
@@ -1110,6 +1124,16 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       } else {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
+      if (!planetNow.hidden) {
+        planetNow.replaceChildren(`전경 기준 · ${planetDirection(body, sky)} · 굴절 제외`);
+        if (pin) {
+          const observer = fixed?.observer ?? new Astronomy.Observer(...pin, plan.cameraM);
+          const position = skyPosition(plan, { observer }, time);
+          const basis = fixed?.observer ? "상세 검사" : "기하 추정";
+          planetNow.append(document.createElement("br"),
+            `고정 위치(${basis}, 해발 ${observer.height.toFixed(1)}\u00a0m) · ${planetDirection(body, position)}`);
+        }
+      }
       field?.update();
       records.update();
       if (!timer) announce();
@@ -1235,7 +1259,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       return button;
     }));
     clock.value = start;
-    dateSearch(el("dates"), plan.date, search);
+    dateSearch(el("dates"), plan.date, search, date => planetDateError(plan.target, date));
     select(valid.find(item => item.plan.id === viewState?.point) ?? first);
     if (viewState) {
       pick(viewState.pin);

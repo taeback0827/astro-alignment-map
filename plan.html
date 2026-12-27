@@ -252,6 +252,8 @@
           <label>천체<select name="target">
             <option value="moon">달</option>
             <option value="M31">M31 안드로메다</option>
+            <option value="venus">금성</option>
+            <option value="jupiter">목성</option>
             <option value="custom">적경·적위 입력</option>
           </select></label>
           <label>위도 (°)<input name="latitude" type="number" required min="-90" max="90" step="any" value="35.36"></label>
@@ -267,6 +269,7 @@
             <input name="timeZone" aria-labelledby="zoneLabel" aria-describedby="zoneHint" required value="Asia/Tokyo">
           </label>
         </fieldset>
+        <p id="planetHint" class="hint" hidden>금성·목성은 현지 날짜 1900~2100년의 중심만 계산합니다. 대기 굴절은 제외하며 원반·고리·위성, 실제 밝기와 촬영 가능 여부는 판정하지 않습니다.</p>
         <fieldset id="customTarget" hidden disabled>
           <legend>별·성운·은하의 적도 좌표</legend>
           <label>천체 이름<input name="targetName" maxlength="60" required></label>
@@ -469,6 +472,7 @@
         <button id="previous" aria-label="1분 전">−1분</button>
         <button id="forward" aria-label="1분 후">+1분</button>
       </div>
+      <p id="planetNow" class="hint" hidden></p>
       <div class="tools">
         <label for="timeStep">전후 경계 비교</label>
         <select id="timeStep">

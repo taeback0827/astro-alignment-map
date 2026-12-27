@@ -1,3 +1,5 @@
+import { planetDateError, planetFor } from "./planets.mjs";
+
 // 북쪽 기준 시계방향 방위각, 지구 고정 직교좌표(m), 지평선 굴절 미적용.
 const rad = Math.PI / 180;
 const epsilon = 1e-7; // 도 단위의 재투영 반올림 오차
@@ -202,6 +204,10 @@ function coordinate(text) {
 }
 
 export function targetError(plan) {
+  if (planetFor(plan.target)) {
+    if (plan.mode === "outline") return "행성은 중심 정렬만 지원합니다.";
+    return plan.date === undefined ? "" : planetDateError(plan.target, plan.date);
+  }
   if (plan.target === "moon" || plan.target === "M31") return "";
   if (plan.target !== "custom" || typeof plan.targetName !== "string" || !plan.targetName.trim())
     return "천체 이름을 입력하세요.";
@@ -237,11 +243,18 @@ export function targetError(plan) {
 }
 
 export function targetLabel(plan) {
+  const planet = planetFor(plan.target);
+  if (planet) return planet.name;
   return plan.target === "custom" ? plan.targetName.trim() : plan.target === "moon" ? "달" : "M31";
 }
 
 export function equatorial(plan, time, observer, body) {
   const A = globalThis.Astronomy;
+  const planet = planetFor(plan.target);
+  if (planet && body == null) {
+    body = A.Body[planet.body];
+    if (!body) throw new Error(`${planet.name} 천문 자료 부족`);
+  }
   body ??= plan.target === "moon" ? A.Body.Moon : A.Body.Star1;
   // Star1은 전역 슬롯이므로 다른 계획이 사용한 뒤에도 조회 직전에 다시 지정한다.
   if (body === A.Body.Star1) {
@@ -250,7 +263,10 @@ export function equatorial(plan, time, observer, body) {
     const dec = manual ? coordinate(plan.dec) : 41+16/60+7.5/3600;
     A.DefineStar(body, ra, dec, 2500000);
   }
-  return A.Equator(body, time, observer, true, true);
+  const eq = A.Equator(body, time, observer, true, true);
+  if (planet && (![eq?.ra, eq?.dec, eq?.dist].every(Number.isFinite) || eq.dist <= 0))
+    throw new Error(`${planet.name} 천문 자료 부족`);
+  return eq;
 }
 
 export function inDirection(bearing, direction, dateDirection) {
@@ -266,7 +282,7 @@ export function createSearch(plan) {
   const limits = centerLimits(plan);
   const {x:tx,y:ty} = limits;
   const problem = targetError(plan);
-  if (problem) throw new Error(`천체 직접 입력: ${problem}`);
+  if (problem) throw new Error(planetFor(plan.target) ? problem : `천체 직접 입력: ${problem}`);
   if (![latitude,longitude,elevationM,cameraM,radiusKm,focalLengthMm,sensorWidthMm,
     sensorHeightMm,x,y,tx,ty].every(Number.isFinite))
     throw new Error("좌표, 천체, 장비 설정을 확인하세요.");

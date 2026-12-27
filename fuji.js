@@ -2,6 +2,7 @@ import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
+import { planetDateError, planetFor } from "./planets.mjs";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage, farLimit, skyLimit } from "./alignment.js";
 import { surfacePanel } from "./surface-view.js";
@@ -762,7 +763,7 @@ async function load() {
           if (!dates.includes(plan.date)) {
             dates = [plan.date];
             searchPlan = plan;
-            dateSearch($("#dates"), plan.date, selectDates);
+            dateSearch($("#dates"), plan.date, selectDates, date => planetDateError(plan.target, date));
             $("#dayMap").replaceChildren();
           }
           markDay();
@@ -790,7 +791,7 @@ async function load() {
     `${photoAxes} · 전경 기준점(+), ${target} 중심(노란 점) · ${framing} · ` +
     (moon ? "회색 테두리는 전체 원반, 금색 호는 밝은 가장자리, 흰 선은 명암 경계입니다. " :
       plan.target === "custom" ? (plan.majorArcmin ? "입력한 타원을 표시합니다. " : "점으로 표시합니다. ") :
-      "M31은 중심 표식과 추정 타원입니다. ") +
+      planetFor(plan.target) ? "행성은 중심만 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
   function centerPosition(site, result) {
@@ -1254,7 +1255,7 @@ async function load() {
     }));
     openDay(dates.includes(plan.date) ? plan.date : dates[0]);
   }
-  dateSearch($("#dates"), plan.date, selectDates);
+  dateSearch($("#dates"), plan.date, selectDates, date => planetDateError(plan.target, date));
   checkDates.onclick = async () => {
     if (pendingDates) {
       pendingDates = null;
