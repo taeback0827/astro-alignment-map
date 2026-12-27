@@ -45,6 +45,7 @@ const period = $("#period");
 const form = $("form");
 const grid = $("#grid");
 const status = $("#status");
+const activePoint = $("#activePoint");
 const secondaryPanel = $("#secondaryPhoto");
 const secondarySelect = $("#secondaryPoint");
 const secondaryResult = $("#secondaryResult");
@@ -794,6 +795,8 @@ async function load() {
       planetFor(plan.target) ? "행성은 중심만 표시합니다. " : "M31은 중심 표식과 추정 타원입니다. ") +
       "선택한 탐색 시간대 안에서만 비교합니다.", editor || undefined);
   const layers = new WeakMap();
+  // 고정 사진과 연속 촬영 경로가 공유하는 마지막 완성 지형 한 장
+  let lastTerrain;
   function centerPosition(site, result) {
     const point = project(site, { az: result.azimuth, alt: result.altitude }, focal, lens);
     if (!point) return {};
@@ -956,7 +959,9 @@ async function load() {
     let limitM = farLimit(a, r.altitude);
     if (scene?.anchor !== a || scene.limitM < limitM) {
       if (limitM > skyLimit(a)) limitM = Math.ceil(limitM / 20000) * 20000;
-      scene = { anchor: a, limitM, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens, limitM) };
+      scene = lastTerrain?.anchor === a && lastTerrain.limitM === limitM
+        ? lastTerrain
+        : { anchor: a, limitM, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens, limitM) };
       layers.set(canvas, scene);
     }
     ctx.drawImage(scene.layer, -x0, -y0);
@@ -1008,6 +1013,7 @@ async function load() {
       }).catch(reportError);
       return "시선 방향 표고를 읽는 중";
     }
+    if (scene.rays.length) lastTerrain = scene;
     const scope = height.sourceAt ? "지형 단면 · 건물 판정은 상세에서 확인 · " : "";
     return `${r.frame} · ${scene.caption}${sampling}${estimate} · ${scope}전경 시선 ${front}${coverage(a.trace)} · ${target} 중심 시선 ${center}`;
   }
@@ -1395,6 +1401,7 @@ async function load() {
     checkDates.disabled = !pendingDates;
     clearLow();
     clearSecondary();
+    activePoint.hidden = true;
     secondaryPanel.hidden = true;
     inspection.hidden = true;
     inspection.querySelector("div").replaceChildren();
@@ -1479,7 +1486,10 @@ async function load() {
     $("#loadingState").hidden = true;
     const m = slider.valueAsNumber;
     $("output").value = label(m);
-    slider.setAttribute("aria-valuetext", label(m));
+    const current = `${option ? pointLabel(option) : "① 전경"} · ${label(m)}`;
+    activePoint.textContent = current;
+    activePoint.hidden = false;
+    slider.setAttribute("aria-valuetext", current);
     const frame = frames.get(m);
     let count = 0;
     let unknown = 0;
@@ -1538,6 +1548,7 @@ async function load() {
     $("#cardStatus").textContent = "";
     showDirection(site);
     inspection.hidden = roof || !site?.observer;
+    if (!inspection.hidden) inspection.querySelector("summary").textContent = `${current} · 전경과 천체 중심 가림 상세 검사`;
     sections = inspection.hidden ? null : sightSections(site, frame[selected], moon && plan.moonCriterion === "lower");
     surface(site, inspected, sections, target);
     if (inspection.hidden) inspection.querySelector("div").replaceChildren();
@@ -1591,9 +1602,9 @@ async function load() {
         });
         lastCard(readPlan);
       };
-      caption.textContent = photo.hidden ? text : `${text} · ${photoAxes}` +
+      caption.textContent = `${current} · ${text}` + (photo.hidden ? "" : ` · ${photoAxes}` +
         " · 십자는 전경 기준점, 점선 원은 가림, 노란 점은 가려져도 표시하는 천체 중심입니다." +
-        (plan.shape ? " 흰 점은 보이는 윤곽입니다." : "");
+        (plan.shape ? " 흰 점은 보이는 윤곽입니다." : ""));
       const marker = photo.querySelector("i");
       const { x, y } = photo.hidden ? {} : centerPosition(site, frame[selected]);
       marker.hidden = x === undefined;
@@ -1753,6 +1764,7 @@ async function load() {
       compare(null, true);
       drawMap(null);
       status.classList.remove("active");
+      activePoint.hidden = true;
       status.textContent = "자료 변경 중 · 미검사";
       $("#loadingState").hidden = false;
       $("#fixed").hidden = $("#samplePicker").hidden = $("#gridDetails").hidden = true;
@@ -1791,6 +1803,7 @@ async function load() {
 
 function reportError(error) {
   $("#loadingState").hidden = true;
+  activePoint.hidden = true;
   status.textContent = summary.textContent = "계산할 수 없습니다. 촬영 구도와 연결을 확인하세요.";
   console.error(error);
 }
