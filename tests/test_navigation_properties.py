@@ -37,14 +37,17 @@ class NavigationProperties(BrowserCase):
         self.q("#calculate").click()
         toggle = self.q("#terrain")
         expect(toggle).to_be_visible()
+        self.q('[data-jump="surveyBoard"]').click()
+        expect(self.q("#geo")).to_be_in_viewport()
         for step, key in enumerate(Random(81).sample(["Enter", "Space"] * 2, 4)):
-            before = self.q("#geo").evaluate("el => el.getBoundingClientRect().top + scrollY")
+            before = self.q("#geo").bounding_box()
+            scroll = self.page.evaluate("scrollY")
             toggle.press(key)
             opened = self.q("#survey").is_visible()
             self.assertEqual(opened, step % 2 == 0)
             self.assertEqual(toggle.get_attribute("aria-expanded"), str(opened).lower())
-            self.assertAlmostEqual(self.q("#geo").evaluate(
-                "el => el.getBoundingClientRect().top + scrollY"), before, delta=1)
+            self.assertEqual(self.q("#geo").bounding_box(), before)
+            self.assertAlmostEqual(self.page.evaluate("scrollY"), scroll, delta=1)
 
     def test_sample_pin_agreement(self) -> None:
         cells = ["858.99"] * 65536

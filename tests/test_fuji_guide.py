@@ -75,7 +75,9 @@ class FujiGuideTests(BrowserCase):
         expect(q("#buildingKey")).to_be_hidden()
         expect(q("#surfaceOption")).to_be_hidden()
         expect(q("#siteView")).to_be_hidden()
+        q("#mapSettings > summary").click()
         q("#focusPass").click()
+        q("#mapSettings > summary").click()
         expect(q("#focusPass")).to_have_attribute("aria-pressed", "false")
         self.page.evaluate("""() => {
             document.querySelector("#findDay").click();

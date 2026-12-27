@@ -1,0 +1,247 @@
+/* 계획과 결과의 공통 탐색 */
+html { scroll-padding-top: calc(var(--nav-height, 52px) + var(--pinned-scrub, 0px) + 10px); }
+main {
+  --page: #f7f9f8;
+  --rule: #c6d7d4;
+  margin: 12px auto 3rem;
+  word-break: keep-all;
+}
+.night-mode main { --page: #101c21; --rule: #365158; }
+main:has(#forecast:not([hidden])) { width: min(96%, 1580px); }
+#editor, #forecast { container-type: inline-size; }
+.sectionNav {
+  display: flex;
+  align-items: stretch;
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  background: var(--page);
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 12px;
+}
+:is(#editor,#forecast) .sectionNav button[data-jump] {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: .9375rem;
+  line-height: 1.4;
+  padding: 10px 20px 7px;
+  min-height: 48px;
+  min-width: 44px;
+  white-space: nowrap;
+}
+:is(#editor,#forecast) .sectionNav button[data-jump]:hover { background: var(--soft); }
+:is(#editor,#forecast) .sectionNav button[aria-current] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 750;
+}
+:is(#editor,#forecast) .sectionNav button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+  box-shadow: none;
+}
+:is(#editor,#forecast) [tabindex="-1"]:focus-visible:not(#title) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#goCalculate, #forecast #edit { margin: 2px 0 2px auto; min-height: 44px; }
+#savedBoard { margin-top: 32px; }
+#editor .site-header, #forecast header { margin-bottom: 0; }
+#editor #tryFuji { margin: 0 0 16px; }
+#forecast header { justify-content: flex-start; gap: 8px 16px; }
+#forecast header h1 { font-size: 1.375rem; margin-right: auto; }
+#forecast header .night { margin: 0; }
+#forecast header a { font-size: .875rem; }
+.resultBar { display: contents; }
+#forecast #geo .sample:is([data-state="passed"], [aria-pressed=true]) { font-size: 16px; }
+#forecast :is(#forecasts, #dayMap):has(> button:only-child) { display: none; }
+#forecast :is(#forecasts, #dayMap, #layers):not(:empty) { margin: 8px 0; }
+#forecast #fujiGuide {
+  margin: 0 0 12px;
+  background: var(--soft);
+  padding: 4px 16px;
+  border: 0;
+  border-radius: 8px;
+}
+#guideNotes { min-width: 0; flex: 1 1 20rem; }
+#forecast #guideTitle { color: var(--accent); padding-block: 10px; }
+#guideNotes[open] { padding-bottom: 8px; }
+#forecast #guideCaution { margin: 0 0 4px; color: var(--ink-text); }
+#lakeAccess { color: var(--muted); font-size: .875rem; }
+#lakeAccess a { display: inline-block; padding: 10px 0; color: var(--accent); text-underline-offset: .2em; }
+#fujiGuide #guideDownload:not([hidden]) { padding-bottom: 8px; }
+#forecast :is(#mapBoard, #inspector, #shotFinder, #siteView, .shotReadout) { min-width: 0; }
+
+/* 지도와 시간은 상세 도구를 살펴볼 때도 함께 보인다. */
+#mapResults { display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; align-items: start; }
+#forecast .mapStack { min-width: 0; isolation: isolate; }
+#forecast #mapBoard { isolation: isolate; }
+#mapResults, #forecast #geo { scroll-margin-top: calc(-1 * var(--pinned-scrub, 0px)); }
+.mapBar, .boardHeading {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 0 12px; flex-wrap: wrap; margin-bottom: 6px;
+}
+#forecast #mapContext {
+  flex: 1 1 12rem;
+  font-size: .9375rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+#forecast :is(#mapSettings, #planSummary)[open] { flex-basis: 100%; }
+#forecast summary { color: var(--accent); padding-block: 10px; }
+#forecast summary:hover { text-decoration: underline; text-underline-offset: .22em; }
+#forecast :is(#mapSettings, #planSummary) summary { width: fit-content; margin-left: auto; }
+.mapBar:has(#mapSettings[open]) #mapContext, .boardHeading:has(#planSummary[open]) h2 { display: none; }
+#forecast #mapSettings .tools { margin: 0; }
+#forecast :is(#key,#tileNote,#summary) { margin: 8px 0; }
+#forecast #key { gap: 6px 14px; padding: 8px 12px; }
+#forecast #geo { margin: 0; height: clamp(305px, 46svh, 580px); }
+#forecast .scrub {
+  gap: 8px;
+  background: var(--panel);
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-top: 0;
+}
+#forecast .scrub button { padding: 8px 12px; }
+#forecast #clock { flex: 1 1 80px; padding: 0; min-width: 60px; }
+#forecast #sampleFocus:not([hidden]) { gap: 6px; margin-top: 8px; }
+#forecast #surveyView { background: transparent; color: var(--accent); border-color: transparent; text-decoration: underline; text-underline-offset: .2em; }
+#forecast #sampleFocus button { padding: 8px 10px; }
+#mapCount { font-size: .9375rem; }
+#forecast #sampleLegend:not([hidden]) { padding: 0; gap: 6px 12px; margin: 10px 0; }
+#forecast #reliefKey { margin: 8px 0; font-size: .8125rem; color: var(--muted); }
+
+/* 사진이 먼저 보이고, 가림 판정과 계산 근거를 분리한다. */
+#inspector { line-height: 1.55; }
+#inspector > section + section {
+  border-top: 1px solid var(--rule);
+  margin-top: 24px;
+  padding-top: 20px;
+}
+#inspector h2 { font-size: 1.25rem; margin: 0; }
+#inspector h3 { font-size: 1rem; margin: 18px 0 4px; }
+#forecast #siteActions { margin: 0 0 12px; }
+#siteActions #nextMatch { flex: 1 1 auto; }
+#forecast #shotFinder { padding: 0; margin: 0; border: 0; background: none; }
+#forecast #siteView:not([hidden]) { grid-template-columns: minmax(0,1fr); gap: 8px; margin: 0; }
+#forecast .shotReadout { padding: 4px 0 0; }
+#forecast #shotFinder .guideHead { margin-top: 8px; }
+#forecast #shotFinder:has(#siteView:not([hidden])) .guideHead { padding-top: 14px; border-top: 1px solid var(--rule); }
+#forecast :is(#viewBoard,#timeBoard,#fieldBoard) > details {
+  margin: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+#forecast #fieldBoard > details { border-bottom: 1px solid var(--rule); }
+#forecast #fieldBoard h2 { margin-bottom: 8px; }
+#forecast #fieldBoard > details > summary { font-size: 1rem; padding-block: 14px; }
+#forecast #fieldBoard > details[open] { padding-bottom: 14px; }
+#forecast #pinText { margin: 4px 0; font-size: .9375rem; padding: 10px 12px; }
+#forecast #candidate { font-size: .9375rem; margin-top: 6px; }
+#forecast :is(#timeBoard,#viewBoard) :is(.tools,.dateFields) { margin-top: 8px; }
+#forecast :is(#ranges,#siteActions,#mapSettings .tools) { margin-top: 0; }
+#forecast #daySearch { margin-top: 12px; }
+#forecast #searchNote { color: var(--muted); font-size: .9375rem; }
+#forecast .shotButtons:empty, #forecast :is(#shotHelp,#shotWhy):empty { display: none; }
+#surveyBoard #terrain { margin-top: 12px; }
+#inspector :is(.dateFields > *, input, select, button, .tools > *, .dayRow) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#inspector :is(#timeComparison, #destinations, #marginCards, #sampleList, #compareRows) { grid-template-columns: minmax(0,1fr); }
+
+#survey #surfaceOption:not([hidden]) { display: flex; flex-wrap: nowrap; }
+#survey #surfaceRule { width: 44px; margin: 0; flex-shrink: 0; }
+#fieldBoard { min-height: calc(100svh - var(--nav-height,52px) - var(--pinned-scrub,0px) - 5rem); }
+@media (min-width: 1024px) {
+  @container (min-width: 58em) {
+    .resultBar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 1100;
+      background: var(--page);
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 12px;
+    }
+    #forecast .resultBar header { display: contents; }
+    #forecast .resultBar header :is(a,.night) { order: 1; }
+    #forecast #resultNav { min-width: 0; flex: 1; position: static; margin: 0; border-bottom: 0; }
+  }
+  #mapResults { grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); gap: clamp(20px,2vw,36px); }
+  #forecast .mapStack:not(:has(#mapSettings[open])) {
+    position: sticky;
+    top: calc(var(--nav-height, 52px) + 8px);
+  }
+  #forecast #geo { height: clamp(310px, 100svh - 365px, 740px); }
+  #timeBoard, #surveyBoard, #fieldBoard { scroll-margin-top: 8px; }
+  /* 마지막 섹션에서도 큰 글씨 범례가 지도를 위로 밀지 않게 한다. */
+  #fieldBoard { min-height: max(100svh - var(--nav-height,52px) - 5rem, var(--stack-height,0px)); }
+}
+@media (max-width: 1023px) {
+  main:has(#forecast:not([hidden])) { width: min(94%, 820px); }
+  #forecast .sectionNav button[data-jump] { flex: 1 0 auto; }
+  #inspector { max-width: 100%; }
+}
+@media (max-width: 1023px) and (min-height: 600px) {
+  html:has(#forecast:not([hidden])) { --pinned-scrub: var(--scrub-height, 100px); }
+  #forecast .mapStack { display: contents; }
+  #mapResults { display: block; }
+  #forecast .scrub { position: sticky; top: var(--nav-height,52px); z-index: 5; }
+  #inspector { margin-top: 20px; }
+}
+@media (max-height: 540px) {
+  #forecast #geo { height: clamp(170px, 100svh - 190px, 305px); }
+}
+@media (max-width: 760px) {
+  main { margin-top: 6px; }
+  #forecast header { gap: 2px 8px; }
+  #forecast header h1 { font-size: 1.125rem; }
+  #forecast header :is(a,button) { font-size: .8125rem; padding: 6px; }
+  #forecast .scrub { padding: 6px 10px; gap: 0 6px; justify-content: space-between; }
+  #forecast #clock { flex-basis: 100%; }
+  #forecast #sampleFocus { justify-content: space-between; }
+  #forecast #mapCount { flex-basis: 100%; }
+  #forecast .guideHead { gap: 4px 12px; }
+  #forecast #fujiGuide { padding: 2px 12px; margin-bottom: 6px; }
+  #forecast #guideAction { margin-bottom: 8px; }
+  .sectionNav { margin-bottom: 6px; }
+  :is(#editor,#forecast) .sectionNav button[data-jump] { flex: 1 0 auto; padding-inline: 3px; font-size: .875rem; }
+  #goCalculate, #forecast #edit { font-size: .875rem; padding: 6px 9px; white-space: nowrap; }
+}
+@media (max-width: 420px) {
+  #forecast .scrub button, #forecast #sampleFocus button { font-size: .8125rem; padding-inline: 8px; }
+  #forecast #edit { padding-inline: 4px; }
+}
+
+@container (max-width: 42em) {
+  :is(#editor,#forecast) .sectionNav button[data-jump] { padding-inline: 5px; }
+}
+@container (max-width: 22em) {
+  :is(#editor,#forecast) .sectionNav button[data-jump] { padding-inline: 2px; }
+  .sectionNav [data-jump] span { display: none; }
+  #forecast header { gap: 4px; }
+  #forecast header h1 { font-size: 1rem; }
+  #forecast #mapContext { font-size: .875rem; flex-basis: 9rem; }
+}
+@container (max-width: 16.5em) {
+  .sectionNav { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); }
+  #goCalculate { grid-column: span 2; }
+  #goCalculate, #forecast #edit { margin: 2px 0; white-space: normal; }
+  #forecast #edit { font-size: .8125rem; }
+  #forecast #mapContext { flex-basis: 100%; }
+  #forecast .scrub :is(button, #when) { padding: 2px 4px; }
+  #forecast .scrub #when { font-size: 1.125rem; }
+}
+@container (max-width: 11em) {
+  #forecast .scrub { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); row-gap: 4px; }
+  #forecast #clock { grid-column: 1 / -1; width: 100%; }
+}
