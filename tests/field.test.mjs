@@ -28,6 +28,7 @@ const cellAt = (lat, lon) => pixel(lat, lon, 11).join("/");
 
 // 예보 화면과 같은 비 Fuji(온라인 표고) 판정 규칙.
 function sampleVerdict(site, result) {
+  if (result.far && result.error != null) return ["◐", "partial", "기본 범위 통과 · 원거리 지형 미확인"];
   if (result.error != null) return ["✓", "passed", "통과"];
   if (result.state.includes("가림")) return ["×", "blocked", result.state];
   if (result.state === "반경 밖") return ["○", "unchecked", "미검사 · 반경 밖"];
@@ -218,7 +219,7 @@ test("실제 정렬과 합성 지형에서 12 m 동쪽 현장의 중심 일치�
   assert.equal(summary.total, 10);
   assert.deepEqual(summary.geometry, { matched: 10, outside: 0, failed: 0 });
   assert.deepEqual(summary.terrain, {
-    passed: 9, blocked: 1, building: 0, missing: 0, unchecked: 0, outside: 0, failed: 0,
+    passed: 9, partial: 0, blocked: 1, building: 0, missing: 0, unchecked: 0, outside: 0, failed: 0,
   });
   assert.equal(summary.terrainClasses["통과"], 9);
   assert.equal(summary.terrainClasses["전경 가림"], 1);
@@ -232,6 +233,24 @@ test("실제 정렬과 합성 지형에서 12 m 동쪽 현장의 중심 일치�
   assert.equal(isolated.terrain.blocked, 1);
   assert.equal(isolated.terrainClasses["전경 가림"], 1);
   assert.equal(isolated.geometry.matched, 1);
+});
+
+test("원거리만 미확인인 주변 표본은 검사 실패나 전체 통과로 세지 않는다", () => {
+  const low = { ...terrainPlan, focalLengthMm: 20, offsetXDeg: 2.5836, offsetYDeg: -3.7701 };
+  const when = localMinutes(low.date, low.timeZone)[91].time;
+  const search = createSearch(low);
+  const context = { model: search, row: { sky: search.sky(when) }, terrainPlan: low, sampleVerdict };
+  const height = flatHeight();
+  height.far = () => NaN;
+  const probes = ringPoints(FIELD, 1);
+  const summary = summarizeField(context, { ll: FIELD, time: when, height, probes });
+  assert.equal(summary.center.terrain.style, "partial");
+  assert.equal(summary.total, 8);
+  assert.equal(summary.terrain.failed, 0);
+  assert.equal(summary.terrain.passed, 0);
+  assert.equal(summary.terrain.partial, 8);
+  assert.deepEqual(summary.terrainLabels, ["기본 범위 통과 · 원거리 지형 미확인"]);
+  assert.equal(summary.terrainClasses[summary.terrainLabels[0]], 8);
 });
 
 test("중심이 맞아도 구도 밖·자료 부족·미검사·표본 예외를 각각 세고 중심 판정을 잃지 않는다", () => {
@@ -271,7 +290,7 @@ test("중심이 맞아도 구도 밖·자료 부족·미검사·표본 예외를
   assert.equal(summary.total, 6);
   assert.deepEqual(summary.geometry, { matched: 4, outside: 1, failed: 1 });
   assert.deepEqual(summary.terrain, {
-    passed: 2, blocked: 0, building: 0, missing: 1, unchecked: 1, outside: 1, failed: 1,
+    passed: 2, partial: 0, blocked: 0, building: 0, missing: 1, unchecked: 1, outside: 1, failed: 1,
   });
   assert.equal(summary.terrainClasses["통과"], 2);
   assert.equal(summary.terrainClasses["자료 부족"], 1);

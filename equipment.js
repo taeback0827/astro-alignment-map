@@ -116,33 +116,52 @@ export function setupEquipment(form, saved, update) {
   return render;
 }
 
+const key = "shootingEquipment";
+const validZoom = zoom => Array.isArray(zoom) && zoom.length === 2 &&
+  zoom.every(valid) && zoom[0] <= zoom[1];
+
+export function savedEquipment() {
+  try {
+    const items = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(items) && items.every(item => typeof item?.name === "string" &&
+        item.camera && recording(item.camera) && (item.zoom === undefined || validZoom(item.zoom)))) return items;
+  } catch { /* 손상되거나 접근이 제한된 저장소는 덮어쓰지 않는다. */ }
+  return null;
+}
+
 function equipmentLibrary(camera, apply) {
-  const key = "shootingEquipment";
   const list = document.querySelector("#equipmentList");
   const name = document.querySelector("#equipmentName");
+  name.closest("label").insertAdjacentHTML("afterend", `
+    <p class="hint">줌 렌즈라면 실제 초점거리 범위를 입력하세요. 비워 두면 단렌즈로 저장합니다.</p>
+    <label>줌 최단 (mm)<input id="zoomMin" inputmode="decimal"></label>
+    <label>줌 최장 (mm)<input id="zoomMax" inputmode="decimal"></label>`);
+  const ends = [document.querySelector("#zoomMin"), document.querySelector("#zoomMax")];
   const status = document.querySelector("#equipmentStatus");
   const update = document.querySelector("#updateEquipment");
   const use = document.querySelector("#useEquipment");
   const remove = document.querySelector("#deleteEquipment");
   let records = [];
   function load() {
-    try {
-      const items = JSON.parse(localStorage.getItem(key) ?? "[]");
-      if (Array.isArray(items) && items.every(item => typeof item?.name === "string" &&
-          item.camera && recording(item.camera))) return items;
-    } catch { /* 손상되거나 접근이 제한된 저장소는 덮어쓰지 않는다. */ }
-    status.textContent = "장비 목록을 읽지 못했습니다. 브라우저 저장소를 확인하세요.";
-    return null;
+    const items = savedEquipment();
+    if (!items) status.textContent = "장비 목록을 읽지 못했습니다. 브라우저 저장소를 확인하세요.";
+    return items;
+  }
+  function select() {
+    const item = records[list.selectedIndex];
+    name.value = item?.name ?? "";
+    ends.forEach((input, i) => { input.value = item?.zoom?.[i] ?? ""; });
   }
   function render(items, index) {
     records = items;
-    list.replaceChildren(...items.map(item => new Option(`${item.name} · ${mm(item.camera.focal)} mm`)));
+    list.replaceChildren(...items.map(item => new Option(
+      `${item.name} · ${item.zoom?.join("–") ?? mm(item.camera.focal)} mm`)));
     if (!items.length) list.add(new Option("저장한 조합 없음"));
     list.selectedIndex = index;
-    name.value = items[index]?.name ?? "";
+    select();
     list.disabled = update.disabled = use.disabled = remove.disabled = !items.length;
   }
-  list.onchange = () => { name.value = records[list.selectedIndex].name; };
+  list.onchange = select;
   function act(event) {
     const items = load();
     if (!items) return;
@@ -166,6 +185,13 @@ function equipmentLibrary(camera, apply) {
       if (!item.name || !recording(item.camera)) {
         status.textContent = "장비 이름과 센서·기록 영역·실제 초점거리를 확인하세요.";
         return;
+      }
+      if (ends.some(input => input.value.trim())) {
+        item.zoom = ends.map(input => Number(input.value));
+        if (!validZoom(item.zoom) || item.camera.focal < item.zoom[0] || item.camera.focal > item.zoom[1]) {
+          status.textContent = "줌 최단과 최장 사이에 현재 실제 초점거리가 들어가도록 입력하세요.";
+          return;
+        }
       }
       if (button === update) items[index] = item;
       else index = items.push(item) - 1;

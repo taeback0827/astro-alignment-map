@@ -381,6 +381,7 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   font: bold 15px/1 sans-serif;
 }
 :is(#geo, #sampleLegend) [data-state="passed"] { color: white; background: #00645e; }
+:is(#geo, #sampleLegend) [data-state="partial"] { color: #00534e; background: #c9f0ea; }
 :is(#geo, #sampleLegend) [data-state="blocked"] { color: white; background: #ad3114; }
 :is(#geo, #sampleLegend) [data-state="building"] { color: white; background: #284ba1; border-radius: 3px; }
 :is(#geo, #sampleLegend) [data-state="missing"] { color: #703900; background: #ffdf92; }

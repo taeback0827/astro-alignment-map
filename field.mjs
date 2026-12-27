@@ -5,7 +5,8 @@ export const EDGE_M = 1e-6;
 export const CENTER_M = 1e-6;
 export const MAX_RING_RADIUS_M = 12_000_000;
 const RING_BEARINGS = Array.from({ length: 8 }, (_, i) => i*45);
-const CLASS_ORDER = ["통과","전경 가림","천체 가림","지형 가림","건물 가림","자료 부족","미검사","구도 밖","검사 실패"];
+const PARTIAL = "기본 범위 통과 · 원거리 지형 미확인";
+const CLASS_ORDER = ["통과",PARTIAL,"전경 가림","천체 가림","지형 가림","건물 가림","자료 부족","미검사","구도 밖","검사 실패"];
 
 // 정확도 반경 안의 기존 표본. 경계 포함, 중심과 중복 좌표 제외.
 export function radiusSites(ll, accuracy, sites = []) {
@@ -81,6 +82,7 @@ export function evaluateField(context, ll, time, height, tripod) {
 
 function terrainLabel(style, state) {
   if (style === "passed") return "통과";
+  if (style === "partial") return PARTIAL;
   if (style === "blocked") {
     if (state?.includes("천체")) return "천체 가림";
     if (state?.includes("전경")) return "전경 가림";
@@ -112,7 +114,7 @@ export function summarizeField(context, { ll, time, height, tripod = 1.6, probes
   }
   const geometry = { matched: 0, outside: 0, failed: 0 };
   const terrain = height
-    ? { passed: 0, blocked: 0, building: 0, missing: 0, unchecked: 0, outside: 0, failed: 0 }
+    ? { passed: 0, partial: 0, blocked: 0, building: 0, missing: 0, unchecked: 0, outside: 0, failed: 0 }
     : null;
   const terrainClasses = height ? Object.create(null) : null;
   for (const probe of probes) {

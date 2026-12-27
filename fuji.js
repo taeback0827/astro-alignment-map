@@ -3,9 +3,9 @@ import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
 import { centerLimits, framing as cameraFraming, localMinutes, targetLabel } from "./alignment.mjs";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
-import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage } from "./alignment.js";
+import { terrain, viewpoint, sampleAt, samplePosition, surveyGrid, alignment, buildingText, skyEdge, refineRow, sightSections, coverage, farLimit, skyLimit } from "./alignment.js";
 import { terrainSourceDetail, terrainSourceText } from "./terrain-sources.js";
-import { playback, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
+import { playback, minuteControls, rangesBetween, moonWindows, exposureStarts, exposureShots } from "./timeline.js";
 import { skyPanel } from "./m31-sky.js";
 import { comparison } from "./compare.js";
 import { compareHeight, heightsCm, visibility } from "./tripod.js";
@@ -62,9 +62,9 @@ function clearSecondary() {
 }
 window.addEventListener("storage", () => lastCard(readPlan));
 
-function obstruction({ shapeBlock, blocks, gaps, first }) {
+function obstruction({ shapeBlock, blocks, gaps, first, basicM }) {
   const entry = shapeBlock ?? blocks[0]?.entry;
-  if (!entry) return gaps.length ? "미확인" : "가림 없음";
+  if (!entry) return !gaps.length ? "가림 없음" : gaps[0].m >= basicM ? "기본 범위 가림 없음 · 원거리 미확인" : "미확인";
   const source = shapeBlock ? "같은 형상의 앞쪽 표본 가림" : first ? "첫 가림" : "최초 미확인 · 확인된 가림";
   return `${source} ${distance(entry.m)}`;
 }
@@ -74,26 +74,31 @@ const distance = m => `${Number(m.toFixed(2))}\u00a0m`;
 function drawSections(panel, sections, elevationM, name) {
   const view = panel.querySelector("div");
   view.replaceChildren();
-  const values = sections.flatMap(s => s.samples.flatMap(p => [p.height, p.line])).filter(Number.isFinite);
-  if (sections[0].shapeBlock) values.push(sections[0].shapeBlock.height);
-  const low = Math.floor(Math.min(elevationM, ...values));
-  const high = Math.max(low + 1, Math.ceil(Math.max(elevationM, ...values)));
-  const x = m => 8 + 464 * m / sections[1].limit;
-  const y = h => 142 - 132 * (h - low) / (high - low);
+  function scale(end) {
+    const values = sections.flatMap(s => s.samples.flatMap(p => p.m <= end ? [p.height, p.line] : [])).filter(Number.isFinite);
+    if (sections[0].shapeBlock) values.push(sections[0].shapeBlock.height);
+    const low = Math.floor(values.reduce((a, b) => Math.min(a, b), elevationM));
+    const high = Math.max(low + 1, Math.ceil(values.reduce((a, b) => Math.max(a, b), elevationM)));
+    return { x: m => 8 + 464 * m / end, y: h => 142 - 132 * (h - low) / (high - low),
+      text: `가로 0~${distance(end)} · 해발 ${low}~${distance(high)}` };
+  }
+  // 천체 시선을 멀리 늘려도 가까운 전경 단면은 기본 범위의 축척을 유지한다.
+  const [front, sky] = [Math.min(sections[1].limit, sections[1].basicM), sections[1].limit].map(scale);
   const row = (text, tag = "div") => {
     const element = document.createElement(tag);
     element.textContent = text;
     view.append(element);
   };
-  row(`가로 0~${distance(sections[1].limit)} · 해발 ${low}~${distance(high)} · ` +
+  row(front.text + (front.text === sky.text ? "" : ` (${name} 단면은 ${sky.text})`) + " · " +
     (panel.id === "basin" ? "30\u00a0m 간격과 끝점 직전 검사" : "통과한 표고 셀마다 시선 최저점 검사"));
-  for (const [i, { az, limit, samples, blocks, gaps, shapeBlock }] of sections.entries()) {
+  for (const [i, { az, limit, basicM, samples, blocks, gaps, shapeBlock }] of sections.entries()) {
+    const { x, y } = i ? sky : front;
     const title = i ? `${name} 중심` : "전경";
     const entry = shapeBlock ?? blocks[0]?.entry;
     const result = obstruction(sections[i]) + (entry ? ` / 해발 ${distance(entry.height)}` : "");
     row(`${title} · ${result}`, "strong");
     row(`방위 ${az.toFixed(2)}° · 검사 한계 ${distance(limit)}` +
-      (i ? "" : ` · 선택점 해발 ${distance(elevationM)}`) + coverage(sections[i].trace));
+      (i ? limit > basicM ? " (시선이 최고봉 해발 3,776\u00a0m에 닿는 거리)" : "" : ` · 선택점 해발 ${distance(elevationM)}`) + coverage(sections[i].trace));
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 480 152");
     svg.setAttribute("role", "img");
@@ -698,6 +703,9 @@ async function load() {
   };
   const label = m => day[m].label;
   const { jump, pause } = playback(slider, $("#play"), show);
+  const steps = minuteControls(slider, jump);
+  steps.box.addEventListener("focusin", pause);
+  slider.closest(".controls").append(steps.box);
   const showSky = plan.target === "M31" && skyPanel($("#m31Sky"), jump);
   const updateDepth = !roof && depthPicker(plan, pause, point => {
     if (!form.reportValidity()) return;
@@ -935,8 +943,11 @@ async function load() {
       ctx.restore();
     } else ctx.stroke(disk);
     let scene = layers.get(canvas);
-    if (scene?.anchor !== a) {
-      scene = { anchor: a, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens) };
+    // 단면과 같은 한계를 쓰되 시각을 옮길 때마다 다시 그리지 않도록 20 km 단위로 올린다.
+    let limitM = farLimit(a, r.altitude);
+    if (scene?.anchor !== a || scene.limitM < limitM) {
+      if (limitM > skyLimit(a)) limitM = Math.ceil(limitM / 20000) * 20000;
+      scene = { anchor: a, limitM, ...silhouette(a, canvas.width, canvas.height, focal * scale, lens, limitM) };
       layers.set(canvas, scene);
     }
     ctx.drawImage(scene.layer, -x0, -y0);
@@ -1076,6 +1087,18 @@ async function load() {
     }
   }
   const sampleRow = $("#sampleRow"), sampleCol = $("#sampleCol");
+  const sampleList = document.createElement("select");
+  sampleList.id = "sampleList";
+  sampleList.setAttribute("aria-label", "표본 번호와 판정으로 고정");
+  sampleList.add(new Option("고정 없음", ""));
+  for (const i of sites.keys()) sampleList.add(new Option("", i));
+  sampleList.onchange = () => {
+    if (sampleList.value === "") $("#clear").click();
+    else grid.children[sampleList.value].click();
+  };
+  const sampleLabel = document.createElement("label");
+  sampleLabel.append("표본 번호와 판정으로 고정", sampleList);
+  $("#sampleInfo").before(sampleLabel);
   for (let i = 1; i <= 7; i++) sampleRow.add(new Option(`${i}행`));
   for (let i = 1; i <= 11; i++) sampleCol.add(new Option(`${i}열`));
   let cursor = 0;
@@ -1124,12 +1147,16 @@ async function load() {
         clearLow();
       }
       selected = i;
+      let previewLayer;
       compare({
         key: i, name: coordinates(site), aspect: width / heightMm,
         accessAt: m => access(i,m).text + " · " + (roof ? "델프트 3DBAG 발췌 구역" :
           height.sourceAt ? "후지산 Z15 · 건물 포함" : "건물 미확인"),
         errorAt: m => frames.get(m)[i].error,
-        paint: (canvas, m, refresh) => paint(canvas, i, frames.get(m)[i], refresh),
+        paint(canvas, m, refresh) {
+          if (!layers.has(canvas) && previewLayer) layers.set(canvas, previewLayer);
+          return paint(canvas, i, frames.get(m)[i], refresh);
+        },
         view(m) {
           const r = frames.get(m)[i];
           const site = r.anchor ?? sites[i];
@@ -1150,6 +1177,8 @@ async function load() {
         },
       });
       show();
+      // 로딩 중인 사진은 공유하지 않는다. paint는 기준점이 달라지면 새 윤곽을 그린다.
+      if (!preview.hidden && !save.disabled) previewLayer = layers.get(preview);
     };
     grid.append(dot);
   }
@@ -1424,6 +1453,7 @@ async function load() {
     const frame = frames.get(m);
     let count = 0;
     let unknown = 0;
+    let far = 0;
     const counts = { blocked:0, building:0, outside:0, unchecked:0 };
     for (const [i, result] of frame.entries()) {
       const dot = grid.children[i];
@@ -1432,7 +1462,7 @@ async function load() {
       if (verdict) {
         const code = verdict[1];
         dot.dataset.state = code;
-        dot.className = { passed:"match", missing:"unknown", unchecked:"outside", outside:"" }[code] ?? code;
+        dot.className = { passed:"match", partial:"match", missing:"unknown", unchecked:"outside", outside:"" }[code] ?? code;
         if (code in counts) counts[code]++;
       } else {
         delete dot.dataset.state;
@@ -1441,21 +1471,31 @@ async function load() {
       }
       if (dot.className === "match") count++;
       if (dot.className === "unknown") unknown++;
+      if (dot.className === "match" && result.far) {
+        far++;
+        dot.classList.add("far");
+      }
       if (result.anchor?.uncertain && plan.shape) dot.classList.add("uncertain");
       const boundary = (result.anchor ?? sites[i]).trace?.range === "경계" || (result.trace ?? result.skyTrace)?.range === "경계";
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${verdict ? verdict[2] : state}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
-      dot.setAttribute("aria-label", `${position(i)} · ${dot.title}`);
+      dot.setAttribute("aria-label", `${i + 1}번 · ${position(i)} · ${dot.title}`);
       dot.setAttribute("aria-pressed", String(selected === i));
+      const item = sampleList.options[i + 1];
+      const text = `${i + 1}번 · ${verdict ? verdict[2] : state}`;
+      if (item.text !== text) item.text = text;
     }
+    sampleList.value = selected === undefined ? "" : String(selected);
+    steps.sync();
     $("#samplePicker").hidden = false;
     pointTo(cursor);
     showCell(frame, m);
     status.classList.toggle("active", count > 0);
+    const candidates = `후보 ${count}곳` + (far ? ` (원거리 미확인 ${far}곳)` : "");
     status.textContent = height.sourceAt
-      ? `후보 ${count}곳 · 지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳 · 자료 부족 ${unknown}곳 · 미검사 ${counts.unchecked}곳 · 구도 밖 ${counts.outside}곳`
-      : (count ? `후보 ${count}곳` : unknown ? "확인된 후보 없음" : "후보 없음") + (unknown ? ` · 미확인 ${unknown}곳` : "");
+      ? `${candidates} · 지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳 · 자료 부족 ${unknown}곳 · 미검사 ${counts.unchecked}곳 · 구도 밖 ${counts.outside}곳`
+      : (count ? candidates : unknown ? "확인된 후보 없음" : "후보 없음") + (unknown ? ` · 미확인 ${unknown}곳` : "");
     drawMap(frame, selected, profiles?.[selected], sites);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
@@ -1495,7 +1535,7 @@ async function load() {
       if (bPoint) {
         const result = frame[selected];
         const verdict = height.sourceAt ? fujiVerdict(site, result) : null;
-        const passed = verdict ? verdict[1] === "passed" : result.error !== undefined;
+        const passed = verdict ? ["passed", "partial"].includes(verdict[1]) : result.error !== undefined;
         // 두 번째 전경의 타일 요청도 paint의 height.load가 함께 읽도록 먼저 계산한다.
         const outcome = secondaryForeground(plan, { site, passed }, bPoint);
         secondary = { bPoint, verdict, outcome };
@@ -1528,7 +1568,7 @@ async function load() {
         const parts = [
           ["a", `A${aId === undefined ? "" : ` #${aId}`} · ${aText}`],
           ["b", `B #${bPoint.id} · ${outcome.state}`],
-          ["together", `함께 ${outcome.together ? "통과" : "통과 불가"}`],
+          ["together", `함께 ${!outcome.together ? "통과 불가" : frame[selected].far ? "기본 범위 통과 · 원거리 미확인" : "통과"}`],
         ];
         secondaryResult.replaceChildren();
         for (const [index, [part, text]] of parts.entries()) {
@@ -1585,6 +1625,8 @@ async function load() {
       if (!roof) $("#detail").textContent += ` · ${direction} 방향 ${trace.reason ?? "마지막 검사"} ${Math.round(trace.lastM)} m`;
       if (trace.state === "자료 부족") $("#detail").textContent += " (미확인)";
       $("#detail").textContent += coverage(trace);
+      if (r.skyTrace) $("#detail").textContent += ` · 천체 방향 ${(r.skyTrace.lastM / 1000).toFixed(1)}\u00a0km까지 통과`;
+      if (r.far) $("#detail").textContent += " · 원거리 미확인" + coverage(r.far);
     }
     const ranges = rangesBetween(+slider.min, +slider.max, minute => {
       const results = frames.get(minute);

@@ -2,7 +2,7 @@ import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inD
 import { buildingRay } from "./roof.js";
 import { decodeGsiTerrain, decodeTerrain } from "./terrain-png.js";
 import { fujiBuildings } from "./fuji-buildings.js";
-import { compatible, coverageFallback, fallbackText, rankProviders, spacingText, summary, terrainProviders } from "./terrain-sources.js";
+import { compatible, completeSource, covers, rankProviders, spacingText, summary, terrainProviders } from "./terrain-sources.js";
 
 const rad = Math.PI / 180;
 const earth = 6371000;
@@ -78,10 +78,12 @@ async function packedTerrain(lat, lon, pack, signal) {
   const height = (a, b) => meters(wordAt(...pixel(a, b, zoom)));
   height.zoom = zoom;
   height.wordAt = wordAt;
+  // 직전에 조회한 타일이 ZIP에 없다고 확인된 상태
+  height.absent = () => active === null;
   // 사진을 그리기 전 같은 대권을 타일 단위로 먼저 순회
-  height.queueRays = (site, azimuths) => {
+  height.queueRays = (site, azimuths, limitM = skyLimit(site)) => {
     const queue = (start, stop, x, y) => wordAt(x * size, y * size);
-    for (const az of azimuths) walkCells(site, az, skyLimit(site), queue, zoom - 8);
+    for (const az of azimuths) walkCells(site, az, limitM, queue, zoom - 8);
     return needed.size > 0 || !!loading;
   };
   height.sourceAt = (a, b) => sources[wordAt(...pixel(a, b, zoom)) & 255];
@@ -142,6 +144,24 @@ function tileExt(source) {
   return source.tileExt ?? (source.format === "gsi-png" ? "png" : "txt");
 }
 
+const MAX_ONLINE_CACHE = 64;
+const MAX_ONLINE_WORKERS = 6;
+const MAX_FINE_PROBES = 16;
+
+function tileCacheGet(key) {
+  const cells = tileCache.get(key);
+  if (!cells) return undefined;
+  tileCache.delete(key);
+  tileCache.set(key, cells);
+  return cells;
+}
+
+function tileCacheSet(key, cells) {
+  if (tileCache.has(key)) tileCache.delete(key);
+  tileCache.set(key, cells);
+  while (tileCache.size > MAX_ONLINE_CACHE) tileCache.delete(tileCache.keys().next().value);
+}
+
 function tileKey(source, tx, ty) {
   return `${source.id}/${source.zoom}/${tx}/${ty}`;
 }
@@ -156,6 +176,10 @@ function hasMissingCell(cells) {
   return false;
 }
 
+function compactCells(cells) {
+  return cells instanceof Float32Array ? cells : Float32Array.from(cells);
+}
+
 function tileBounds(x, y, zoom) {
   const width = 256 * 2 ** zoom;
   const lon = px => px / width * 360 - 180;
@@ -168,21 +192,11 @@ function tileBoundsText(x, y, zoom) {
   return `위도 ${south.toFixed(3)}~${north.toFixed(3)}°, 경도 ${west.toFixed(3)}~${east.toFixed(3)}°`;
 }
 
-function enqueueBounds(needed, source, [west, south, east, north]) {
-  const [x1, y1] = pixel(north, west, source.zoom);
-  const [x2, y2] = pixel(south, east, source.zoom);
-  for (let ty = Math.floor(y1 / 256); ty <= Math.floor(y2 / 256); ty++) {
-    for (let tx = Math.floor(x1 / 256); tx <= Math.floor(x2 / 256); tx++) {
-      needed.add(tileKey(source, tx, ty));
-    }
-  }
-}
-
 async function readOnlineTile(source, x, y, { signal, edition }) {
   if (typeof source.readTile === "function") {
     const result = await source.readTile(x, y, { zoom: source.zoom, signal });
     if (result?.status === "ok" && result.cells) {
-      const cells = result.cells instanceof Float64Array ? result.cells : Float64Array.from(result.cells);
+      const cells = compactCells(result.cells);
       return { status: "ok", cells, partial: hasMissingCell(cells) };
     }
     if (result?.status === "missing") return { status: "missing", reason: result.reason ?? "자료 없음" };
@@ -190,7 +204,7 @@ async function readOnlineTile(source, x, y, { signal, edition }) {
   }
   const url = `${source.url}/${source.zoom}/${x}/${y}.${tileExt(source)}`;
   const cacheKey = JSON.stringify([url, edition]);
-  const cached = tileCache.get(cacheKey);
+  const cached = tileCacheGet(cacheKey);
   if (cached) return { status: "ok", cells: cached, partial: hasMissingCell(cached) };
   let response;
   try {
@@ -221,38 +235,21 @@ async function readOnlineTile(source, x, y, { signal, edition }) {
     return { status: "temporary", reason: "응답 형식 오류" };
   }
   signal?.throwIfAborted();
-  tileCache.set(cacheKey, cells);
-  return { status: "ok", cells, partial: hasMissingCell(cells) };
-}
-
-function legacyProvider(url, zoom, lat) {
-  const spacingM = Math.max(1, Math.round(2 * Math.PI * 6371000 * Math.cos(lat * rad) / (256 * 2 ** zoom)));
-  return {
-    id: "custom", name: "직접 연결",
-    sources: [{
-      id: "custom", provider: "custom", providerName: "직접 연결", name: "DEM",
-      spacingM, kind: "ground", kindLabel: "지면", datum: "직접 연결",
-      updated: "요청 시", terms: "직접 연결", coverage: { bounds: [-180, -90, 180, 90], name: "전역" },
-      zoom, format: "gsi-text", url, tileExt: "txt",
-    }],
-  };
+  const compact = compactCells(cells);
+  tileCacheSet(cacheKey, compact);
+  return { status: "ok", cells: compact, partial: hasMissingCell(compact) };
 }
 
 // 공급처 자료를 실제 지원 범위와 간격 순으로 고르고, 같은 공급처의 더 성긴 자료만 대체로 허용한다.
 export async function terrain(lat, lon, {
-  source, sourceId, providers, edition = "current", zoom, signal, pack,
+  sourceId, providers, edition = "current", signal, pack,
 } = {}) {
   if (pack) return packedTerrain(lat, lon, pack, signal);
-  let list = providers;
-  if (!list) {
-    list = typeof source === "string" && !/^[a-z0-9-]+$/i.test(source)
-      ? [legacyProvider(source, zoom ?? 11, lat)]
-      : terrainProviders;
-  }
+  let list = providers ?? terrainProviders;
   if (sourceId) {
     list = list.map(provider => ({
       ...provider,
-      sources: provider.sources.filter(s => s.id === sourceId).map(s => zoom ? { ...s, zoom } : s),
+      sources: provider.sources.filter(source => source.id === sourceId),
     })).filter(provider => provider.sources.length);
   }
   const { groups, rejected } = rankProviders(list, lat, lon);
@@ -261,107 +258,527 @@ export async function terrain(lat, lon, {
   const needed = new Set();
   const requests = new Map();
   const issues = new Set();
-  const chainById = new Map();
-  let group, chain = [], selected = null, fallback = null, status = "selected", retry = false;
+  const fallbackRecords = new Map();
+  const blockedRecords = new Map();
+  let provider = null, providerSources = [], selected = null, status = "selected", retry = false;
+  let fineProbes = 0, uniformCoverage = false, uniformCompatible = false, sourceIndex = new Map(), lastLookup = null;
+  const loadedCount = new Map(), missingBySource = new Map(), failedSources = new Set(), provisionalRecords = new Map();
+  const provisionalByTile = new Map();
+  let loadQueue = Promise.resolve();
 
-  function sourceFor(latitude, longitude) {
-    for (const candidate of chain) {
-      const [px, py] = pixel(latitude, longitude, candidate.zoom);
-      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
-      const key = tileKey(candidate, tx, ty);
-      if (missing.has(key)) continue;
-      const cell = `${candidate.id}/${px}/${py}`;
-      if (tiles.has(key)) {
-        const cells = tiles.get(key);
-        return { source: candidate, key, cell, loaded: true, failed: !cells,
-          value: cells ? cells[(py & 255) * 256 + (px & 255)] : undefined };
-      }
-      return { source: candidate, key, cell, loaded: false, failed: false, value: undefined };
-    }
-    return null;
+  function normalize(source, owner) {
+    return {
+      ...source,
+      provider: source.provider ?? owner.id,
+      providerName: source.providerName ?? owner.name ?? source.provider ?? "공급처",
+    };
   }
 
-  const height = (latitude, longitude, alongRay = false) => {
-    const found = sourceFor(latitude, longitude);
-    if (!found) return undefined;
-    if (alongRay && !found.loaded) needed.add(found.key);
-    return found.value;
-  };
+  function coveringAt(latitude, longitude) {
+    if (uniformCoverage) return providerSources.length && covers(providerSources[0], latitude, longitude) ? providerSources : [];
+    return providerSources.filter(source => covers(source, latitude, longitude));
+  }
+
+  function tileKey(source, tx, ty) {
+    return (sourceIndex.get(source) + 1) * 2 ** 46 + ty * (2 ** source.zoom) + tx;
+  }
+
+  function cellId(source, px, py) {
+    if (source.zoom > 15) return `${source.id}/${source.zoom}/${px}/${py}`;
+    return (sourceIndex.get(source) + 1) * 2 ** 48 + py * (256 * 2 ** source.zoom) + px;
+  }
+
+  function finerReference(candidate, latitude, longitude, missed) {
+    if (missed) return missed.source;
+    return providerSources.find(source => source !== candidate &&
+      source.spacingM < candidate.spacingM && !covers(source, latitude, longitude)) ?? null;
+  }
+
+  function sectionText(source, latitude, longitude) {
+    const [px, py] = pixel(latitude, longitude, source.zoom);
+    return tileBoundsText(Math.floor(px / 256), Math.floor(py / 256), source.zoom);
+  }
+
+  function sectionList(sections) {
+    const list = [...sections];
+    if (list.length <= 2) return list.join(", ");
+    return `${list.slice(0, 2).join(", ")} 외 ${list.length - 2}구간`;
+  }
+
+  function fallbackMessage(record) {
+    const from = record.from, to = record.to;
+    const why = record.reason === "coverage"
+      ? `${from.name} ${spacingText(from)} 범위 밖`
+      : `${from.name} 자료 없음`;
+    const where = record.sections.size ? ` (${sectionList(record.sections)})` : "";
+    return `${why}${where} → ${to.name} ${spacingText(to)} 대체 · ${spacingText(from)} → ${spacingText(to)}`;
+  }
+
+  function blockedMessage(record) {
+    const where = record.sections.size ? ` (${sectionList(record.sections)})` : "";
+    return `${record.from.name} → ${record.to.name} 수직 기준·지면 구분 불일치로 대체 보류${where}`;
+  }
+
+  function provisionalMessage(record) {
+    const stored = [...record.sections.values()];
+    const where = stored.length ? ` (${stored.length <= 2 ? stored.join(", ")
+      : `${stored.slice(0, 2).join(", ")} 외 ${stored.length - 2}구간`})` : "";
+    return `${record.from.name} ${spacingText(record.from)} 확인 한도로 일부 구간 ${record.to.name} ${spacingText(record.to)} 잠정 사용${where}`;
+  }
+
+  function noticeText() {
+    return [...issues,
+      ...[...fallbackRecords.values()].map(record => fallbackMessage(record)),
+      ...[...blockedRecords.values()].map(record => blockedMessage(record)),
+      ...[...provisionalRecords.values()].map(record => provisionalMessage(record)),
+    ].join(" · ");
+  }
+
+  function activeZoom() {
+    let zoom = selected?.zoom ?? providerSources[0]?.zoom ?? 11;
+    for (const source of providerSources) {
+      if ((loadedCount.get(source.id) ?? 0) > 0) zoom = Math.max(zoom, source.zoom);
+    }
+    return zoom;
+  }
 
   function sync() {
-    height.zoom = selected?.zoom ?? chain[0]?.zoom ?? zoom ?? 11;
-    height.notice = [...issues].join(" · ");
+    const fallbacks = [...fallbackRecords.values()].map(record => ({
+      from: summary(record.from), to: summary(record.to), reason: record.reason,
+      section: [...record.sections][0] ?? "", sections: [...record.sections],
+      count: record.sections.size, message: fallbackMessage(record),
+    }));
+    const blocked = [...blockedRecords.values()].map(record => ({
+      from: summary(record.from), to: summary(record.to),
+      section: [...record.sections][0] ?? "", sections: [...record.sections],
+      count: record.sections.size, message: blockedMessage(record),
+    }));
+    const provisional = [...provisionalRecords.values()].map(record => ({
+      from: summary(record.from), to: summary(record.to),
+      get section() { return [...record.sections.values()][0] ?? ""; },
+      get sections() { return [...record.sections.values()]; },
+      get count() { return record.sections.size; },
+      get message() { return provisionalMessage(record); },
+    }));
+    height.zoom = activeZoom();
     height.retry = retry;
     height.status = status;
     height.source = selected ? summary(selected) : null;
     height.selection = {
-      status,
-      source: height.source,
-      fallback: fallback ? {
-        from: summary(fallback.from), to: summary(fallback.to),
-        reason: fallback.reason, section: fallback.section ?? "",
-      } : null,
-      retry,
+      status, source: height.source, fallback: fallbacks[0] ?? null, fallbacks, blocked, provisional, retry,
     };
   }
 
-  height.cellAt = (latitude, longitude) => sourceFor(latitude, longitude)?.cell;
-  height.sourceLabel = (latitude, longitude) => {
-    const found = sourceFor(latitude, longitude);
-    return found && !found.failed ? found.source.name : undefined;
+  const distant = new Set();
+  let loads = 0;
+  function farHeight(source) {
+    const width = 256 * 2 ** source.zoom;
+    let current, active, seen;
+    const farRequested = new Set();
+    const MAX_FAR_REQUESTS = 16;
+    function tileCovered(tx, ty) {
+      const [west, south, east, north] = tileBounds(tx, ty, source.zoom);
+      return covers(source, (south + north) / 2, (west + east) / 2) || covers(source, south, west) ||
+        covers(source, north, east) || covers(source, south, east) || covers(source, north, west);
+    }
+    function request(tx, ty, checkCoverage = false) {
+      const key = tileKey(source, tx, ty);
+      active = tiles.get(key);
+      if (active !== undefined || missing.has(key)) return false;
+      if (checkCoverage && !tileCovered(tx, ty)) return false;
+      if (needed.has(key) || requests.has(key)) return false;
+      if (!farRequested.has(key)) {
+        if (farRequested.size >= MAX_FAR_REQUESTS) return false;
+        farRequested.add(key);
+      }
+      needed.add(key);
+      distant.add(key);
+      return true;
+    }
+    const far = (latitude, longitude) => {
+      if (!covers(source, latitude, longitude)) return undefined;
+      return far.valueAt(...pixel(latitude, longitude, source.zoom), true);
+    };
+    far.zoom = source.zoom;
+    far.cellAt = (latitude, longitude) => {
+      const [x, y] = pixel(latitude, longitude, source.zoom);
+      return source.zoom > 15 ? `${source.id}/${source.zoom}/${x}/${y}` : y * width + x;
+    };
+    far.valueAt = (x, y, pointCovered = false) => {
+      if (!pointCovered) {
+        const lon = (x + 0.5) / width * 360 - 180;
+        const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / width))) * 180 / Math.PI;
+        if (!covers(source, lat, lon)) {
+          active = undefined;
+          current = undefined;
+          return undefined;
+        }
+      }
+      const index = (y >> 8) * width + (x >> 8);
+      if (index !== current || seen !== loads) {
+        current = index;
+        seen = loads;
+        request(x >> 8, y >> 8);
+      }
+      return active?.[(y & 255) * 256 + (x & 255)];
+    };
+    height.queueRays = (site, azimuths, limitM = 0) => {
+      let waiting = false;
+      current = undefined;
+      for (const az of azimuths) walkCells(site, az, limitM, (start, stop, x, y) => {
+        if (stop > skyLimit(site) && request(x, y, true)) waiting = true;
+      }, source.zoom - 8);
+      return waiting;
+    };
+    return far;
+  }
+
+  function recordFallback(found, latitude, longitude) {
+    const from = found.fallbackFrom, to = found.source, reason = found.fallbackReason;
+    if (!from || !to || !reason) return;
+    const key = `${from.id}>${to.id}:${reason}`;
+    let record = fallbackRecords.get(key);
+    if (!record) {
+      record = { from, to, reason, sections: new Set() };
+      fallbackRecords.set(key, record);
+    }
+    const sectionSource = reason === "missing" ? from : to;
+    const [px, py] = pixel(latitude, longitude, sectionSource.zoom);
+    const x = Math.floor(px / 256), y = Math.floor(py / 256);
+    if (record.x === x && record.y === y) return;
+    record.x = x;
+    record.y = y;
+    const section = tileBoundsText(x, y, sectionSource.zoom);
+    if (record.sections.has(section)) return;
+    record.sections.add(section);
+    if (status === "selected") status = "fallback";
+    sync();
+  }
+
+  function recordProvisional(from, to, latitude, longitude, fineKey) {
+    if (!from || !to || from.id === to.id) return;
+    if (fineKey === undefined) {
+      const [fx, fy] = pixel(latitude, longitude, from.zoom);
+      fineKey = tileKey(from, Math.floor(fx / 256), Math.floor(fy / 256));
+    }
+    const key = `${from.id}>${to.id}`;
+    const previousKey = provisionalByTile.get(fineKey);
+    if (previousKey && previousKey !== key) {
+      const previous = provisionalRecords.get(previousKey);
+      if (previous) {
+        previous.sections.delete(fineKey);
+        if (!previous.sections.size) provisionalRecords.delete(previousKey);
+      }
+    }
+    let record = provisionalRecords.get(key);
+    let added = Boolean(previousKey && previousKey !== key);
+    if (!record) {
+      record = { from, to, sections: new Map() };
+      provisionalRecords.set(key, record);
+      added = true;
+    }
+    if (provisionalByTile.get(fineKey) === key && record.sections.has(fineKey)) {
+      if (added) sync();
+      return;
+    }
+    provisionalByTile.set(fineKey, key);
+    record.sections.set(fineKey, sectionText(from, latitude, longitude));
+    if (added) sync();
+  }
+
+  function clearProvisionalTile(key) {
+    const recordKey = provisionalByTile.get(key);
+    if (!recordKey) return;
+    provisionalByTile.delete(key);
+    const record = provisionalRecords.get(recordKey);
+    if (!record) return;
+    record.sections.delete(key);
+    if (!record.sections.size) provisionalRecords.delete(recordKey);
+  }
+
+  function recordBlocked(from, to, latitude, longitude) {
+    const key = `${from.id}>${to.id}`;
+    let record = blockedRecords.get(key);
+    if (!record) {
+      record = { from, to, sections: new Set() };
+      blockedRecords.set(key, record);
+    }
+    const section = sectionText(to, latitude, longitude);
+    if (record.sections.has(section)) return;
+    record.sections.add(section);
+    sync();
+  }
+
+  function provisionalAt(covering, index, latitude, longitude, missed) {
+    const current = covering[index];
+    for (let j = index + 1; j < covering.length; j++) {
+      const later = covering[j];
+      const [px, py] = pixel(latitude, longitude, later.zoom);
+      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+      const key = tileKey(later, tx, ty);
+      if (missing.has(key) || !tiles.has(key)) continue;
+      if (!compatible(current, later)) return null;
+      if (missed && !compatible(missed.source, later)) return null;
+      const cells = tiles.get(key);
+      if (cells === null) return null;
+      const [cfx, cfy] = pixel(latitude, longitude, current.zoom);
+      const provisionalKey = tileKey(current, Math.floor(cfx / 256), Math.floor(cfy / 256));
+      return { source: later, key, cell: cellId(later, px, py), loaded: true,
+        failed: false, blocked: false, provisional: true, provisionalFrom: current, provisionalKey,
+        fallbackFrom: null, fallbackReason: null, value: cells[(py & 255) * 256 + (px & 255)] };
+    }
+    return null;
+  }
+
+  function sourceFor(latitude, longitude, { enqueue = true, probeFine = true } = {}) {
+    if (!provider) return null;
+    if (lastLookup && lastLookup.lat === latitude && lastLookup.lon === longitude) {
+      const result = lastLookup.result;
+      if (result) {
+        if (enqueue && !result.loaded && !result.blocked && result.key) needed.add(result.key);
+        if (probeFine && result.provisionalFrom && result.provisionalKey && fineProbes < MAX_FINE_PROBES
+          && !needed.has(result.provisionalKey) && !requests.has(result.provisionalKey)
+          && !tiles.has(result.provisionalKey) && !missing.has(result.provisionalKey)) {
+          fineProbes++;
+          needed.add(result.provisionalKey);
+        }
+      }
+      return result;
+    }
+    const covering = coveringAt(latitude, longitude);
+    if (!covering.length) {
+      lastLookup = { lat: latitude, lon: longitude, result: null };
+      return null;
+    }
+    let start = 0;
+    if (uniformCompatible && covering.length > 1 && (!probeFine || fineProbes >= MAX_FINE_PROBES)) {
+      while (start < covering.length - 1) {
+        const id = covering[start].id;
+        if ((loadedCount.get(id) ?? 0) > 0 || failedSources.has(id)) break;
+        start++;
+      }
+    }
+    let missed = null, skipped = start > 0 ? covering[0] : null;
+    let nx, ny, skippedKey;
+    for (let i = start; i < covering.length; i++) {
+      const candidate = covering[i];
+      if (nx === undefined) {
+        nx = (longitude + 180) / 360;
+        ny = (1 - Math.asinh(Math.tan(latitude * rad)) / Math.PI) / 2;
+      }
+      const width = 256 * 2 ** candidate.zoom;
+      const fx = nx * width, fy = ny * width;
+      const px = Math.floor(fx), py = Math.floor(fy);
+      const tx = Math.floor(fx / 256), ty = Math.floor(fy / 256);
+      const key = tileKey(candidate, tx, ty);
+      const cell = probeFine ? undefined : cellId(candidate, px, py);
+      if (missing.has(key)) {
+        if (!missed) missed = { source: candidate, tx, ty };
+        continue;
+      }
+      const selectedReference = selected && candidate !== selected ? selected : null;
+      const reference = skipped ?? missed?.source ?? selectedReference ?? finerReferenceFor(candidate, latitude, longitude);
+      if (reference && !compatible(reference, candidate)) {
+        return { source: candidate, key, cell, loaded: false, failed: false, blocked: true,
+          provisionalFrom: skipped ?? undefined, reference, value: undefined };
+      }
+      const coverageRef = reference && reference.spacingM < candidate.spacingM ? reference : null;
+      const fallbackFrom = missed?.source ?? coverageRef;
+      const fallbackReason = missed ? "missing" : fallbackFrom ? "coverage" : null;
+      const cells = tiles.get(key);
+      if (cells === undefined) {
+        const coarsest = i === covering.length - 1;
+        const probe = coarsest || (probeFine && fineProbes < MAX_FINE_PROBES);
+        if (enqueue && probe) {
+          if (!needed.has(key) && !requests.has(key)) fineProbes++;
+          needed.add(key);
+        }
+        if (probeFine && probe) {
+          const provisional = provisionalAt(covering, i, latitude, longitude, missed);
+          if (provisional) return provisional;
+          return { source: candidate, key, cell, loaded: false, failed: false, blocked: false,
+            fallbackFrom, fallbackReason, value: undefined };
+        }
+        if (!skipped) {
+          skipped = candidate;
+          skippedKey = key;
+        }
+        if (!coarsest) continue;
+        return { source: candidate, key, cell, loaded: false, failed: false, blocked: false,
+          provisionalFrom: skipped === candidate ? undefined : skipped,
+          fallbackFrom: missed?.source ?? null, fallbackReason: missed ? "missing" : null, value: undefined };
+      }
+      if (cells === null) {
+        return { source: candidate, key, cell, loaded: true, failed: true, blocked: false,
+          temporary: true, fallbackFrom: null, fallbackReason: null, value: undefined };
+      }
+      if (skipped) {
+        if (skippedKey === undefined) {
+          const [sfx, sfy] = pixel(latitude, longitude, skipped.zoom);
+          skippedKey = tileKey(skipped, Math.floor(sfx / 256), Math.floor(sfy / 256));
+        }
+        return { source: candidate, key, cell, loaded: true, failed: false, blocked: false,
+          provisional: true, provisionalFrom: skipped, provisionalKey: skippedKey, fallbackFrom: null, fallbackReason: null,
+          value: cells[(py & 255) * 256 + (px & 255)] };
+      }
+      return { source: candidate, key, cell, loaded: true, failed: false, blocked: false,
+        fallbackFrom, fallbackReason, value: cells[(py & 255) * 256 + (px & 255)] };
+    }
+    return null;
+  }
+
+  function finerReferenceFor(candidate, latitude, longitude) {
+    if (uniformCoverage) return null;
+    return providerSources.find(source => source !== candidate &&
+      source.spacingM < candidate.spacingM && !covers(source, latitude, longitude)) ?? null;
+  }
+
+  const height = (latitude, longitude, alongRay = false) => {
+    const found = sourceFor(latitude, longitude, { enqueue: true, probeFine: true });
+    if (!found) return undefined;
+    if (found.blocked) {
+      if (found.reference) recordBlocked(found.reference, found.source, latitude, longitude);
+      if (found.provisionalFrom) {
+        if (found.provisionalKey && missing.has(found.provisionalKey) && Number.isFinite(found.value)) {
+          clearProvisionalTile(found.provisionalKey);
+          recordFallback({ source: found.source, fallbackFrom: found.provisionalFrom, fallbackReason: "missing" }, latitude, longitude);
+        } else {
+          height.provisionalCount++;
+          recordProvisional(found.provisionalFrom, found.source, latitude, longitude, found.provisionalKey);
+        }
+      }
+      return undefined;
+    }
+    if (found.provisional && found.provisionalFrom) {
+      if (found.provisionalKey && missing.has(found.provisionalKey)) {
+        if (Number.isFinite(found.value)) {
+          clearProvisionalTile(found.provisionalKey);
+          recordFallback({ source: found.source, fallbackFrom: found.provisionalFrom, fallbackReason: "missing" }, latitude, longitude);
+        }
+      } else {
+        height.provisionalCount++;
+        recordProvisional(found.provisionalFrom, found.source, latitude, longitude, found.provisionalKey);
+      }
+    }
+    if (found.loaded && !found.failed && !found.provisional && found.fallbackFrom && Number.isFinite(found.value)) {
+      recordFallback(found, latitude, longitude);
+    }
+    return found.value;
   };
-  height.cellSource = (latitude, longitude) => {
-    const found = sourceFor(latitude, longitude);
+  height.provisionalCount = 0;
+  Object.defineProperty(height, "notice", { get: noticeText, enumerable: true });
+
+  function existingAt(latitude, longitude) {
+    if (!provider) return null;
+    const covering = coveringAt(latitude, longitude);
+    let skipped = null;
+    for (const candidate of covering) {
+      const [px, py] = pixel(latitude, longitude, candidate.zoom);
+      const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+      const key = tileKey(candidate, tx, ty);
+      if (missing.has(key) || !tiles.has(key)) {
+        if (!skipped) skipped = candidate;
+        continue;
+      }
+      const selectedReference = selected && candidate !== selected ? selected : null;
+      const reference = skipped ?? selectedReference ?? finerReference(candidate, latitude, longitude, null);
+      if (reference && !compatible(reference, candidate)) return null;
+      const cells = tiles.get(key);
+      if (cells === null) return { source: candidate, failed: true, value: undefined };
+      return { source: candidate, value: cells[(py & 255) * 256 + (px & 255)] };
+    }
+    return null;
+  }
+
+  height.existing = (latitude, longitude) => existingAt(latitude, longitude)?.value;
+  height.existingSource = (latitude, longitude) => {
+    const found = existingAt(latitude, longitude);
     return found && !found.failed ? summary(found.source) : undefined;
   };
+  height.existingCellAt = (latitude, longitude) => {
+    const found = existingAt(latitude, longitude);
+    if (!found || found.failed) return undefined;
+    const [px, py] = pixel(latitude, longitude, found.source.zoom);
+    return cellId(found.source, px, py);
+  };
+  height.cellAt = (latitude, longitude) => sourceFor(latitude, longitude, { enqueue: false, probeFine: false })?.cell;
+  height.sourceLabel = (latitude, longitude) => {
+    const found = sourceFor(latitude, longitude, { enqueue: false, probeFine: false });
+    return found && !found.failed && !found.blocked ? found.source.name : undefined;
+  };
+  height.cellSource = (latitude, longitude) => {
+    const found = sourceFor(latitude, longitude, { enqueue: false, probeFine: false });
+    return found && !found.failed && !found.blocked ? summary(found.source) : undefined;
+  };
+
+  async function processTile(key, tileSource, x, y) {
+    const result = await readOnlineTile(tileSource, x, y, { signal, edition });
+    if (result.status === "ok") {
+      tiles.set(key, result.cells);
+      loadedCount.set(tileSource.id, (loadedCount.get(tileSource.id) ?? 0) + 1);
+      clearProvisionalTile(key);
+      if (result.partial) issues.add("일부 셀 자료 없음");
+    } else if (result.status === "missing") {
+      missing.add(key);
+      missingBySource.set(tileSource.id, (missingBySource.get(tileSource.id) ?? 0) + 1);
+      tiles.delete(key);
+      clearProvisionalTile(key);
+    } else {
+      tiles.set(key, null);
+      failedSources.add(tileSource.id);
+      clearProvisionalTile(key);
+      issues.add(result.reason ?? "요청 실패");
+      retry = true;
+    }
+    sync();
+  }
+
   height.load = () => {
     if (!needed.size || signal?.aborted) return;
-    const pending = [];
-    for (const key of Array.from(needed)) {
+    const keys = [];
+    for (const key of needed) {
       needed.delete(key);
-      if (tiles.has(key) || missing.has(key)) continue;
-      if (requests.has(key)) { pending.push(requests.get(key)); continue; }
-      const { sourceId: id, x, y, zoom: z } = parseTileKey(key);
-      const tileSource = chainById.get(id);
-      if (!tileSource) continue;
-      const promise = readOnlineTile(tileSource, x, y, { signal, edition }).then(result => {
-        if (result.status === "ok") {
-          tiles.set(key, result.cells);
-          if (result.partial) issues.add("일부 셀 자료 없음");
-        } else if (result.status === "missing") {
-          missing.add(key);
-          tiles.delete(key);
-          const index = chain.indexOf(tileSource);
-          const next = chain[index + 1];
-          if (next && compatible(tileSource, next)) {
-            if (!fallback || fallback.reason === "coverage") {
-              fallback = { from: tileSource, to: next, reason: "missing", section: tileBoundsText(x, y, z) };
-              issues.add(fallbackText(fallback));
-            }
-            status = "fallback";
-            enqueueBounds(needed, next, tileBounds(x, y, z));
-          } else if (!next) {
-            issues.add(result.reason ?? "자료 없음");
-            if (status === "selected") status = "missing";
-          }
-        } else {
-          tiles.set(key, null);
-          issues.add(result.reason ?? "요청 실패");
-          retry = true;
-          if (status === "selected") status = "temporary";
-        }
-        requests.delete(key);
-        sync();
-      });
-      requests.set(key, promise);
-      pending.push(promise);
+      if (!tiles.has(key) && !missing.has(key)) keys.push(key);
     }
-    if (!pending.length) return;
-    return Promise.all(pending).then(() => {
+    if (!keys.length) return;
+    let cursor = 0, firstError, rejected = false;
+    async function worker() {
+      while (cursor < keys.length) {
+        if (signal?.aborted) return;
+        const key = keys[cursor++];
+        if (tiles.has(key) || missing.has(key)) continue;
+        if (requests.has(key)) { await requests.get(key).catch(() => {}); continue; }
+        const tileSource = providerSources[Math.floor(key / 2 ** 46) - 1];
+        if (!tileSource) continue;
+        const tileIndex = key % 2 ** 46;
+        const size = 2 ** tileSource.zoom;
+        const x = tileIndex % size, y = Math.floor(tileIndex / size);
+        const promise = processTile(key, tileSource, x, y);
+        requests.set(key, promise);
+        try {
+          await promise;
+        } catch (error) {
+          if (!rejected) firstError = error;
+          rejected = true;
+        } finally {
+          requests.delete(key);
+        }
+      }
+    }
+    const workers = Array.from({ length: Math.min(MAX_ONLINE_WORKERS, keys.length) }, () => worker);
+    const run = loadQueue.then(async () => {
+      try {
+        await Promise.allSettled(workers.map(start => start()));
+      } finally {
+        loads++;
+      }
+      if (rejected) throw firstError;
       sync();
       height.onLoad?.();
       return true;
     });
+    loadQueue = run.catch(() => {});
+    return run;
   };
 
   async function select() {
@@ -375,28 +792,28 @@ export async function terrain(lat, lon, {
       }
       return;
     }
-    group = groups[0];
-    chain = group.chain;
-    for (const candidate of chain) chainById.set(candidate.id, candidate);
-    const coverage = coverageFallback(group.provider, chain[0]);
-    if (coverage.incompatible) {
-      status = "incompatible";
-      issues.add(`${coverage.incompatible.name} ${spacingText(coverage.incompatible)} 기준·구분 불일치로 대체 보류`);
-      chain = [];
+    provider = groups[0].provider;
+    providerSources = (provider.sources ?? [])
+      .filter(source => !source.provider || source.provider === provider.id)
+      .filter(completeSource)
+      .map(source => normalize(source, provider))
+      .sort((a, b) => a.spacingM - b.spacingM);
+    sourceIndex = new Map(providerSources.map((source, index) => [source, index]));
+    uniformCoverage = providerSources.length > 0 && providerSources.every(source => source.coverage === providerSources[0].coverage);
+    uniformCompatible = uniformCoverage && providerSources.every((source, i) =>
+      i === 0 || compatible(providerSources[i - 1], source));
+    const covering = coveringAt(lat, lon);
+    if (!covering.length) {
+      status = "unsupported";
+      issues.add("지원 구역 밖");
       return;
     }
-    if (coverage.fallback) {
-      fallback = coverage.fallback;
-      status = "fallback";
-      issues.add(fallbackText(fallback));
-    }
-    for (let i = 0; i < chain.length; i++) {
-      const candidate = chain[i];
-      if (i > 0 && !compatible(chain[i - 1], candidate)) {
+    let missed = null;
+    for (const candidate of covering) {
+      const reference = finerReference(candidate, lat, lon, missed);
+      if (reference && !compatible(reference, candidate)) {
         status = "incompatible";
-        issues.add(`${chain[i - 1].name} → ${candidate.name} 수직 기준·지면 구분 불일치로 대체 보류`);
-        chain = [];
-        selected = null;
+        recordBlocked(reference, candidate, lat, lon);
         return;
       }
       const [px, py] = pixel(lat, lon, candidate.zoom);
@@ -406,26 +823,28 @@ export async function terrain(lat, lon, {
       signal?.throwIfAborted();
       if (result.status === "ok") {
         tiles.set(key, result.cells);
+        loadedCount.set(candidate.id, (loadedCount.get(candidate.id) ?? 0) + 1);
         if (result.partial) issues.add("일부 셀 자료 없음");
         selected = candidate;
-        if (i > 0) {
-          fallback = { from: chain[0], to: candidate, reason: "missing", section: tileBoundsText(tx, ty, candidate.zoom) };
+        const cellValue = result.cells[(py & 255) * 256 + (px & 255)];
+        if (reference && Number.isFinite(cellValue)) {
+          recordFallback({ source: candidate, fallbackFrom: reference, fallbackReason: missed ? "missing" : "coverage" }, lat, lon);
           status = "fallback";
-          issues.add(fallbackText(fallback));
-          chain = chain.slice(i);
         }
         return;
       }
       if (result.status === "missing") {
         missing.add(key);
-        if (i === chain.length - 1) {
+        missingBySource.set(candidate.id, (missingBySource.get(candidate.id) ?? 0) + 1);
+        if (!missed) missed = { source: candidate, tx, ty };
+        if (candidate === covering.at(-1)) {
           status = "missing";
           issues.add(result.reason ?? "자료 없음");
-          chain = [];
         }
         continue;
       }
       tiles.set(key, null);
+      failedSources.add(candidate.id);
       issues.add(result.reason ?? "요청 실패");
       retry = true;
       status = "temporary";
@@ -447,6 +866,18 @@ export async function terrain(lat, lon, {
   sync();
   await select();
   signal?.throwIfAborted();
+  if (providerSources.length) {
+    const farSource = providerSources.at(-1);
+    const baseSource = selected ?? providerSources[0];
+    if (compatible(baseSource, farSource)) {
+      height.far = farHeight(farSource);
+    } else {
+      const unknownFar = () => undefined;
+      unknownFar.zoom = farSource.zoom;
+      unknownFar.cellAt = () => undefined;
+      height.far = unknownFar;
+    }
+  }
   prefetch();
   sync();
   while (needed.size) {
@@ -567,6 +998,12 @@ function* sightPoints(cuts, lowest, grid) {
   }
 }
 
+function* pointsBeyond(points, fromM) {
+  for (const [m, inside] of points) {
+    if (inside > fromM) yield [Math.max(m, fromM), inside];
+  }
+}
+
 // 사진의 깊이 보간은 가림 판정과 달리 등간격 표고 표본 사이의 경사를 사용한다.
 function* depthPoints(limit) {
   const end = limit - 0.01;
@@ -597,7 +1034,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   const end = limit - (site.height.cellAt ? 1e-6 : 0.01);
   const trace = previous ?? { state: "통과", lastM: end, clearanceM: Infinity, sameCellM: Infinity };
   const slope = Math.tan(alt * rad);
-  let checkedM = 0;
+  let checkedM = site.fromM ?? 0;
   const lowest = -earth * Math.atan(slope);
   function check(m, h, cell, source) {
     const a = m / earth;
@@ -634,7 +1071,10 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   }
   if (site.height.wordAt && (!points || points === "depth")) {
     let flags = 0;
+    const { fromM = 0 } = site;
     walkCells(site, az, end, (start, stop, x, y, cell) => {
+      if (stop <= fromM) return;
+      start = Math.max(start, fromM);
       const word = site.height.wordAt(x, y);
       flags |= word & 255;
       const m = points === "depth" ? (start + stop) / 2 : Math.max(start, Math.min(stop, lowest));
@@ -652,6 +1092,7 @@ export function sight(site, az, alt, limit, checkTargetCell, errorM = site.error
   } else {
     const { cellAt, zoom } = site.height;
     points ??= sightPoints(crossings(phi, site.lon, bearing, end, cellAt, zoom), lowest, cellAt);
+    if (site.fromM) points = pointsBeyond(points, site.fromM);
     for (const [m, inside] of points) {
       const { lat, lon } = rayPosition(site, bearing, inside / earth);
       const cell = checkTargetCell && site.targetCell != null ? cellAt(lat, lon) : null;
@@ -697,6 +1138,38 @@ export function surveyNeighbors(index, spacing) {
 
 export const skyLimit = site => Math.max(15000, site.distance + 2000);
 
+// 일본 표고 자료의 최고점(후지산 검봉). 시선이 이보다 높아지면 더 먼 지형은 가릴 수 없다.
+const highestM = 3776;
+
+// 기본 범위보다 짧아지지 않는다. 해수면 아래로 내려가는 시선은 해수면에 닿는 곳에서 끝낸다.
+export function farLimit(site, altitude) {
+  const h = altitude * rad;
+  const nearest = (earth + site.eye) * Math.cos(h);
+  const angle = h < 0 && nearest < earth - 1 ? -h - Math.acos(nearest / earth)
+    : Math.acos(Math.min(1, nearest / (earth + highestM))) - h;
+  return Math.max(skyLimit(site), earth * angle);
+}
+
+// 늘린 구간만 보는 촬영지. 온라인에서는 1 km 타일 수백 장 대신 같은 공급처의 성긴 자료를 쓴다.
+const beyond = site => ({ ...site, height: site.height.far ?? site.height, fromM: skyLimit(site) });
+
+// 기본 범위를 통과한 시선만 이어서 검사한다. 늘린 구간의 결측은 far에 따로 남긴다.
+function extendSight(site, trace, rays) {
+  if (trace.state !== "통과" || site.buildingTrace) return { trace };
+  const extended = { ...trace };
+  for (const [az, alt] of rays) {
+    const limit = farLimit(site, alt);
+    if (limit > skyLimit(site)) sight(beyond(site), az, alt, limit, false, site.errorM, extended);
+  }
+  if (extended.state === "자료 부족") return { trace, far: extended };
+  if (extended.state === "통과") extended.lastM = farLimit(site, rays[0][1]);
+  return { trace: extended };
+}
+
+export function centerTrace(site, az, alt, checkTargetCell) {
+  return extendSight(site, sight(site, az, alt, skyLimit(site), checkTargetCell), [[az, alt]]);
+}
+
 // 표본 사이의 진입과 이탈을 모두 남긴다. 지도에서 지정한 실제 지점은
 // 30 m 격자에 맞추지 않고 그 거리에서 시선과 만나는 표본으로 넣는다.
 export function terrainDepths(site, { az, alt }, point) {
@@ -728,28 +1201,81 @@ export function terrainDepths(site, { az, alt }, point) {
   return { samples, hits, missing };
 }
 
-// 천체 중심 검사와 같은 거리·간격에서 가장 높은 고도각을 찾는다.
-export function ridge(site, az) {
-  if (site.height.wordAt) {
-    let missing = false, peak, slope = -Infinity;
-    const eye = earth + site.eye;
-    walkCells(site, az, skyLimit(site), (start, stop, x, y) => {
-      const word = site.height.wordAt(x, y);
-      const h = meters(word);
-      if (h === undefined) { missing = true; return; }
-      // 눈높이 아래의 셀은 끝점 또는 접선에서 고도각 최대
-      if (h <= site.eye && slope >= 0) return;
-      const angle = h > site.eye ? start / earth :
-        Math.max(start / earth, Math.min(stop / earth, Math.acos((earth + h) / eye)));
-      const value = (Math.cos(angle) - eye / (earth + h)) / Math.sin(angle);
-      if (value > slope) {
-        slope = value;
-        peak = { inside: (start + stop) / (2 * earth), h, source: sources[word & 255] };
+// 천체가 낮아져 한계만 늘어날 때 같은 촬영지의 가까운 능선을 다시 계산하지 않는다.
+const nearRidges = new WeakMap();
+
+// 천체 중심 검사와 같은 거리까지 가장 높은 고도각을 찾는다. far는 늘린 구간의 결측이다.
+export function ridge(site, az, limitM = skyLimit(site)) {
+  if (!nearRidges.has(site)) nearRidges.set(site, new Map());
+  const known = nearRidges.get(site);
+  const before = site.height.provisionalCount ?? 0;
+  const near = known.get(az) ?? nearRidge(site, az);
+  // 읽지 않은 타일이나 잠정 높이로 끝난 결과는 다음에 다시 검사
+  if (!near.missing && (site.height.provisionalCount ?? 0) === before) known.set(az, near);
+  if (limitM <= skyLimit(site)) return near;
+  const line = cellRidge(beyond(site), az, limitM, near.edges.length ? Math.tan(near.edges[0] * rad) : undefined);
+  return { ...near, ...(line.edges.length && line), missing: near.missing, far: line.missing };
+}
+
+// 셀마다 시선 기울기를 비교한다. 늘린 구간은 최고봉도 이미 찾은 능선을 넘지 못하는 거리에서 끝낸다.
+function cellRidge(site, az, to, slope = -Infinity) {
+  const { height, fromM = 0 } = site;
+  let missing = false, peak;
+  const eye = earth + site.eye;
+  const rise = (angle, h) => (Math.cos(angle) - eye / (earth + h)) / Math.sin(angle);
+  walkCells(site, az, to, (start, stop, x, y) => {
+    if (stop <= fromM) return;
+    if (fromM && rise(start / earth, highestM) <= slope) return false;
+    const word = height.wordAt?.(x, y);
+    let h = height.valueAt ? height.valueAt(x, y) : meters(word);
+    if (!height.wordAt && !height.valueAt) {
+      const { lat, lon } = rayPosition(site, az * rad, (start + stop) / (2 * earth));
+      h = height(lat, lon, true);
+    }
+    if (!Number.isFinite(h)) {
+      missing = true;
+      return fromM && height.absent?.() ? false : undefined;
+    }
+    // 눈높이 아래의 셀은 끝점 또는 접선에서 고도각 최대
+    if (h <= site.eye && slope >= 0) return;
+    const angle = h > site.eye ? start / earth :
+      Math.max(start / earth, Math.min(stop / earth, Math.acos((earth + h) / eye)));
+    const value = rise(angle, h);
+    if (value > slope) {
+      slope = value;
+      peak = { inside: (start + stop) / (2 * earth), h, source: sources[word & 255] };
+    }
+  }, height.zoom ?? 11);
+  if (!peak) return { missing, edges: [] };
+  const { lat, lon } = rayPosition(site, az * rad, peak.inside);
+  return { missing, edges: [Math.atan(slope) / rad], point: [lat, lon, peak.h], source: peak.source };
+}
+
+function nearRidge(site, az) {
+  if (site.height.wordAt) return cellRidge(site, az, skyLimit(site));
+  if (site.height.selection && !site.fromM && !site.buildingTrace) {
+    const bearing = az * rad;
+    const cuts = crossings(site.lat * rad, site.lon, bearing, skyLimit(site) - 1e-6, true, site.height.zoom);
+    let start = 0, alt = -90, peak, peakHeight, missing = false;
+    for (const stop of cuts) {
+      if (stop - start < 1e-6) continue;
+      // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
+      const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
+      const height = site.height(lat, lon, true);
+      if (!Number.isFinite(height)) missing = true;
+      else {
+        const angle = elevation(start / earth, height, site.eye);
+        if (angle > alt) {
+          alt = angle;
+          peak = start;
+          peakHeight = height;
+        }
       }
-    });
-    if (!peak) return { missing, edges: [] };
-    const { lat, lon } = rayPosition(site, az * rad, peak.inside);
-    return { missing, edges: [Math.atan(slope) / rad], point: [lat, lon, peak.h], source: peak.source };
+      start = stop;
+    }
+    if (peak === undefined) return { missing, edges: [] };
+    const { lat, lon } = rayPosition(site, bearing, peak / earth);
+    return { missing, edges: [alt], point: [lat, lon, peakHeight] };
   }
   const samples = [];
   const trace = sight(site, az, 0, skyLimit(site), false, undefined, undefined, samples);
@@ -766,10 +1292,11 @@ export function ridge(site, az) {
 }
 
 // 상세 검사만 표본을 보관한다. 구도 불일치나 전경 가림도 천체 중심 검사를 막지 않는다.
-export function sightSections(site, target, contact = false, limitM = skyLimit(site)) {
+export function sightSections(site, target, contact = false, limitM = farLimit(site, target.altitude)) {
   function section(az, alt, limit, checkTargetCell) {
     const samples = [{ m: 0, height: site.ground, line: site.eye }];
-    const trace = sight({ ...site }, az, alt, limit, checkTargetCell, undefined, undefined, samples);
+    const trace = sight({ ...site }, az, alt, Math.min(limit, skyLimit(site)), checkTargetCell, undefined, undefined, samples);
+    if (limit > skyLimit(site)) sight(beyond(site), az, alt, limit, false, undefined, trace, samples);
     const blocks = [];
     const gaps = [];
     let active;
@@ -789,7 +1316,7 @@ export function sightSections(site, target, contact = false, limitM = skyLimit(s
     }
     const entry = blocks[0]?.entry;
     const first = gaps.length && gaps[0].m < entry?.m ? undefined : entry;
-    return { az, limit, samples, blocks, gaps, first, trace };
+    return { az, limit, basicM: skyLimit(site), samples, blocks, gaps, first, trace };
   }
   const front = section(site.terrainAz ?? site.az, site.terrainAlt ?? site.alt, site.distance, true);
   if (site.trace?.shapeBlock) front.shapeBlock = site.trace.shapeBlock;
@@ -1166,7 +1693,9 @@ export function alignment(plan, site, date, position, columns = []) {
   // 타원 전체 모드는 화각 검사 후 중심선과 윤곽을 함께 처리한다.
   const contact = moon && plan.moonCriterion === "lower";
   const rays = moon && outline ? [-1, -0.5, 0, 0.5, 1] : contact ? [0] : [];
+  const inspected = [];
   function inspect(az, alt, trace) {
+    inspected.push([az, alt]);
     if (site.height.fujiRay) {
       const ray = site.height.fujiRay(site, az, alt, limit);
       const previous = result.fujiBuilding;
@@ -1183,16 +1712,17 @@ export function alignment(plan, site, date, position, columns = []) {
   const state = contact ? target.gap ? "아래 간격 일치" : "아래 접촉" : overlap ? "전경 겹침" : "일치";
   const excluded = result.phaseExcluded || plan.brightOnly && result.brightContact === false;
   if (site.scene) return excluded ? result : { ...result, state, error };
-  const { trace } = sky;
   for (const t of rays) {
     const az = t === 0 ? azimuth : azimuth + t * radius / Math.cos(h);
     const alt = altitude - radius * Math.sqrt(1 - t * t);
-    inspect(az, alt, trace);
+    inspect(az, alt, sky.trace);
   }
-  if (result.fujiBuilding?.hit) return { ...result, state: "천체 가림", trace };
+  if (result.fujiBuilding?.hit) return { ...result, state: "천체 가림", trace: sky.trace };
+  const { trace, far } = extendSight(site, sky.trace, inspected);
   if (trace.state !== "통과") {
     return { ...result, state: trace.state === "가림" ? "천체 가림" : trace.state, trace };
   }
   if (result.fujiBuilding?.state === "자료 부족") return { ...result, state: "자료 부족", trace };
-  return excluded ? { ...result, skyTrace: trace } : { ...result, skyTrace: trace, state, error };
+  if (excluded) return { ...result, skyTrace: trace, far };
+  return { ...result, skyTrace: trace, far, state: state + (far ? " · 원거리 미확인" : ""), error };
 }

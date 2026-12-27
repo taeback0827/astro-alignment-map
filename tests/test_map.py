@@ -25,7 +25,7 @@ def dem_tile(cells):
     return "\n".join(",".join(cells[i:i + 256]) for i in range(0, len(cells), 256))
 
 
-def gsi_png(height):
+def gsi_png(height: float) -> bytes:
     value = round(height * 100) if height >= 0 else 0x1000000 + round(height * 100)
     rgb = bytes([value >> 16 & 255, value >> 8 & 255, value & 255])
     raw = b"".join(b"\x00" + rgb * 256 for _ in range(256))
@@ -48,7 +48,7 @@ class StaticFiles(SimpleHTTPRequestHandler):
         pass
 
 
-class MapTests(unittest.TestCase):
+class BrowserCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         server = ThreadingHTTPServer(("127.0.0.1", 0), StaticFiles)
@@ -70,6 +70,20 @@ class MapTests(unittest.TestCase):
         self.addCleanup(self.context.close)
         self.context.route("**/*", self.intercept)
         self.page = self.context.new_page()
+        self.page.add_init_script("""
+            (() => {
+                const native = window.fetch;
+                window.fetch = (input, init) => {
+                    const url = typeof input === "string" ? input : input?.url ?? "";
+                    if (!window.__dem5aReal &&
+                        url.startsWith("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/"))
+                        return Promise.resolve(new Response(null, {
+                            status: 404, headers: {"Access-Control-Allow-Origin": "*"},
+                        }));
+                    return native.call(window, input, init);
+                };
+            })();
+        """)
         self.page.set_default_timeout(6000)
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.on("response", self.check_response)
@@ -120,6 +134,8 @@ class MapTests(unittest.TestCase):
         self.q("#minute").fill(str(value))
         expect(self.q("output[for=minute]")).to_have_text(f"20:{value}")
 
+
+class MapTests(BrowserCase):
     def test_lake_ready_before_unrelated_image(self):
         pending = []
         self.page.route("**/pending.png", lambda route: pending.append(route))
@@ -1658,7 +1674,7 @@ class MapTests(unittest.TestCase):
         expect(self.q("#pinText")).to_contain_text("현재 구도 밖")
         expect(self.q("#estimate")).to_have_attribute("aria-pressed", "true")
         expect(self.q("#sampleInfo")).to_be_empty()
-        expect(self.q("#terrain")).to_be_hidden()
+        expect(self.q("#terrain")).to_be_visible()
         expect(self.q("#survey")).to_be_hidden()
         expect(self.q("#geo .sample")).to_have_count(0)
         self.q("#forecasts button").first.click()
@@ -1765,6 +1781,8 @@ class MapTests(unittest.TestCase):
         expect(self.q("#summary")).to_contain_text("300 mm", timeout=READY_MS)
         expect(self.q("#summary")).to_contain_text("UTC+9")
         expect(self.q("#summary")).not_to_contain_text("Asia/Tokyo")
+        # 지형 요청이 끝난 뒤에 화면을 떠나야 중단된 요청이 다음 화면 검사에 남지 않는다.
+        self.map_ready()
         self.q('nav a[href="./"]').click()
         expect(self.q(".find")).to_contain_text("이어가기")
         self.q(".find").click()
@@ -1970,6 +1988,7 @@ class MapTests(unittest.TestCase):
         status = self.q("#fieldStatus")
         expect(status).to_contain_text("서쪽 12.0 m")
         expect(status).to_contain_text("중심 일치(기하) · 중심 통과(지형·가림)")
+        expect(status).to_contain_text("5 m → 약 60 m")
         expect(status).to_contain_text("정확도 반경 20.0 m · 주변 9곳")
         expect(status).to_contain_text("전경 가림")
         expect(status).to_contain_text("전체의 일치 여부는 미확인")
@@ -3147,6 +3166,8 @@ class MapTests(unittest.TestCase):
         self.q("#minute").fill("880")
         self.q("#all").click()
         self.q('[aria-label^="촬영 표본 39 "]').click()
+        expect(self.q("#sampleList option:checked")).to_contain_text("39번 · 일치")
+        expect(self.q('[aria-label^="촬영 표본 39 "]')).to_have_attribute("aria-current", "true")
         expect(self.q("#location")).to_contain_text("일치")
         expect(self.q("#cell")).to_be_hidden(timeout=15000)
         expect(self.q("#windows")).to_contain_text("최적 14:40")
@@ -3630,6 +3651,7 @@ class MapTests(unittest.TestCase):
 
     def test_ridge_edit_and_restore(self):
         tile = FLAT_DEM
+        self.page.add_init_script("window.__dem5aReal = true")
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda route: route.fulfill(body=tile, content_type="text/plain",
                                                    headers={"Access-Control-Allow-Origin": "*"}))
@@ -3650,7 +3672,20 @@ class MapTests(unittest.TestCase):
         area.click(position={"x": 450, "y": 60})
         self.assertNotEqual(self.page.evaluate(shape), before)
         self.q("#undo").click()
-        self.page.reload()
+        pending = []
+        pattern = "**/dem5a_png/**"
+        self.page.route(pattern, lambda route: pending.append(route))
+        try:
+            with self.page.expect_request(pattern):
+                self.page.reload()
+            self.assertTrue(self.q("#geometry").is_disabled())
+            self.assertTrue(self.q("#sample").is_disabled())
+        finally:
+            self.page.unroute(pattern)
+            for route in pending:
+                route.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"})
+        expect(self.q("#drawing")).to_be_visible()
+        expect(self.q("#geometry")).to_be_enabled()
         expect(self.q("#geometry")).to_have_value("line")
         self.assertEqual(self.page.evaluate(shape), before)
         self.q("#geometry").select_option("point")
@@ -3874,6 +3909,63 @@ class MapTests(unittest.TestCase):
         expect(self.q("#areaHint")).to_contain_text("-180~180°")
         expect(sites).to_have_count(0)
         expect(self.q("#geo .survey-area")).to_have_count(0)
+
+    def test_keyboard_second_photo_cancel_at_double_text(self):
+        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
+                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.settings()
+        self.open_map("fuji.html")
+        self.page.add_style_tag(content="html { font-size: 200%; filter: grayscale(1) }")
+        key = self.page.keyboard.press
+        clock = self.q("#minute-offset")
+        clock.press("ControlOrMeta+a")
+        self.page.keyboard.type("41")
+        key("Enter")
+        expect(self.q("#minute")).to_have_value("41")
+        dots = self.q("#grid button")
+        dots.first.press("ArrowDown")
+        for _ in range(6):
+            key("ArrowRight")
+        key("Enter")
+        expect(self.q("#sampleList option:checked")).to_contain_text("18번 · 일치")
+        self.q("#add-site").press("Enter")
+        self.q("#sampleList").press("ArrowDown")
+        expect(dots.nth(18)).to_have_attribute("aria-pressed", "true")
+        expect(self.q("#sampleInfo")).to_contain_text("고정 2행 8열")
+        self.q("#add-site").press("Enter")
+        before = self.page.evaluate("localStorage.shootingPlan")
+        pins = self.q("#saved-sites").inner_text()
+        expect(self.q("#open-compare")).to_be_focused()
+        key("Enter")
+        self.q("#compare-minute").press("ArrowRight")
+        expect(self.q("#compare-minute-offset")).to_have_value("42")
+        self.q("#compare-minute-back").press("Enter")
+        expect(self.q("#compare-minute")).to_have_value("41")
+        self.q(".placement select").first.press("ArrowDown")
+        expect(self.q("#views h3").last).to_contain_text("편집 기준")
+        self.q(".placement [name=action]").press("ArrowDown")
+        self.q("#pickX").press("ArrowUp")
+        expect(self.q("#pickX")).to_have_value("51")
+        self.q("#pickPoint").press("Enter")
+        expect(self.q("#views article").last.locator(".pick-marker")).to_be_visible()
+        self.q('.placement [aria-label="오른쪽"]').press("Space")
+        expect(self.q(".placement [name=x]")).to_have_value("0.01")
+        for selector in ("#comparison", ".comparison-details", ".placement", "#samplePicker", "#grid"):
+            self.assertTrue(self.q(selector).evaluate("el => el.scrollWidth <= el.clientWidth + 1"), selector)
+        self.q(".placement [name=cancel]").press("Enter")
+        expect(self.q("#open-compare")).to_be_focused()
+        for state in ("true", "false"):
+            self.q("button.night").press("Enter")
+            expect(self.q("button.night")).to_have_attribute("aria-pressed", state)
+            expect(dots.nth(18)).to_have_attribute("aria-pressed", "true")
+            expect(self.q("#minute")).to_have_value("41")
+            self.assertEqual(self.q("#saved-sites").inner_text(), pins)
+            self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), before)
+        self.q("#open-compare").press("Enter")
+        expect(self.q(".placement [name=x]")).to_have_value("0")
+        key("Escape")
+        expect(self.q("#open-compare")).to_be_focused()
 
     def test_photo_moon_draft(self):
         tile = FLAT_DEM
@@ -4164,9 +4256,26 @@ class MapTests(unittest.TestCase):
         self.q("#runSurvey").click()
         expect(samples.nth(38)).to_have_attribute("title", re.compile("35.350000, 138.850000"))
 
+    def test_mountain_plan_outside_fuji_reaches_unsupported_terrain(self):
+        self.settings()
+        self.q("#searchMode").select_option("each")
+        self.q("#addPoint").click()
+        self.q("[name=latitude]").fill("37.55")
+        self.q("[name=longitude]").fill("127.0")
+        self.q("#pointList input").last.check()
+        self.q("#calculate").click()
+        expect(self.q("#terrain")).to_be_visible()
+        self.q("#terrain").click()
+        self.q("#survey [name=lat]").fill("37.55")
+        self.q("#survey [name=lon]").fill("127.0")
+        self.q("#runSurvey").click()
+        expect(self.q("#sampleInfo")).to_contain_text("지원 구역 밖")
+        expect(self.q("#geo .sample")).to_have_count(0)
+
     def test_terrain_source_selection_and_failure_notices(self):
         png = gsi_png(900.0)
         seen = []
+        self.page.add_init_script("window.__dem5aReal = true")
         def dem5a(route):
             seen.append(route.request.url)
             route.fulfill(body=png, content_type="image/png", headers={"Access-Control-Allow-Origin": "*"})
@@ -4207,6 +4316,7 @@ class MapTests(unittest.TestCase):
 
     def test_fuji_online_source_selection_labels(self):
         png = gsi_png(900.0)
+        self.page.add_init_script("window.__dem5aReal = true")
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/**",
                         lambda r: r.fulfill(body=png, content_type="image/png",
                                             headers={"Access-Control-Allow-Origin": "*"}))
@@ -4406,6 +4516,7 @@ class MapTests(unittest.TestCase):
         return original, pin
 
     def test_field_photo_holdout_and_cancel(self):
+        self.page.add_init_script("window.__dem5aReal = true")
         original, _ = self.open_two_hills()
         q = self.q
         q("#fieldOpen").click()
@@ -4475,6 +4586,22 @@ class MapTests(unittest.TestCase):
         expect(q("#useDepth")).to_be_disabled()
         self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), original)
         self.assertEqual(requests, [])
+
+    def test_keyboard_hidden_foreground_from_photo(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        original, pin = self.open_two_hills()
+        self.q("#editPhoto").press("Enter")
+        self.q(".placement [name=action]").press("ArrowDown")
+        self.q("#pickPoint").press("Enter")
+        reference = self.q(".placement [name=reference]")
+        expect(reference).to_be_focused()
+        reference.press("ArrowDown")
+        reference.press("ArrowDown")
+        expect(self.q("#reference-detail")).to_contain_text("가림")
+        self.page.keyboard.press("Escape")
+        expect(self.q("#editPhoto")).to_be_focused()
+        expect(pin).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), original)
 
     def test_fuji_hidden_depth(self):
         original, pin = self.open_two_hills()
