@@ -109,7 +109,8 @@ class WorkspaceTests(BrowserCase):
         q("#packFile").set_input_files(os.environ["FUJI_PACK_ZIP"])
         expect(q("#photoSource")).to_contain_text("국토지리원 DEM", timeout=45000)
         for width, height, scale, section in [
-            (844, 390, 100, "mapBoard"), (1440, 900, 200, "fieldBoard"), (320, 640, 200, "mapBoard")
+            (844, 390, 100, "mapBoard"), (568, 320, 100, "mapBoard"),
+            (1440, 900, 200, "fieldBoard"), (320, 568, 200, "mapBoard")
         ]:
             self.page.set_viewport_size({"width": width, "height": height})
             self.page.evaluate("s => document.documentElement.style.fontSize = s", f"{scale}%")

@@ -198,9 +198,6 @@ main:has(#forecast:not([hidden])) { width: min(96%, 1580px); }
   #forecast .scrub { position: sticky; top: var(--nav-height,52px); z-index: 5; }
   #inspector { margin-top: 20px; }
 }
-@media (max-height: 540px) {
-  #forecast #geo { height: clamp(170px, 100svh - 190px, 305px); }
-}
 @media (max-width: 760px) {
   main { margin-top: 6px; }
   #forecast header { gap: 2px 8px; }
@@ -244,4 +241,20 @@ main:has(#forecast:not([hidden])) { width: min(96%, 1580px); }
 @container (max-width: 11em) {
   #forecast .scrub { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); row-gap: 4px; }
   #forecast #clock { grid-column: 1 / -1; width: 100%; }
+}
+
+/* 낮은 화면에서 지도로 돌아와도 시각과 이동 버튼을 함께 표시한다. */
+@media (max-height: 599px) {
+  #forecast #geo { height: clamp(148px, 100svh - 190px, 305px); }
+  @container (max-width: 16.5em) {
+    #forecast .sectionNav button[data-jump] { padding-block: 3px 0; }
+    #forecast #edit { padding-block: 1px; }
+    #forecast #geo { max-height: max(148px, 100svh - 285px); }
+  }
+}
+@media (max-height: 395px) and (min-width: 480px) {
+  #forecast .scrub { padding: 4px 6px; gap: 4px; }
+  #forecast .scrub button { font-size: .8125rem; padding: 2px 5px; }
+  #forecast .scrub #when { font-size: 1.125rem; }
+  #forecast #clock { order: 0; flex: 1 1 48px; min-width: 48px; }
 }
