@@ -1,4 +1,4 @@
-import { coverage, ridge, sightSections, skyLimit } from "./alignment.js";
+import { coverage, ridge, sightSections, skyEdge, skyLimit } from "./alignment.js";
 import { localPoint, roofBlocker, roofEdges } from "./roof.js";
 
 const rad = Math.PI / 180;
@@ -25,6 +25,53 @@ export function project(site, { az, alt }, focal, lens) {
   if (depth <= 0) return;
   const k = focal / depth;
   return [k * x, -k * y];
+}
+
+// 같은 지점과 렌즈로 투영한 달 위상 또는 천체 윤곽
+export function paintBody(ctx, a, r, pixel, moon, disk = new Path2D()) {
+  ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
+  ctx.lineWidth = 2;
+  let connected = false, complete = true;
+  for (let j = 0; r.ellipse !== null && j <= 120; j++) {
+    const p = pixel(skyEdge(a, r, j * Math.PI / 60));
+    if (p) {
+      if (connected) disk.lineTo(...p);
+      else disk.moveTo(...p);
+    }
+    connected = !!p;
+    complete &&= connected;
+  }
+  if (moon && complete && r.light) {
+    const { fraction, angle } = r.light;
+    ctx.save();
+    ctx.clip(disk);
+    ctx.fillStyle = fraction === 1 ? "#ffcd63" : "#293948";
+    ctx.strokeStyle = "#bfccd5";
+    ctx.fill(disk);
+    ctx.stroke(disk);
+    if (angle !== null) {
+      const arc = new Path2D(), boundary = new Path2D();
+      // 태양 방향을 +x로 놓고 반원의 x만 줄이거나 뒤집어 명암 경계를 만든다.
+      for (let j = 0; j <= 60; j++) {
+        const t = (j - 30) * Math.PI / 60;
+        const x = (1 - 2 * fraction) * Math.cos(t), y = Math.sin(t);
+        const limb = pixel(skyEdge(a, r, angle + t));
+        const terminator = pixel(skyEdge(a, r, angle + Math.atan2(y, x), Math.hypot(x, y)));
+        if (limb) arc.lineTo(...limb);
+        if (terminator) boundary.lineTo(...terminator);
+      }
+      const lit = new Path2D(arc);
+      lit.addPath(boundary);
+      ctx.fillStyle = ctx.strokeStyle = "#ffcd63";
+      ctx.fill(lit, "evenodd");
+      ctx.stroke(arc);
+      ctx.strokeStyle = "#fff8de";
+      ctx.lineWidth = 1.5;
+      ctx.stroke(boundary);
+    }
+    ctx.restore();
+  } else ctx.stroke(disk);
+  return disk;
 }
 
 // 지점이 아닌 사진 속 방향이다. 초점거리로 나눈 센서 좌표에서 비율을 적용한다.

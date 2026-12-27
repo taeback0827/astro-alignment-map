@@ -14,6 +14,7 @@
   <script type="module" src="building-regions.js"></script>
   <link rel="stylesheet" href="dates.css">
   <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="composition.css">
 </head>
 <body>
   <main>
@@ -28,6 +29,11 @@
       <h1>산·건물 촬영지 찾기</h1>
       <button type="button" class="night">야간 표시</button>
     </header>
+    <div id="tryFuji">
+      <button type="button" id="openMoonExample">다누키호에서 후지산과 달 보기</button>
+      <button type="button" id="openFujiExample">후지산과 M31 보기</button>
+      <span>내 계획을 바꾸지 않고 실제 지형과 건물 자료로 연습합니다.</span>
+    </div>
     <div class="planStorage">
     <details id="planFiles">
       <summary>촬영 계획 파일 · 내보내기와 가져오기</summary>
@@ -355,25 +361,37 @@
         </fieldset>
       </div>
       <section>
-        <h2>예상 사진</h2>
-        <div class="tools" aria-label="구도 맞추기">
-          <button type="button" id="overlap">중심 겹침</button>
-          <button type="button" id="vertical">위로 일직선</button>
+        <div class="frameHead">
+          <h2>원하는 구도</h2>
+          <span>배치 예시</span>
         </div>
-        <div id="angles"></div>
-        <fieldset>
-          <legend>화면 배치</legend>
-          <label>전경 가로 (%) · 왼쪽부터<input name="frameX" type="number" min="0" max="100" step="any" required value="50"></label>
-          <label>전경 세로 (%) · 위부터<input name="frameY" type="number" min="0" max="100" step="any" required value="50"></label>
-          <button type="button" id="placeFront" aria-pressed="false">사진에서 전경 배치</button>
-          <button type="button" id="resetFront">전경 중앙으로</button>
-        </fieldset>
-        <div id="frame" role="img" aria-label="예상 사진" aria-describedby="frameHint framePosition">
+        <p id="arrangement"></p>
+        <div id="frame" role="img" aria-label="예상 사진" aria-describedby="arrangement frameHint framePosition">
+          <canvas id="sceneSketch" aria-hidden="true"></canvas>
           <div id="tolerance" class="tolerance"></div>
           <div id="level"></div>
           <div id="marker"></div>
+          <span class="frameTag" id="frontTag"></span>
+          <span class="frameTag" id="bodyTag"></span>
         </div>
-        <p id="frameHint">사진을 누르거나 아래 좌우·상하 간격을 입력해 천체 중심을 옮기세요. 십자는 전경입니다. 중심 허용 범위는 한 축이 0°면 선, 두 축이 0°면 점입니다.</p>
+        <div id="frameKey" class="photoKey">
+          <span><b>＋</b> <span id="frontKey"></span></span>
+          <span><b>●</b> <span id="bodyKey"></span></span>
+          <span>┄ 허용 범위</span>
+        </div>
+        <p id="frameHint">그림을 누르거나 끌어 천체 중심을 옮기세요. 후지산은 지도에서 지형·건물을 검사한 뒤 촬영지를 누르면 실제 표고로 그린 능선을 볼 수 있습니다.</p>
+        <div class="tools" aria-label="구도 맞추기">
+          <button type="button" id="overlap">중심 겹침</button>
+          <button type="button" id="vertical">위로 일직선</button>
+          <button type="button" id="placeFront" aria-pressed="false">전경 옮기기</button>
+        </div>
+        <div id="angles"></div>
+        <fieldset>
+          <legend>사진 속 전경 위치</legend>
+          <label>왼쪽에서 (%)<input name="frameX" type="number" min="0" max="100" step="any" required value="50"></label>
+          <label>위에서 (%)<input name="frameY" type="number" min="0" max="100" step="any" required value="50"></label>
+          <button type="button" id="resetFront">전경 중앙으로</button>
+        </fieldset>
         <p id="framePosition"></p>
         <fieldset>
           <legend>천체 중심과 기준점의 간격</legend>
@@ -455,16 +473,42 @@
           </pattern>
         </defs>
       </svg>
+      <section id="fujiGuide" hidden aria-label="후지산 촬영지 찾기">
+        <div class="guideHead">
+          <div>
+            <strong id="guideTitle"></strong>
+            <p id="guideText"></p>
+            <p id="lakeAccess" hidden>
+              <a href="https://fujisan3776.jp/nagame/2201/n0424.html" target="_blank" rel="noopener">남쪽 호숫가 기준 좌표</a> ·
+              <a href="https://tanukiko.com/" target="_blank" rel="noopener">현장 출입 공지</a> ·
+              <a href="https://tanukiko.com/shooting/" target="_blank" rel="noopener">촬영 안내</a>
+            </p>
+          </div>
+          <button type="button" id="guideAction"></button>
+        </div>
+        <div id="guideDownload" hidden>
+          <span role="status" id="guideProgress"></span>
+          <button type="button" id="guideCancel">취소</button>
+          <button type="button" id="guideDetails" hidden>자료 선택 열기</button>
+        </div>
+      </section>
+      <div id="sampleFocus" class="tools" hidden>
+        <strong id="mapCount"></strong>
+        <button type="button" id="focusPass" aria-pressed="false">후보 강조</button>
+        <button type="button" id="mapDay">다른 시각 찾기</button>
+        <button type="button" id="surveyView" hidden>지금 지도 중심에서 다시 검사</button>
+      </div>
       <div id="sampleLegend" hidden aria-label="검사한 촬영 표본 범례">
-        <span><b data-state="passed">✓</b>구도·지형·건물 통과</span>
+        <span><b data-state="passed">✓</b><span id="matchKey">구도·지형·건물 통과</span></span>
         <span><b data-state="partial">◐</b>기본 범위만 통과·원거리 미확인</span>
         <span><b data-state="blocked">×</b>지형 가림</span>
-        <span><b data-state="building">▥</b>건물 가림</span>
+        <span id="buildingKey"><b data-state="building">▥</b>건물 가림</span>
         <span><b data-state="missing">?</b>자료 부족</span>
         <span><b data-state="unchecked">○</b>미검사</span>
         <span><b data-state="outside">−</b>구도 밖</span>
       </div>
       <div id="geo" aria-label="촬영 표본과 구도 일치 예상 구역 지도"></div>
+      <p id="reliefKey" class="hint" hidden>국토지리원 표고 가공 · 밝을수록 높은 지형 · 등고선 20 m · 도로와 지명은 배경 지도를 켜서 확인하세요.</p>
       <div class="scrub">
         <strong id="when"></strong>
         <button id="animate">재생</button>
@@ -472,6 +516,42 @@
         <button id="previous" aria-label="1분 전">−1분</button>
         <button id="forward" aria-label="1분 후">+1분</button>
       </div>
+      <section id="shotFinder" hidden aria-label="검사한 구역의 촬영 후보">
+        <div class="guideHead">
+          <div>
+            <strong id="shotSummary"></strong>
+            <p id="shotWhy"></p>
+            <p id="shotHelp"></p>
+          </div>
+          <button type="button" id="findDay">이 구역 하루 탐색</button>
+        </div>
+        <div id="nowShots" class="shotButtons"></div>
+        <div id="dayShots" hidden>
+          <p id="searchNote" role="status"></p>
+          <div id="dayChoices" class="shotButtons"></div>
+          <button type="button" id="moreShots" hidden>더 보기</button>
+        </div>
+        <div id="siteView" hidden>
+          <div>
+            <div class="shotFrame">
+              <canvas id="photoView" role="img" aria-label="촬영지 눈높이에서 본 구도"></canvas>
+              <span class="frameTag" id="photoFrontTag" aria-hidden="true"></span>
+              <span class="frameTag" id="photoSkyTag" aria-hidden="true"></span>
+            </div>
+            <div class="photoKey">
+              <span><b>＋</b> <span id="photoFrontName">전경</span></span><span><b>●</b> <span id="skyKey"></span></span>
+              <span id="photoHatch" hidden>▧ 높이 미확인</span>
+            </div>
+          </div>
+          <div class="shotReadout">
+            <strong id="photoTitle"></strong>
+            <p id="photoOffset"></p>
+            <p id="photoDirection"></p>
+            <p id="photoSight"></p>
+            <p id="photoSource"></p>
+          </div>
+        </div>
+      </section>
       <p id="planetNow" class="hint" hidden></p>
       <div class="tools">
         <label for="timeStep">전후 경계 비교</label>
@@ -573,6 +653,10 @@
           <span id="surveyProgress" role="status"></span>
         </div>
         <details id="fujiData" hidden></details>
+        <label id="surfaceOption" hidden>
+          <input id="surfaceRule" type="checkbox">
+          선택한 표고 셀을 능선 표면으로 보기 · 셀 내부 가림은 추정
+        </label>
         <div id="areaTools" hidden>
           <div class="tools">
             <strong>검사 중심</strong>
