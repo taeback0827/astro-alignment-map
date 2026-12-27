@@ -14,7 +14,7 @@ for (const name of await readdir(".")) {
 }
 for (const dir of ["examples", "vendor"]) await cp(dir, "dist/" + dir, { recursive: true });
 
-// 로컬 호숫가 예제 경로는 유지하고 공개 사이트는 촬영 계획으로 시작
+// 로컬과 공개 사이트에서 같은 시작 화면을 사용하고 기존 호숫가 링크도 유지
 for (const name of ["index.html", "plan.html", "fuji.html"]) {
   const destination = name === "index.html" ? "lake.html" : name;
   const html = (await readFile(name, "utf8"))
@@ -22,4 +22,8 @@ for (const name of ["index.html", "plan.html", "fuji.html"]) {
     .replace("</head>", `  <meta name="fuji-pack" content="${fujiRelease.name}">\n</head>`);
   await writeFile("dist/" + destination, html);
 }
-await copyFile("dist/plan.html", "dist/index.html");
+const home = (await readFile("dist/lake.html", "utf8"))
+  .replace("<body>", "<body data-home>")
+  .replace('href="?example=lake"', 'href="lake.html"')
+  .replace('href="lake.html" aria-current="page"', 'href="lake.html"');
+await writeFile("dist/index.html", home);

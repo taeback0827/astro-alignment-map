@@ -4,10 +4,35 @@ import { readStored } from "./plan.js";
 
 function showPlanEntry() {
   const plan = readStored();
-  document.querySelector(".find").textContent = plan
-    ? `${plan.date} 촬영 계획 이어가기` : "새 촬영 계획 시작";
+  const start = document.querySelector("#start");
+  const resume = document.querySelector("#resume");
+  const fresh = document.querySelector("#newPlan");
+  const back = document.querySelector("#returnPlan");
+  const query = new URLSearchParams(location.search);
+  start.hidden = query.has("example") || query.has("scene") || location.pathname.endsWith("/lake.html");
+  back.hidden = !start.hidden;
+  const landing = !start.hidden && (location.pathname.endsWith("/index.html") || document.body.hasAttribute("data-home"));
+  document.querySelector("#lakeIntro").hidden = landing;
+  if (landing) document.querySelector("#load-state").hidden = true;
+  if (!start.hidden) document.title = "촬영 계획 시작 · 사진구도";
+  resume.textContent = plan ? `이전 계획 이어서 보기 · ${plan.date} 이어가기` : "이전 계획 이어서 보기";
+  if (plan) {
+    resume.href = "plan.html";
+    resume.removeAttribute("aria-disabled");
+  } else {
+    resume.removeAttribute("href");
+    resume.setAttribute("aria-disabled", "true");
+  }
+  document.querySelector("#startHint").textContent = plan
+    ? "새 계획은 첫 변경부터 자동 저장됩니다. 이전 계획을 보관하려면 먼저 이름을 붙여 저장하세요."
+    : "이 브라우저에 저장한 계획이 없습니다.";
+  fresh.classList.toggle("find", !plan && !start.hidden);
+  resume.classList.toggle("find", !!plan && !start.hidden);
+  back.classList.toggle("find", start.hidden);
+  back.textContent = plan ? `${plan.date} 촬영 계획 이어가기` : "새 촬영 계획 시작";
 }
 
+showPlanEntry();
 window.addEventListener("pageshow", showPlanEntry);
 window.addEventListener("storage", showPlanEntry);
 
@@ -635,11 +660,22 @@ function showMap(data) {
     enterPoint.focus();
   });
 
+  const bring = document.querySelector("#importTime");
+  bring.onclick = () => {
+    try {
+      sessionStorage.setItem("lakeStartTime", label(slider.valueAsNumber));
+      location.assign("plan.html?import=lake");
+    } catch {
+      document.querySelector("#importError").textContent = "브라우저 저장 설정을 확인하세요.";
+    }
+  };
+
   function showMinute() {
     const selected = label(slider.valueAsNumber);
     const frame = frames.get(slider.valueAsNumber);
     const ring = frame?.ring ?? [];
     time.value = selected;
+    bring.textContent = `${selected} 가져오기`;
     slider.setAttribute("aria-valuetext", selected);
     const state = frameState(frame);
     const minute = slider.valueAsNumber;
@@ -691,4 +727,4 @@ retry.addEventListener("click", () => {
   message.textContent = "호숫가 자료를 다시 불러오는 중입니다.";
   loadMap();
 });
-loadMap();
+if (!document.querySelector("#load-state").hidden) loadMap();

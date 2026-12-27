@@ -45,7 +45,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?", type=int, default=8000)
     with ThreadingHTTPServer(("127.0.0.1", parser.parse_args().port), FujiFiles) as server:
-        print(f"http://127.0.0.1:{server.server_port}/plan.html", flush=True)
+        print(f"http://127.0.0.1:{server.server_port}/index.html", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
