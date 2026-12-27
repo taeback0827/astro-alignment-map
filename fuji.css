@@ -53,6 +53,7 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 .minute-steps input[type=number] { width: 5em; flex: none; font: inherit; padding: 4px; }
 .minute-steps button { width: auto; padding-inline: .75em; }
 .controls:has(#minute:disabled) .minute-steps { display: none; }
+#activePoint { font-size: .875rem; overflow-wrap: anywhere; }
 #survey .legend { font-size: 14px; }
 #survey #status { line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
 #survey #status::before { display: none; }
