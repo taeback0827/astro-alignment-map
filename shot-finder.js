@@ -112,7 +112,9 @@ export function shotFinder(choose, pause, verdict) {
     controller?.abort();
     current = controller = scene = matches = undefined;
     el("shotSummary").textContent = el("photoSource").textContent = note.textContent = "";
-    panel.hidden = el("siteView").hidden = el("dayShots").hidden = true;
+    if (!el("siteView").hidden) el("locationDetail").open = true;
+    panel.hidden = el("daySearch").hidden = el("siteView").hidden = el("dayShots").hidden = true;
+    el("mapDay").textContent = "하루 후보 찾기";
     action.textContent = "이 구역 하루 탐색";
     choices.replaceChildren();
     el("nowShots").replaceChildren();
@@ -165,6 +167,7 @@ export function shotFinder(choose, pause, verdict) {
     controller = new AbortController();
     const { signal } = controller;
     action.textContent = "하루 탐색 취소";
+    el("mapDay").textContent = "탐색 진행 보기";
     el("dayShots").hidden = false;
     more.hidden = true;
     more.setAttribute("aria-expanded", "false");
@@ -194,6 +197,7 @@ export function shotFinder(choose, pause, verdict) {
     } finally {
       if (controller?.signal === signal) {
         action.textContent = "이 구역 하루 탐색";
+        el("mapDay").textContent = matches ? "하루 결과 보기" : "하루 후보 찾기";
         controller = undefined;
       }
     }
@@ -203,7 +207,7 @@ export function shotFinder(choose, pause, verdict) {
     if (current?.sites !== sites || current.rows !== rows || current.evidence !== evidence ||
         current.plan.dateDirection !== plan.dateDirection) reset();
     current = data;
-    panel.hidden = false;
+    panel.hidden = el("daySearch").hidden = false;
     const { time, label } = rows[minute];
     const shots = [];
     for (const [index, check] of checks.entries()) {
@@ -236,7 +240,10 @@ export function shotFinder(choose, pause, verdict) {
     buttons(el("nowShots"), shots, minute, 3);
     el("nowShots").hidden = !!matches?.length;
     if (matches) showMatches();
-    const visible = packed && fixed?.observer && Number.isFinite(result?.altitude) && Number.isFinite(result.azimuth);
+    const visible = !!(packed && fixed?.observer && Number.isFinite(result?.altitude) && Number.isFinite(result.azimuth));
+    // 1분 단위로 갱신할 때 사용자가 펼친 상세 정보는 그대로 둔다.
+    const wasVisible = !el("siteView").hidden;
+    if (visible !== wasVisible) el("locationDetail").open = !visible;
     el("siteView").hidden = !visible;
     if (!visible) return;
     const check = checks[sites.indexOf(fixed)];

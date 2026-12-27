@@ -16,6 +16,8 @@ import { shotFinder } from "./shot-finder.js";
 import { surveyRelief } from "./summit.js";
 import { exampleCenter } from "./shot-search.js";
 
+import { jumpTo, revealMap } from "./workspace.js";
+
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
 const compass = bearing => ["북쪽","북동쪽","동쪽","남동쪽","남쪽","남서쪽","서쪽","북서쪽"][Math.round(bearing/45)%8];
@@ -170,6 +172,8 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
   el("tiles").textContent = "배경 지도 켜기";
   el("editor").hidden = true;
   el("forecast").hidden = false;
+  for (const id of ["mapSettings", "planSummary", "guideNotes"]) el(id).open = false;
+  el("locationDetail").open = true;
 
   function announce() {
     const judgment = pin ? el("pinText").textContent : el("candidate").textContent;
@@ -184,7 +188,8 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
   const lakeExample = demo && plan.target === "moon";
   const demoCenter = exampleCenter(plan.target);
   el("lakeAccess").hidden = !lakeExample;
-  el("edit").textContent = demo ? "내 계획으로 돌아가기" : "조건 수정";
+  el("guideCaution").hidden = !demo || lakeExample;
+  el("edit").textContent = demo ? "내 계획" : "조건 수정";
   el("guideDownload").hidden = true;
   function remember() {
     if (demo) return;
@@ -217,7 +222,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     map?.off();
     el("forecast").hidden = true;
     el("editor").hidden = false;
-    el(lakeExample ? "openMoonExample" : demo ? "openFujiExample" : "calculate").focus();
+    if (demo) {
+      el(lakeExample ? "openMoonExample" : "openFujiExample").focus({preventScroll: true});
+      window.scrollTo(0,0);
+    } else jumpTo(el("options").hidden ? "settingsBlock" : "options");
   }
   try {
     map = L.map("geo",{minZoom:4,maxZoom:21,zoomAnimation:false}).setView(anchor,12);
@@ -293,6 +301,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       const ll = [site.lat,site.lon];
       pick(ll);
       map.setView(ll, Math.max(14, map.getZoom()), {animate:false});
+      jumpTo("mapBoard");
     }, pause, sampleVerdict);
     let evidence = [];
     evidenceInput(records => {
@@ -313,7 +322,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       draw(i);
     }
     el("m31Sky").hidden = true;
-    const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), stopAndGo);
+    const showSky = plan.target === "M31" && skyPanel(el("m31Sky"), minute => {
+      stopAndGo(minute);
+      jumpTo("mapBoard");
+    });
     const showRefraction = refractionPanel(pause);
     let skySite;
     // Firefox의 valueAsNumber가 긴 소수의 뒷자리를 반올림하므로 검증된 문자열을 직접 변환
@@ -326,6 +338,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       if (!coordinates.reportValidity()) return;
       pick(readCoordinates(coordinates));
       map.panTo(display(pin), {animate:false});
+      jumpTo("mapBoard");
     };
     function showDay(day, i, refresh = false) {
       if (!refresh) pause();
@@ -336,6 +349,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       ranges = day.ranges;
       for (const d of days) d.button.setAttribute("aria-pressed", d === day);
       const limits = centerLimits(plan);
+      el("mapContext").textContent = `${detail.label} × ${body} · ${plan.date} · ${plan.focalLengthMm}\u00a0mm`;
       el("summary").textContent = `${detail.label} · ${plan.date} · ${zoneLabel(plan.timeZone, day.rows[0]?.time ?? new Date(plan.date))}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
         (plan.foreground === "mountain" ? ` · 전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m` : "") +
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
@@ -453,6 +467,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
               select(result);
               stopAndGo(best);
               map.panTo(display(pin),{animate:false});
+              jumpTo("mapBoard");
             };
             row.append(button);
           }
@@ -490,6 +505,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       el("unfix").hidden = !pin;
       if (showSky) skySite = pin && (fixed || { observer: new Astronomy.Observer(...pin, plan.cameraM) });
       el("usePin").disabled = !pin;
+      el("rangeHeading").textContent = pin ? "고정 위치의 일치 시간" : "예상 후보가 있는 시간";
       const box = el("ranges");
       if (!append) {
         box.replaceChildren();
@@ -521,7 +537,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
               showDay(day, i);
               if (pin) map.panTo(display(pin),{animate:false});
               else near();
-              el("geo").scrollIntoView({block:"center"});
+              jumpTo("mapBoard");
             };
             section.append(go);
           }
@@ -575,7 +591,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
           pick(pin, i > 0, date === preferred ? date : plan.date);
           progress.textContent = dateProgress(dates, i + 1);
         }
-        if (days.length > 1) el("both").click();
+        if (days.length > 1) fitAll();
       } catch (error) {
         if (id === searchId) progress.textContent += ` · 미계산 · ${error.message}`;
       } finally {
@@ -682,7 +698,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       margin.hidden = form.hidden || !detail.visible || selectedIndex < 0;
       const zoomedOut = map.getZoom() < (delft ? 18 : 14);
       picker.hidden = form.hidden || !detail.visible || !survey?.sites;
-      el("sampleFocus").hidden = el("sampleLegend").hidden = picker.hidden || delft;
+      el("focusPass").hidden = el("sampleFocus").hidden = el("sampleLegend").hidden = picker.hidden || delft;
       el("geo").classList.toggle("focusPass", !picker.hidden && !delft && el("focusPass").getAttribute("aria-pressed") === "true");
       el("matchKey").textContent = survey?.dem?.sourceAt ? "구도·지형·건물 통과" : "구도·지형 통과 · 건물 미확인";
       el("buildingKey").hidden = !survey?.dem?.sourceAt;
@@ -750,7 +766,13 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
         if (!choice) {
           choice = document.createElement("button");
           choice.type = "button";
-          choice.onclick = () => { if (!field?.mark(ll)) pick(ll); };
+          choice.onclick = event => {
+            if (field?.mark(ll)) return;
+            pick(ll);
+            map.setView(display(ll), Math.max(delft ? 18 : 14, map.getZoom()), {animate:false});
+            // 키보드로 연속 선택할 때는 목록의 초점과 Esc 복귀 경로를 보존한다.
+            if (event.detail) jumpTo("mapBoard");
+          };
           list.append(choice);
         }
         const reference = survey.reference?.site === site;
@@ -864,7 +886,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       clearSurvey();
       surveyProgress.textContent = `취소 · ${status}`;
     };
-    async function checkArea() {
+    async function checkArea(returnToMap = false) {
       pause();
       clearSurvey();
       if (!form.reportValidity()) return;
@@ -933,6 +955,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       } else if (pin) pick(pin);
       else drawSamples();
       status.textContent = info.textContent;
+      if (returnToMap && survey.sites && !form.hidden) {
+        const trigger = el("runSurvey").getBoundingClientRect();
+        if (trigger.bottom > el("resultNav").offsetHeight && trigger.top < innerHeight) jumpTo("mapBoard");
+      }
     }
     let areaSelected;
     function changeArea() {
@@ -961,9 +987,9 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     form.onsubmit = event => {
       event.preventDefault();
       if (!delft && fujiData) fujiData.ready.then(() => {
-        if (!delft && !form.hidden) checkArea();
+        if (!delft && !form.hidden) checkArea(true);
       });
-      else checkArea();
+      else checkArea(true);
     };
     el("focusPass").setAttribute("aria-pressed", true);
     el("focusPass").onclick = () => {
@@ -976,7 +1002,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     };
     el("mapDay").onclick = () => {
       finder.findDay();
-      el("shotFinder").scrollIntoView({ block:"start" });
+      jumpTo("timeBoard");
     };
     const action = el("guideAction");
     const surfaceRule = el("surfaceRule");
@@ -990,11 +1016,14 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       const loading = survey && !checked && !survey.failed && !form.hidden;
       const packed = !!fujiData?.pack;
       const ready = checked && packed;
+      action.hidden = !!ready;
+      action.classList.toggle("primary", demo && !pin);
+      if (survey?.failed) el("guideNotes").open = true;
       const example = lakeExample ? "다누키호 남쪽 호숫가 · 후지산 × 달" : demo ? "후지산 남동 능선 × M31" : "후지산 촬영지 찾기";
       el("guideTitle").textContent = example + (ready ? " · 지형·건물 검사 완료" : "");
       el("guideText").textContent = [
         lakeExample ? "남쪽 호숫가에서 후지산 남서 사면 위에 달을 맞춥니다. 출입과 촬영 허가는 현장 공지를 확인하세요." :
-          demo && "남동쪽 능선을 기준으로 한 구도 연습입니다. 출입 통제 가능성이 있어 실제 이동은 권하지 않습니다.",
+          demo && "남동쪽 능선을 기준으로 한 구도 연습입니다.",
         loading ? surveyProgress.textContent : survey?.failed ? "구역을 검사하지 못했습니다. 자료와 범위를 확인한 뒤 다시 시도하세요." :
           ready ? "✓는 구도와 시선이 맞는 표본입니다. 표본 사이는 미검사이며 수면·수목·출입 조건은 따로 확인하세요." :
           packed ? "지도에서 선택한 구역 77곳을 지상 1.6 m 기준으로 검사합니다." :
@@ -1019,7 +1048,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     function checkSelectedArea() {
       if (survey === null || form.hidden || !detail.visible || !fujiData.pack) return;
       if (survey?.sites && survey.dem?.sourceAt) {
-        el("shotFinder").scrollIntoView({ block:"center" });
+        jumpTo("viewBoard");
         return;
       }
       checkArea();
@@ -1147,7 +1176,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
         }
       }
       fitTimes.hidden = points.length < 2;
-      fitTimes.onclick = () => { pause(); follow(false); fit(points); };
+      fitTimes.onclick = () => { pause(); follow(false); fit(points); jumpTo("mapBoard"); };
     }
     function draw(i) {
       clock.value = i;
@@ -1167,15 +1196,22 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       el("previous").disabled = i===0;
       el("forward").disabled = i===rows.length-1;
       el("fixCandidate").disabled = el("near").disabled = !c;
+      el("fixCandidate").classList.toggle("primary", !pin && !demo);
+      el("nextMatch").classList.toggle("primary", !!pin || !c);
       const next = ranges.find(range => range.start>i);
-      el("nextMatch").disabled = !next;
-      el("nextMatch").textContent = (pin ? "고정 위치 다음 일치" : "다음 후보 구간") +
-        (next ? " "+rows[next.start].label : " 없음");
+      el("nextMatch").textContent = next
+        ? (pin ? "고정 위치 다음 일치 " : "다음 후보 구간 ") + rows[next.start].label
+        : pin && ranges.length ? "고정 위치 시간대 보기" : "다른 시간대 찾기";
       el("nextMatch").onclick = () => {
-        if (!next) return;
+        if (!next) {
+          pause();
+          jumpTo("timeBoard");
+          return;
+        }
         stopAndGo(next.start);
         if (pin) map.panTo(display(pin),{animate:false});
         else near();
+        revealMap();
       };
       view.clearLayers();
       const estimated = estimate.getAttribute("aria-pressed")==="true";
@@ -1241,7 +1277,12 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
         const {excluded,open,points,mid,metres,info,label} = section;
         const button = document.createElement("button");
         button.textContent = `${label} · ${Math.round(metres)} m · ${info}`;
-        button.onclick = () => { if (!field?.mark(mid)) pick(mid); };
+        button.onclick = () => {
+          if (field?.mark(mid)) return;
+          pick(mid);
+          map.panTo(display(mid), { animate:false });
+          jumpTo("mapBoard");
+        };
         paths.append(button);
         L.polyline(points.map(display), {
           className:excluded ? "access-excluded" : open ? "access-open" : "access-unknown",
@@ -1303,8 +1344,9 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     });
     map.on("dragstart",() => follow(false));
     el("edit").onclick = close;
-    el("near").onclick = near;
-    el("both").onclick = () => {
+    el("near").onclick = () => { near(); jumpTo("mapBoard"); };
+    el("both").onclick = () => { fitAll(); jumpTo("mapBoard"); };
+    function fitAll() {
       follow(false);
       const points = [];
       for (const item of valid.filter(r => r.visible)) {
@@ -1318,9 +1360,14 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       if (pin) points.push(display(pin));
       if (points.length<=1) fit(L.latLng(points[0] ?? anchor).toBounds(plan.radiusKm*2000));
       else fit(points);
-    };
+    }
     el("track").onclick = () => { if (tracking()) follow(false); else near(); };
-    el("fixCandidate").onclick = () => { if (here() && !field?.mark(here().ll)) pick(here().ll); };
+    el("fixCandidate").onclick = () => {
+      if (!here() || field?.mark(here().ll)) return;
+      pick(here().ll);
+      map.panTo(display(pin), {animate:false});
+      revealMap();
+    };
     el("unfix").onclick = () => pick(null);
     clock.oninput = () => stopAndGo(index());
     el("previous").onclick = () => stopAndGo(index()-1);

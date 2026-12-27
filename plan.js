@@ -1,6 +1,7 @@
 import { planetFor } from "./planets.mjs";
 import { drawSketch } from "./composition.js";
 import { showForecast } from "./forecast.js";
+import { setupWorkspace } from "./workspace.js";
 import { fujiExample } from "./shot-search.js";
 import { framing, targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
@@ -211,6 +212,7 @@ function setupLibrary() {
 
 const form = document.querySelector("#plan");
 if (form) {
+  setupWorkspace();
   const library = setupLibrary();
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));

@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="dates.css">
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="composition.css">
+  <link rel="stylesheet" href="workspace.css">
 </head>
 <body>
   <main>
@@ -29,78 +30,19 @@
       <h1>산·건물 촬영지 찾기</h1>
       <button type="button" class="night">야간 표시</button>
     </header>
+    <nav id="planNav" class="sectionNav" aria-label="촬영 계획 바로가기">
+      <button type="button" data-jump="options">전경</button>
+      <button type="button" data-jump="settingsBlock">날짜<span>·장비</span></button>
+      <button type="button" data-jump="frameBlock">구도</button>
+      <button type="button" data-jump="savedBoard">보관함</button>
+      <button type="button" id="goCalculate">지도 보기</button>
+    </nav>
     <div id="tryFuji">
       <button type="button" id="openMoonExample">다누키호에서 후지산과 달 보기</button>
       <button type="button" id="openFujiExample">후지산과 M31 보기</button>
       <span>내 계획을 바꾸지 않고 실제 지형과 건물 자료로 연습합니다.</span>
     </div>
-    <div class="planStorage">
-    <details id="planFiles">
-      <summary>촬영 계획 파일 · 내보내기와 가져오기</summary>
-      <p>파일을 가져오면 기기에 새 사본이 생깁니다. 기존 저장본은 그대로 남습니다.</p>
-      <p class="hint">전경 이름과 좌표가 포함됩니다. 파일을 공유하기 전에 확인하세요.</p>
-      <div class="tools">
-        <button id="exportPlan" type="button">JSON 내보내기</button>
-        <button id="choosePlan" type="button">JSON 가져오기</button>
-        <input id="planFile" type="file" accept=".json,application/json" hidden>
-      </div>
-      <p id="fileStatus" role="status"></p>
-      <div id="filePreview" hidden>
-        <h2 tabindex="-1">현재 계획 → 파일 사본</h2>
-        <ul id="fileChanges"></ul>
-        <p id="fileNotice"></p>
-        <div class="tools">
-          <button id="applyPlan" type="button">새 사본으로 열기</button>
-          <button id="cancelPlan" type="button">취소</button>
-        </div>
-      </div>
-    </details>
-    <details id="library">
-      <summary>기기에 저장한 촬영 계획</summary>
-      <p>편집 내용은 자동 저장됩니다. 새로 저장하면 목록에 별도 계획이 추가됩니다.</p>
-      <div class="tools">
-        <label>계획 이름<input id="planName" maxlength="60" autocomplete="off"></label>
-        <button id="saveNew">현재 계획 새로 저장</button>
-      </div>
-      <div id="planActions" hidden>
-        <div class="tools">
-          <label>저장한 계획<select id="savedPlans"></select></label>
-          <button id="openPlan">열기</button>
-          <button id="copyPlan">복제</button>
-          <button id="renamePlan">이름 변경</button>
-        </div>
-        <div class="tools replace">
-          <p id="replaceNotice"><strong id="replaceTarget"></strong><br>이 저장본의 내용을 현재 편집 내용으로 바꿉니다. 이전 내용은 사라집니다.</p>
-          <button id="replacePlan" aria-describedby="replaceNotice">현재 내용으로 덮어쓰기</button>
-        </div>
-      </div>
-      <p id="libraryStatus" role="status"></p>
-    </details>
-    <details id="buildingData">
-      <summary>구역별 건물 자료 관리</summary>
-      <p>이곳에서 저장한 자료는 형상 확인용입니다. 촬영 계획과 시선 계산에는 반영되지 않습니다.</p>
-      <div class="tools">
-        <label>건물 구역<select id="buildingRegion">
-          <option value="A">모의 구역 A</option>
-          <option value="B">모의 구역 B</option>
-          <option value="C">모의 구역 C</option>
-          <option value="amsterdam">암스테르담 · 실자료</option>
-          <option value="delft">델프트 · 예제</option>
-          <option value="tokyo">도쿄 지요다구 · 후보</option>
-          <option value="korea">한국 전국 · 후보</option>
-        </select></label>
-        <button type="button" id="getBuilding">선택 구역 불러와 저장</button>
-        <button type="button" id="removeBuilding">이 구역 삭제</button>
-      </div>
-      <p id="buildingSource" class="hint"></p>
-      <p id="buildingStatus" role="status"></p>
-      <div id="buildingPreview" hidden>
-        <svg viewBox="0 0 320 180" width="320" style="max-width:100%" role="img" aria-label="선택 구역 평면도 · 위쪽이 북쪽"></svg>
-      </div>
-      <p id="buildingUsage" class="hint"></p>
-    </details>
-    </div>
-    <section id="options" hidden aria-labelledby="optionsTitle">
+    <section id="options" tabindex="-1" hidden aria-labelledby="optionsTitle">
       <div class="tools">
         <h2 id="optionsTitle" tabindex="-1">① 전경 찾기</h2>
         <button type="button" id="findPlace">지도에서 전경 찾기</button>
@@ -109,7 +51,7 @@
           <option value="single">한 곳만</option>
           <option value="each">선택별 계산</option>
         </select>
-        <a href="#calculate">예상 사진과 계산으로 이동</a>
+        <button type="button" data-jump="pointEditor">전경 편집</button>
       </div>
       <p id="pointHint">계산할 전경을 체크하세요. 번호를 누르면 해당 전경을 편집합니다. 변경 내용은 이 브라우저에 자동 저장됩니다.</p>
       <div id="pointList"></div>
@@ -248,7 +190,7 @@
       </footer>
     </dialog>
     <form id="plan" autocomplete="off" novalidate>
-      <div>
+      <div id="settingsBlock" tabindex="-1">
         <fieldset>
           <legend>② 날짜·구도 설정</legend>
           <label>전경<select name="foreground">
@@ -360,7 +302,7 @@
           </details>
         </fieldset>
       </div>
-      <section>
+      <section id="frameBlock" tabindex="-1">
         <div class="frameHead">
           <h2>원하는 구도</h2>
           <span>배치 예시</span>
@@ -414,7 +356,7 @@
         <p id="problem" role="alert"></p>
       </section>
     </form>
-    <section id="pointEditor" aria-labelledby="pointEditorTitle">
+    <section id="pointEditor" tabindex="-1" aria-labelledby="pointEditorTitle">
       <div class="tools">
         <h2 id="pointEditorTitle">전경 편집</h2>
         <button type="button" id="addPoint">전경 복제·추가</button>
@@ -430,6 +372,75 @@
         <button type="button" id="removePoint">삭제</button>
       </div>
     </section>
+    <section id="savedBoard" tabindex="-1" aria-labelledby="savedHeading">
+      <h2 id="savedHeading">보관함</h2>
+    <div class="planStorage">
+    <details id="planFiles">
+      <summary>촬영 계획 파일 · 내보내기와 가져오기</summary>
+      <p>파일을 가져오면 기기에 새 사본이 생깁니다. 기존 저장본은 그대로 남습니다.</p>
+      <p class="hint">전경 이름과 좌표가 포함됩니다. 파일을 공유하기 전에 확인하세요.</p>
+      <div class="tools">
+        <button id="exportPlan" type="button">JSON 내보내기</button>
+        <button id="choosePlan" type="button">JSON 가져오기</button>
+        <input id="planFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p id="fileStatus" role="status"></p>
+      <div id="filePreview" hidden>
+        <h2 tabindex="-1">현재 계획 → 파일 사본</h2>
+        <ul id="fileChanges"></ul>
+        <p id="fileNotice"></p>
+        <div class="tools">
+          <button id="applyPlan" type="button">새 사본으로 열기</button>
+          <button id="cancelPlan" type="button">취소</button>
+        </div>
+      </div>
+    </details>
+    <details id="library">
+      <summary>기기에 저장한 촬영 계획</summary>
+      <p>편집 내용은 자동 저장됩니다. 새로 저장하면 목록에 별도 계획이 추가됩니다.</p>
+      <div class="tools">
+        <label>계획 이름<input id="planName" maxlength="60" autocomplete="off"></label>
+        <button id="saveNew">현재 계획 새로 저장</button>
+      </div>
+      <div id="planActions" hidden>
+        <div class="tools">
+          <label>저장한 계획<select id="savedPlans"></select></label>
+          <button id="openPlan">열기</button>
+          <button id="copyPlan">복제</button>
+          <button id="renamePlan">이름 변경</button>
+        </div>
+        <div class="tools replace">
+          <p id="replaceNotice"><strong id="replaceTarget"></strong><br>이 저장본의 내용을 현재 편집 내용으로 바꿉니다. 이전 내용은 사라집니다.</p>
+          <button id="replacePlan" aria-describedby="replaceNotice">현재 내용으로 덮어쓰기</button>
+        </div>
+      </div>
+      <p id="libraryStatus" role="status"></p>
+    </details>
+    <details id="buildingData">
+      <summary>구역별 건물 자료 관리</summary>
+      <p>이곳에서 저장한 자료는 형상 확인용입니다. 촬영 계획과 시선 계산에는 반영되지 않습니다.</p>
+      <div class="tools">
+        <label>건물 구역<select id="buildingRegion">
+          <option value="A">모의 구역 A</option>
+          <option value="B">모의 구역 B</option>
+          <option value="C">모의 구역 C</option>
+          <option value="amsterdam">암스테르담 · 실자료</option>
+          <option value="delft">델프트 · 예제</option>
+          <option value="tokyo">도쿄 지요다구 · 후보</option>
+          <option value="korea">한국 전국 · 후보</option>
+        </select></label>
+        <button type="button" id="getBuilding">선택 구역 불러와 저장</button>
+        <button type="button" id="removeBuilding">이 구역 삭제</button>
+      </div>
+      <p id="buildingSource" class="hint"></p>
+      <p id="buildingStatus" role="status"></p>
+      <div id="buildingPreview" hidden>
+        <svg viewBox="0 0 320 180" width="320" style="max-width:100%" role="img" aria-label="선택 구역 평면도 · 위쪽이 북쪽"></svg>
+      </div>
+      <p id="buildingUsage" class="hint"></p>
+    </details>
+    </div>
+    </section>
     <aside id="conflict" hidden aria-labelledby="conflictTitle">
       <strong id="conflictTitle">다른 탭에서 계획이 바뀌어 자동 저장을 멈췄습니다.</strong>
       <div role="status">
@@ -442,305 +453,357 @@
     </aside>
     </div>
     <section id="forecast" hidden aria-label="시간별 촬영지">
-      <header>
-        <h1 id="title" tabindex="-1">③ 시간별 촬영지</h1>
-        <a href="./?example=lake">예제 둘러보기 · 합성 호숫가</a>
-        <button id="edit">조건 수정</button>
-        <button type="button" class="night">야간 표시</button>
-      </header>
-      <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
-      <p id="summary"></p>
-      <details id="dates"><summary>여러 날짜와 촬영 방향</summary></details>
-      <div class="dateFields">
-        <button id="cancelDates" hidden>날짜 탐색 취소</button>
-        <span id="dateProgress" role="status"></span>
+      <div class="resultBar">
+        <header>
+          <h1 id="title" tabindex="-1">촬영지 지도</h1>
+          <a href="./?example=lake">호숫가 예제</a>
+          <button type="button" class="night">야간 표시</button>
+        </header>
+        <nav id="resultNav" class="sectionNav" aria-label="촬영지 바로가기">
+          <button type="button" data-jump="mapBoard">지도</button>
+          <button type="button" data-jump="viewBoard">구도</button>
+          <button type="button" data-jump="timeBoard">시간대</button>
+          <button type="button" data-jump="surveyBoard">지형<span>·건물</span></button>
+          <button type="button" data-jump="fieldBoard">현장</button>
+          <button type="button" id="edit">조건 수정</button>
+        </nav>
       </div>
-      <div id="mapResults">
+      <div id="forecasts" class="tools" aria-label="계산한 전경"></div>
       <div id="dayMap" class="tools" aria-label="지도에 표시할 날짜"></div>
       <div id="layers" class="tools" role="group" aria-label="지도에 표시할 전경"></div>
-      <div class="tools">
-        <button id="near">예상 구역 확대</button>
-        <button id="both">전경까지 보기</button>
-        <button id="track" aria-pressed="true">후보 따라가기</button>
-        <button id="tiles" aria-pressed="false">배경 지도 켜기</button>
-        <button id="estimate" aria-pressed="true">기하 추정</button>
-      </div>
-      <svg width="0" height="0" aria-hidden="true" style="position:absolute">
-        <defs>
-          <pattern id="estimated" patternUnits="userSpaceOnUse" width="12" height="12">
-            <rect width="12" height="12" fill="#00b7a2" fill-opacity=".35"/>
-            <path d="M0 12 12 0" stroke="#006862" stroke-opacity=".55" stroke-width="1.4"/>
-          </pattern>
-        </defs>
-      </svg>
       <section id="fujiGuide" hidden aria-label="후지산 촬영지 찾기">
         <div class="guideHead">
-          <div>
-            <strong id="guideTitle"></strong>
+          <details id="guideNotes">
+            <summary id="guideTitle"></summary>
             <p id="guideText"></p>
-            <p id="lakeAccess" hidden>
-              <a href="https://fujisan3776.jp/nagame/2201/n0424.html" target="_blank" rel="noopener">남쪽 호숫가 기준 좌표</a> ·
-              <a href="https://tanukiko.com/" target="_blank" rel="noopener">현장 출입 공지</a> ·
-              <a href="https://tanukiko.com/shooting/" target="_blank" rel="noopener">촬영 안내</a>
-            </p>
-          </div>
+          </details>
           <button type="button" id="guideAction"></button>
         </div>
+        <p id="guideCaution" hidden>출입 통제 가능성이 있는 연습 구역입니다. 실제 이동은 권하지 않습니다.</p>
         <div id="guideDownload" hidden>
           <span role="status" id="guideProgress"></span>
           <button type="button" id="guideCancel">취소</button>
           <button type="button" id="guideDetails" hidden>자료 선택 열기</button>
         </div>
       </section>
-      <div id="sampleFocus" class="tools" hidden>
-        <strong id="mapCount"></strong>
-        <button type="button" id="focusPass" aria-pressed="false">후보 강조</button>
-        <button type="button" id="mapDay">다른 시각 찾기</button>
-        <button type="button" id="surveyView" hidden>지금 지도 중심에서 다시 검사</button>
-      </div>
-      <div id="sampleLegend" hidden aria-label="검사한 촬영 표본 범례">
-        <span><b data-state="passed">✓</b><span id="matchKey">구도·지형·건물 통과</span></span>
-        <span><b data-state="partial">◐</b>기본 범위만 통과·원거리 미확인</span>
-        <span><b data-state="blocked">×</b>지형 가림</span>
-        <span id="buildingKey"><b data-state="building">▥</b>건물 가림</span>
-        <span><b data-state="missing">?</b>자료 부족</span>
-        <span><b data-state="unchecked">○</b>미검사</span>
-        <span><b data-state="outside">−</b>구도 밖</span>
-      </div>
-      <div id="geo" aria-label="촬영 표본과 구도 일치 예상 구역 지도"></div>
-      <p id="reliefKey" class="hint" hidden>국토지리원 표고 가공 · 밝을수록 높은 지형 · 등고선 20 m · 도로와 지명은 배경 지도를 켜서 확인하세요.</p>
-      <div class="scrub">
-        <strong id="when"></strong>
-        <button id="animate">재생</button>
-        <input id="clock" type="range" min="0" value="0" step="1" aria-label="촬영지 현지 시각">
-        <button id="previous" aria-label="1분 전">−1분</button>
-        <button id="forward" aria-label="1분 후">+1분</button>
-      </div>
-      <section id="shotFinder" hidden aria-label="검사한 구역의 촬영 후보">
-        <div class="guideHead">
-          <div>
-            <strong id="shotSummary"></strong>
-            <p id="shotWhy"></p>
-            <p id="shotHelp"></p>
-          </div>
-          <button type="button" id="findDay">이 구역 하루 탐색</button>
-        </div>
-        <div id="nowShots" class="shotButtons"></div>
-        <div id="dayShots" hidden>
-          <p id="searchNote" role="status"></p>
-          <div id="dayChoices" class="shotButtons"></div>
-          <button type="button" id="moreShots" hidden>더 보기</button>
-        </div>
-        <div id="siteView" hidden>
-          <div>
-            <div class="shotFrame">
-              <canvas id="photoView" role="img" aria-label="촬영지 눈높이에서 본 구도"></canvas>
-              <span class="frameTag" id="photoFrontTag" aria-hidden="true"></span>
-              <span class="frameTag" id="photoSkyTag" aria-hidden="true"></span>
+      <div id="mapResults">
+        <div class="mapStack">
+          <section id="mapBoard" tabindex="-1" aria-label="촬영지 지도와 시각">
+            <div class="mapBar">
+              <strong id="mapContext"></strong>
+              <details id="mapSettings">
+                <summary>지도 설정</summary>
+                <div class="tools">
+                  <button id="near">예상 구역 확대</button>
+                  <button id="both">전경까지 보기</button>
+                  <button id="track" aria-pressed="true">후보 따라가기</button>
+                  <button id="tiles" aria-pressed="false">배경 지도 켜기</button>
+                  <button id="estimate" aria-pressed="true">기하 추정</button>
+                  <button type="button" hidden id="focusPass" aria-pressed="false">후보 강조</button>
+                </div>
+                <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
+              </details>
             </div>
-            <div class="photoKey">
-              <span><b>＋</b> <span id="photoFrontName">전경</span></span><span><b>●</b> <span id="skyKey"></span></span>
-              <span id="photoHatch" hidden>▧ 높이 미확인</span>
-            </div>
-          </div>
-          <div class="shotReadout">
-            <strong id="photoTitle"></strong>
-            <p id="photoOffset"></p>
-            <p id="photoDirection"></p>
-            <p id="photoSight"></p>
-            <p id="photoSource"></p>
-          </div>
-        </div>
-      </section>
-      <p id="planetNow" class="hint" hidden></p>
-      <div class="tools">
-        <label for="timeStep">전후 경계 비교</label>
-        <select id="timeStep">
-          <option value="0">끄기</option>
-          <option value="1">앞뒤 1분</option>
-          <option value="5">앞뒤 5분</option>
-        </select>
-        <button id="fitTimes" hidden>세 시각 함께 보기</button>
-      </div>
-      <div id="timeComparison" hidden>
-        <div id="timeRows"></div>
-        <small>기하 추정만 비교합니다. 대표점 간 직선거리는 필수 이동량이나 보행 경로가 아닙니다.</small>
-      </div>
-      <p id="pinText"></p>
-      <details id="refraction" hidden>
-        <summary>고정 위치에서 달의 대기 굴절 비교</summary>
-        <p class="hint">지도는 무굴절 그대로입니다. 카메라 해발 기준으로 선택 시각 전후 5분을 비교합니다. 지형·건물 가림과 지표 시선 굴절은 검사하지 않습니다.</p>
-        <label>비교 기준<select id="refractionRule">
-          <option value="center">계획의 달 중심 간격</option>
-          <option value="lower">달 아래 끝과 전경점 접촉</option>
-        </select></label>
-        <div class="tools">
-          <label>기압 (hPa)<input type="number" id="airPressure" min="300" max="1100" step="any" value="1010" required></label>
-          <label>기온 (°C)<input type="number" id="airTemperature" min="-80" max="60" step="any" value="10" required></label>
-          <button type="button" id="compareRefraction">두 시간대 비교</button>
-        </div>
-        <p class="hint">Saemundsson 근사 · 무굴절 고도 0~15°, 기압 300~1100 hPa, 기온 −80~60 °C. 기본값은 1010 hPa, 10 °C입니다. 중심만 올리고 원반 변형은 계산하지 않습니다.</p>
-        <div id="refractionResult" role="status"></div>
-      </details>
-      <ul id="verdicts"></ul>
-      <div id="candidate"></div>
-      <div id="forecastStatus" role="status"></div>
-      <div class="tools">
-        <button id="fixCandidate" class="primary">이 후보 고정</button>
-        <button id="nextMatch">다음 후보 시각</button>
-        <button id="unfix" hidden>고정 해제</button>
-      </div>
-      <details id="weather" class="field-panel">
-        <summary>촬영지와 전경의 구름량·시정 예보</summary>
-        <p>기기에서만 읽습니다. 구름량은 촬영 방향의 차폐 확률이 아닙니다. 닫으면 예보 표시를 끕니다.</p>
-        <label>예보 JSON (최대 2 MiB)<input type="file" accept=".json,application/json"></label>
-        <div class="tools">
-          <button type="button">예보 지우기</button>
-          <a href="examples/weather.json" download>모의 예보 받기</a>
-        </div>
-        <p role="status"></p>
-        <div class="weather-current"></div>
-        <div class="weather-windows"></div>
-      </details>
-      <details id="fieldCheck" class="field-panel" hidden>
-        <summary>현장에서 고정 위치와 비교</summary>
-        <p>기기 위치는 요청할 때 한 번만 읽습니다. 취득 시각·시간대와 정확도를 표시하며 앱에서 위치를 저장하거나 전송하지 않습니다. 닫으면 현장 위치를 지웁니다.</p>
-        <div class="tools">
-          <button id="locateOnce" type="button">현재 위치 한 번 확인</button>
-          <button id="markField" type="button" aria-pressed="false">지도에서 현장 위치 지정</button>
-          <button id="endField" type="button">확인 종료</button>
-        </div>
-        <form id="fieldCoords" class="dateFields" autocomplete="off">
-          <label>현장 위도<input type="number" name="lat" min="-90" max="90" step="any" required></label>
-          <label>현장 경도<input type="number" name="lon" min="-180" max="180" step="any" required></label>
-          <button>입력 좌표 비교</button>
-        </form>
-        <div id="fieldStatus" role="status"></div>
-      </details>
-      <details id="shootingRecords" class="field-panel">
-        <summary>계획과 실제 촬영 기록 비교</summary>
-        <strong id="recordPlan"></strong>
-        <form id="recordForm" autocomplete="off" hidden>
-          <p>실제로 촬영한 값을 입력하세요. 현장 확인 위치는 가져오지 않습니다. 저장을 누르면 이 브라우저에만 기록합니다.</p>
-          <div class="dateFields">
-            <label>실제 위도<input type="number" name="lat" min="-90" max="90" step="any" required></label>
-            <label>실제 경도<input type="number" name="lon" min="-180" max="180" step="any" required></label>
-            <label>카메라 높이 기준<select name="heightMode"><option value="eye">해발 (m)</option><option value="tripod">지면에서 (m)</option></select></label>
-            <label>실제 높이 (m)<input type="number" name="heightM" min="-500" max="10000" step="any" required></label>
-          </div>
-          <div class="dateFields">
-            <label>촬영 날짜<input type="date" name="actualDate" min="1900-01-01" max="2100-12-31" required></label>
-            <label>촬영 시각 (시:분:초)<input type="text" name="clock" placeholder="01:13:30" pattern="([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]" required></label>
-            <label>기록 시간대<select name="zone"><option value="">미확인</option><option value="plan">계획 시간대</option><option value="UTC">UTC</option></select></label>
-            <label hidden>반복된 시각<select name="fold"><option value="">선택</option><option value="0">첫 번째</option><option value="1">두 번째</option></select></label>
-          </div>
-          <div class="dateFields">
-            <label>입력 근거<input name="source" maxlength="100" placeholder="예시 · 촬영 메모" required></label>
-            <label>직접 관측 결과 (선택)<input name="observation" maxlength="240" placeholder="예시 · 구름에 가림"></label>
-            <button>실제 조건으로 다시 계산</button>
-          </div>
-        </form>
-        <div id="recordPreview" role="status"></div>
-        <button type="button" id="saveRecord" hidden>이 기기에 기록 저장</button>
-        <div id="recordHistory"></div>
-      </details>
-      <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
-      <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
-      <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형·건물 검사</button>
-      <form id="survey" hidden>
-        <div class="dateFields">
-          <button type="button" id="cancelSurvey" hidden>지형 검사 취소</button>
-          <span id="surveyProgress" role="status"></span>
-        </div>
-        <details id="fujiData" hidden></details>
-        <label id="surfaceOption" hidden>
-          <input id="surfaceRule" type="checkbox">
-          선택한 표고 셀을 능선 표면으로 보기 · 셀 내부 가림은 추정
-        </label>
-        <div id="areaTools" hidden>
-          <div class="tools">
-            <strong>검사 중심</strong>
-            <button type="button" id="useView">현재 지도 중심 사용</button>
-            <button type="button" id="usePin" disabled>고정 핀 사용</button>
-          </div>
-          <p id="areaHint" role="status"></p>
-        </div>
-        <div class="tools">
-          <label>중심 위도 <input type="number" name="lat" min="-90" max="90" step="any" required value="35.345"></label>
-          <label>경도 <input type="number" name="lon" min="-180" max="180" step="any" required value="138.85"></label>
-          <button id="runSurvey" type="submit">구역 검사</button>
-          <details><summary>상세 보기 · 표본 간격과 자료 출처</summary>
-          <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택 (DEM5A 5 m → Z11 약 60 m 대체 · 지원 구역 밖은 미지원)</span>
-          <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
-          </details>
-        </div>
-        <details><summary>상세 보기 · 계산 근거</summary><strong id="surveyRule"></strong></details>
-        <p><span id="surveyWarning"></span><span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　◐ 기본 범위만 통과·원거리 미확인　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
-        <div id="sampleInfo"></div>
-        <section id="siteMargin" hidden aria-label="위치와 시간 여유">
-          <div class="tools">
-            <strong id="marginHeading"></strong>
-            <button type="button" id="keepSite">비교 기준으로 고정</button>
-            <button type="button" id="clearSite" hidden>비교 기준 해제</button>
-          </div>
-          <div id="marginCards"></div>
-          <small>지도에서 점선 원은 비교 기준입니다. 주변 8방향은 같은 시각, 시간 여유는 같은 자리에서 당일 1분 간격으로 검사합니다. 표본 사이와 구역 밖은 미검사입니다.</small>
-        </section>
-        <details id="samplePicker" hidden>
-          <summary>좌표별 표본 선택</summary>
-          <div id="sampleList"></div>
-        </details>
-      </form>
-      <details id="accessPanel">
-        <summary>보행로와 출입 근거</summary>
-        <label>현장 근거 JSON <input type="file" id="accessFile" accept=".json"></label>
-        <button type="button" id="clearAccess">근거 지우기</button>
-        <span id="accessStatus" role="status"></span>
-        <p class="hint">현재 전경의 예상 구역 안에서만 표시합니다. 진한 실선은 야간 개방 확인, 점선은 미확인, 붉은 선은 추천 제외입니다. 구간을 누르면 중점을 고정합니다.</p>
-        <div id="accessPaths"></div>
-      </details>
-      <p id="light" class="hint"></p>
-      <details>
-        <summary>촬영지 좌표 직접 입력</summary>
-        <form id="coordinates" class="dateFields">
-          <label>촬영지 위도<input name="lat" type="number" min="-90" max="90" step="any" required></label>
-          <label>촬영지 경도<input name="lon" type="number" min="-180" max="180" step="any" required></label>
-          <button>촬영지 고정</button>
-        </form>
-      </details>
-      <p id="coverageDates" role="status"></p>
-      <div class="tools" id="ranges"></div>
-      <details id="journey">
-        <summary>출발 마감과 촬영 여유 비교</summary>
-        <p class="hint">시간 막대가 목표 시각입니다. 이동 시간은 직선거리로 추정하지 않습니다. 같은 좌표에서 구도가 이어지는 마지막 분까지 계산합니다(기하 추정).</p>
-        <div class="dateFields">
-          <label>현지 출발 시각<input id="departure" type="time"></label>
-          <label id="repeatDeparture" hidden>중복 시각<select><option>첫 번째</option><option>두 번째</option></select></label>
-          <label>장비 설치(분)<input id="setupMinutes" type="number" min="0" max="1440" value="8"></label>
-        </div>
-        <div id="destinations"></div>
-        <template id="destination">
-          <section>
-            <strong></strong>
-            <div class="dateFields">
-              <label>이동(분)<input type="number" min="0" max="1440" placeholder="미확인"></label>
-              <label>이동 시간 근거<input type="text" placeholder="직접 예상"></label>
-            </div>
-            <div role="status"></div>
+            <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+              <defs>
+                <pattern id="estimated" patternUnits="userSpaceOnUse" width="12" height="12">
+                  <rect width="12" height="12" fill="#00b7a2" fill-opacity=".35"/>
+                  <path d="M0 12 12 0" stroke="#006862" stroke-opacity=".55" stroke-width="1.4"/>
+                </pattern>
+              </defs>
+            </svg>
+            <div id="geo" aria-label="촬영 표본과 구도 일치 예상 구역 지도"></div>
           </section>
-        </template>
-      </details>
-      <section id="m31Sky" hidden></section>
-      <section id="pinCompare" hidden aria-label="전경별 기하 추정 비교">
-        <div class="tools">
-          <strong>전경별 기하 추정</strong>
-          <button id="holdSite" aria-pressed="true">촬영지 고정</button>
-          <button id="holdTime" aria-pressed="false">시각 고정</button>
+          <div class="scrub">
+            <strong id="when"></strong>
+            <button id="animate">재생</button>
+            <input id="clock" type="range" min="0" value="0" step="1" aria-label="촬영지 현지 시각">
+            <button id="previous" aria-label="1분 전">−1분</button>
+            <button id="forward" aria-label="1분 후">+1분</button>
+          </div>
+          <div id="sampleFocus" class="tools" hidden>
+            <strong id="mapCount"></strong>
+            <button type="button" id="mapDay">하루 후보 찾기</button>
+            <button type="button" id="surveyView" hidden>지도 중심 재검사</button>
+          </div>
+          <div id="sampleLegend" hidden aria-label="검사한 촬영 표본 범례">
+            <span><b data-state="passed">✓</b><span id="matchKey">구도·지형·건물 통과</span></span>
+            <span><b data-state="partial">◐</b>기본 범위만 통과·원거리 미확인</span>
+            <span><b data-state="blocked">×</b>지형 가림</span>
+            <span id="buildingKey"><b data-state="building">▥</b>건물 가림</span>
+            <span><b data-state="missing">?</b>자료 부족</span>
+            <span><b data-state="unchecked">○</b>미검사</span>
+            <span><b data-state="outside">−</b>구도 밖</span>
+          </div>
+          <p id="reliefKey" class="hint" hidden>국토지리원 표고 가공 · 밝을수록 높은 지형 · 등고선 20 m · 도로와 지명은 배경 지도를 켜서 확인하세요.</p>
         </div>
-        <div id="compareRows"></div>
-        <p class="hint">지형 검사는 선택한 전경의 결과만 따로 표시합니다. 대표 후보까지의 직선거리는 도보 거리가 아닙니다.</p>
-      </section>
-      <p class="hint">색칠은 같은 카메라 해발을 가정한 1분 간격의 기하학적 추정입니다. 낮과 박명도 포함합니다. 지형·건물 가림, 수면, 출입, 날씨와 대기 굴절은 반영하지 않습니다.</p>
+        <div id="inspector">
+          <section id="viewBoard" tabindex="-1" aria-labelledby="viewHeading">
+            <div class="boardHeading">
+              <h2 id="viewHeading">촬영 구도</h2>
+              <details id="planSummary">
+                <summary>계산 조건</summary>
+                <p id="summary"></p>
+              </details>
+            </div>
+            <div class="tools" id="siteActions">
+              <button id="nextMatch">다음 후보 시각</button>
+              <button id="unfix" hidden>고정 해제</button>
+            </div>
+            <section id="shotFinder" hidden aria-label="검사한 구역의 촬영 후보">
+              <div id="siteView" hidden>
+                <div>
+                  <div class="shotFrame">
+                    <canvas id="photoView" role="img" aria-label="촬영지 눈높이에서 본 구도"></canvas>
+                    <span class="frameTag" id="photoFrontTag" aria-hidden="true"></span>
+                    <span class="frameTag" id="photoSkyTag" aria-hidden="true"></span>
+                  </div>
+                  <div class="photoKey">
+                    <span><b>＋</b> <span id="photoFrontName">전경</span></span><span><b>●</b> <span id="skyKey"></span></span>
+                    <span id="photoHatch" hidden>▧ 높이 미확인</span>
+                  </div>
+                </div>
+                <div class="shotReadout">
+                  <strong id="photoTitle"></strong>
+                  <p id="photoOffset"></p>
+                  <p id="photoSight"></p>
+                  <details class="readMore">
+                    <summary>방위·고도와 계산 근거</summary>
+                    <p id="photoDirection"></p>
+                    <p id="photoSource"></p>
+                  </details>
+                </div>
+              </div>
+              <div class="guideHead">
+                <div>
+                  <strong id="shotSummary"></strong>
+                  <p id="shotWhy"></p>
+                  <p id="shotHelp"></p>
+                </div>
+              </div>
+              <div id="nowShots" class="shotButtons"></div>
+            </section>
+            <p id="planetNow" class="hint" hidden></p>
+            <details id="locationDetail" open>
+              <summary>위치 판정과 예상 후보</summary>
+              <p id="pinText"></p>
+              <ul id="verdicts"></ul>
+              <div id="candidate"></div>
+              <div class="tools">
+                <button id="fixCandidate">이 후보 고정</button>
+              </div>
+              <div id="key"><span>청록 사선 · 지형 미확인 예상 구역</span><span>주황색 원 · 현재 날짜 / 파란색 원 · 다른 날짜 후보</span><span>보라색 점·테두리 · 고정 위치</span></div>
+            </details>
+            <div id="forecastStatus" role="status"></div>
+            <details>
+              <summary>촬영지 좌표 직접 입력</summary>
+              <form id="coordinates" class="dateFields">
+                <label>촬영지 위도<input name="lat" type="number" min="-90" max="90" step="any" required></label>
+                <label>촬영지 경도<input name="lon" type="number" min="-180" max="180" step="any" required></label>
+                <button>촬영지 고정</button>
+              </form>
+            </details>
+          </section>
+          <section id="timeBoard" tabindex="-1" aria-labelledby="timeHeading">
+            <h2 id="timeHeading">촬영 시간대</h2>
+            <div id="daySearch" hidden>
+              <button type="button" id="findDay">이 구역 하루 탐색</button>
+              <div id="dayShots" hidden>
+                <p id="searchNote" role="status"></p>
+                <div id="dayChoices" class="shotButtons"></div>
+                <button type="button" id="moreShots" hidden>더 보기</button>
+              </div>
+            </div>
+            <h3 id="rangeHeading">예상 구간</h3>
+            <p id="coverageDates" role="status"></p>
+            <div class="tools" id="ranges"></div>
+            <p id="light" class="hint"></p>
+            <details id="dates"><summary>여러 날짜와 촬영 방향</summary></details>
+            <div class="dateFields">
+              <button id="cancelDates" hidden>날짜 탐색 취소</button>
+              <span id="dateProgress" role="status"></span>
+            </div>
+            <div class="tools">
+              <label for="timeStep">전후 경계 비교</label>
+              <select id="timeStep">
+                <option value="0">끄기</option>
+                <option value="1">앞뒤 1분</option>
+                <option value="5">앞뒤 5분</option>
+              </select>
+              <button id="fitTimes" hidden>세 시각 함께 보기</button>
+            </div>
+            <div id="timeComparison" hidden>
+              <div id="timeRows"></div>
+              <small>기하 추정만 비교합니다. 대표점 간 직선거리는 필수 이동량이나 보행 경로가 아닙니다.</small>
+            </div>
+            <details id="refraction" hidden>
+              <summary>고정 위치에서 달의 대기 굴절 비교</summary>
+              <p class="hint">지도는 무굴절 그대로입니다. 카메라 해발 기준으로 선택 시각 전후 5분을 비교합니다. 지형·건물 가림과 지표 시선 굴절은 검사하지 않습니다.</p>
+              <label>비교 기준<select id="refractionRule">
+                <option value="center">계획의 달 중심 간격</option>
+                <option value="lower">달 아래 끝과 전경점 접촉</option>
+              </select></label>
+              <div class="tools">
+                <label>기압 (hPa)<input type="number" id="airPressure" min="300" max="1100" step="any" value="1010" required></label>
+                <label>기온 (°C)<input type="number" id="airTemperature" min="-80" max="60" step="any" value="10" required></label>
+                <button type="button" id="compareRefraction">두 시간대 비교</button>
+              </div>
+              <p class="hint">Saemundsson 근사 · 무굴절 고도 0~15°, 기압 300~1100 hPa, 기온 −80~60 °C. 기본값은 1010 hPa, 10 °C입니다. 중심만 올리고 원반 변형은 계산하지 않습니다.</p>
+              <div id="refractionResult" role="status"></div>
+            </details>
+            <section id="m31Sky" hidden></section>
+            <section id="pinCompare" hidden aria-label="전경별 기하 추정 비교">
+              <div class="tools">
+                <strong>전경별 기하 추정</strong>
+                <button id="holdSite" aria-pressed="true">촬영지 고정</button>
+                <button id="holdTime" aria-pressed="false">시각 고정</button>
+              </div>
+              <div id="compareRows"></div>
+              <p class="hint">지형 검사는 선택한 전경의 결과만 따로 표시합니다. 대표 후보까지의 직선거리는 도보 거리가 아닙니다.</p>
+            </section>
+          </section>
+          <section id="surveyBoard" tabindex="-1" aria-labelledby="surveyHeading">
+            <h2 id="surveyHeading">지형·건물 검사</h2>
+            <button id="terrain" aria-expanded="false" aria-controls="survey">후지산 지형·건물 검사</button>
+            <form id="survey" hidden>
+              <div class="dateFields">
+                <button type="button" id="cancelSurvey" hidden>지형 검사 취소</button>
+                <span id="surveyProgress" role="status"></span>
+              </div>
+              <details id="fujiData" hidden></details>
+              <label id="surfaceOption" hidden>
+                <input id="surfaceRule" type="checkbox">
+                <span>선택한 표고 셀을 능선 표면으로 보기 · 셀 내부 가림은 추정</span>
+              </label>
+              <div id="areaTools" hidden>
+                <div class="tools">
+                  <strong>검사 중심</strong>
+                  <button type="button" id="useView">현재 지도 중심 사용</button>
+                  <button type="button" id="usePin" disabled>고정 핀 사용</button>
+                </div>
+                <p id="areaHint" role="status"></p>
+              </div>
+              <div class="tools">
+                <label>중심 위도 <input type="number" name="lat" min="-90" max="90" step="any" required value="35.345"></label>
+                <label>경도 <input type="number" name="lon" min="-180" max="180" step="any" required value="138.85"></label>
+                <button id="runSurvey" type="submit">구역 검사</button>
+                <details><summary>상세 보기 · 표본 간격과 자료 출처</summary>
+                <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택 (DEM5A 5 m → Z11 약 60 m 대체 · 지원 구역 밖은 미지원)</span>
+                <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
+                </details>
+              </div>
+              <details><summary>상세 보기 · 계산 근거</summary><strong id="surveyRule"></strong></details>
+              <p><span id="surveyWarning"></span><span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　◐ 기본 범위만 통과·원거리 미확인　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
+              <div id="sampleInfo"></div>
+              <details id="siteMargin" hidden>
+                <summary>주변 8곳과 시간 여유 비교</summary>
+                <div class="tools">
+                  <strong id="marginHeading"></strong>
+                  <button type="button" id="keepSite">비교 기준으로 고정</button>
+                  <button type="button" id="clearSite" hidden>비교 기준 해제</button>
+                </div>
+                <div id="marginCards"></div>
+                <small>지도에서 점선 원은 비교 기준입니다. 주변 8방향은 같은 시각, 시간 여유는 같은 자리에서 당일 1분 간격으로 검사합니다. 표본 사이와 구역 밖은 미검사입니다.</small>
+              </details>
+              <details id="samplePicker" hidden>
+                <summary>좌표별 표본 선택</summary>
+                <div id="sampleList"></div>
+              </details>
+            </form>
+            <p class="hint">색칠은 같은 카메라 해발을 가정한 1분 간격의 기하학적 추정입니다. 낮과 박명도 포함합니다. 지형·건물 가림, 수면, 출입, 날씨와 대기 굴절은 반영하지 않습니다.</p>
+          </section>
+          <section id="fieldBoard" tabindex="-1" aria-labelledby="fieldHeading">
+            <h2 id="fieldHeading">현장 준비와 기록</h2>
+            <p id="lakeAccess" hidden>
+              <strong>다누키호 출입·촬영 조건</strong><br>
+              <a href="https://fujisan3776.jp/nagame/2201/n0424.html" target="_blank" rel="noopener">남쪽 호숫가 기준 좌표</a> ·
+              <a href="https://tanukiko.com/" target="_blank" rel="noopener">현장 출입 공지</a> ·
+              <a href="https://tanukiko.com/shooting/" target="_blank" rel="noopener">촬영 안내</a>
+            </p>
+            <details id="accessPanel">
+              <summary>보행로와 출입 근거</summary>
+              <label>현장 근거 JSON <input type="file" id="accessFile" accept=".json"></label>
+              <button type="button" id="clearAccess">근거 지우기</button>
+              <span id="accessStatus" role="status"></span>
+              <p class="hint">현재 전경의 예상 구역 안에서만 표시합니다. 진한 실선은 야간 개방 확인, 점선은 미확인, 붉은 선은 추천 제외입니다. 구간을 누르면 중점을 고정합니다.</p>
+              <div id="accessPaths"></div>
+            </details>
+            <details id="journey">
+              <summary>출발 마감과 촬영 여유 비교</summary>
+              <p class="hint">시간 막대가 목표 시각입니다. 이동 시간은 직선거리로 추정하지 않습니다. 같은 좌표에서 구도가 이어지는 마지막 분까지 계산합니다(기하 추정).</p>
+              <div class="dateFields">
+                <label>현지 출발 시각<input id="departure" type="time"></label>
+                <label id="repeatDeparture" hidden>중복 시각<select><option>첫 번째</option><option>두 번째</option></select></label>
+                <label>장비 설치(분)<input id="setupMinutes" type="number" min="0" max="1440" value="8"></label>
+              </div>
+              <div id="destinations"></div>
+              <template id="destination">
+                <section>
+                  <strong></strong>
+                  <div class="dateFields">
+                    <label>이동(분)<input type="number" min="0" max="1440" placeholder="미확인"></label>
+                    <label>이동 시간 근거<input type="text" placeholder="직접 예상"></label>
+                  </div>
+                  <div role="status"></div>
+                </section>
+              </template>
+            </details>
+            <details id="weather" class="field-panel">
+              <summary>촬영지와 전경의 구름량·시정 예보</summary>
+              <p>기기에서만 읽습니다. 구름량은 촬영 방향의 차폐 확률이 아닙니다. 닫으면 예보 표시를 끕니다.</p>
+              <label>예보 JSON (최대 2 MiB)<input type="file" accept=".json,application/json"></label>
+              <div class="tools">
+                <button type="button">예보 지우기</button>
+                <a href="examples/weather.json" download>모의 예보 받기</a>
+              </div>
+              <p role="status"></p>
+              <div class="weather-current"></div>
+              <div class="weather-windows"></div>
+            </details>
+            <details id="fieldCheck" class="field-panel" hidden>
+              <summary>현장에서 고정 위치와 비교</summary>
+              <p>기기 위치는 요청할 때 한 번만 읽습니다. 취득 시각·시간대와 정확도를 표시하며 앱에서 위치를 저장하거나 전송하지 않습니다. 닫으면 현장 위치를 지웁니다.</p>
+              <div class="tools">
+                <button id="locateOnce" type="button">현재 위치 한 번 확인</button>
+                <button id="markField" type="button" aria-pressed="false">지도에서 현장 위치 지정</button>
+                <button id="endField" type="button">확인 종료</button>
+              </div>
+              <form id="fieldCoords" class="dateFields" autocomplete="off">
+                <label>현장 위도<input type="number" name="lat" min="-90" max="90" step="any" required></label>
+                <label>현장 경도<input type="number" name="lon" min="-180" max="180" step="any" required></label>
+                <button>입력 좌표 비교</button>
+              </form>
+              <div id="fieldStatus" role="status"></div>
+            </details>
+            <details id="shootingRecords" class="field-panel">
+              <summary>계획과 실제 촬영 기록 비교</summary>
+              <strong id="recordPlan"></strong>
+              <form id="recordForm" autocomplete="off" hidden>
+                <p>실제로 촬영한 값을 입력하세요. 현장 확인 위치는 가져오지 않습니다. 저장을 누르면 이 브라우저에만 기록합니다.</p>
+                <div class="dateFields">
+                  <label>실제 위도<input type="number" name="lat" min="-90" max="90" step="any" required></label>
+                  <label>실제 경도<input type="number" name="lon" min="-180" max="180" step="any" required></label>
+                  <label>카메라 높이 기준<select name="heightMode"><option value="eye">해발 (m)</option><option value="tripod">지면에서 (m)</option></select></label>
+                  <label>실제 높이 (m)<input type="number" name="heightM" min="-500" max="10000" step="any" required></label>
+                </div>
+                <div class="dateFields">
+                  <label>촬영 날짜<input type="date" name="actualDate" min="1900-01-01" max="2100-12-31" required></label>
+                  <label>촬영 시각 (시:분:초)<input type="text" name="clock" placeholder="01:13:30" pattern="([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]" required></label>
+                  <label>기록 시간대<select name="zone"><option value="">미확인</option><option value="plan">계획 시간대</option><option value="UTC">UTC</option></select></label>
+                  <label hidden>반복된 시각<select name="fold"><option value="">선택</option><option value="0">첫 번째</option><option value="1">두 번째</option></select></label>
+                </div>
+                <div class="dateFields">
+                  <label>입력 근거<input name="source" maxlength="100" placeholder="예시 · 촬영 메모" required></label>
+                  <label>직접 관측 결과 (선택)<input name="observation" maxlength="240" placeholder="예시 · 구름에 가림"></label>
+                  <button>실제 조건으로 다시 계산</button>
+                </div>
+              </form>
+              <div id="recordPreview" role="status"></div>
+              <button type="button" id="saveRecord" hidden>이 기기에 기록 저장</button>
+              <div id="recordHistory"></div>
+            </details>
+          </section>
+        </div>
       </div>
     </section>
   </main>
