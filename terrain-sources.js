@@ -112,6 +112,60 @@ export function covers(source, lat, lon) {
     lon >= bounds[0] && lon <= bounds[2] && lat >= bounds[1] && lat <= bounds[3];
 }
 
+export function metres(value, unit) {
+  if (!Number.isFinite(value)) return NaN;
+  return unit === "m" ? value : unit === "cm" ? value / 100 : unit === "ft" ? value * 0.3048 : NaN;
+}
+
+// 기준 자료와 같은 지점을 측량한 원시 높이 쌍만 비교. 잔차로 지형을 보정하지 않는다.
+function verticalRecord(source, base) {
+  if (!completeSource(source) || !completeSource(base) || !knownText(base.id) || base.reference !== "absolute" ||
+      !Number.isFinite(metres(1, base.unit)) || !knownText(source.datum) ||
+      !Number.isFinite(metres(1, source.unit)) || source.kind !== base.kind) return null;
+  const record = { datum: source.datum, unit: source.unit, reference: source.reference };
+  if (source.datum !== base.datum) {
+    const model = source.geoid;
+    if (source.reference !== "ellipsoid" || !knownText(model?.name) ||
+        model.from !== source.datum || model.to !== base.datum ||
+        !Number.isFinite(model.heightM) || !validBox(model.bounds)) return null;
+    record.geoid = { ...model, bounds: [...model.bounds] };
+  } else if (source.reference !== "absolute" || source.geoid) return null;
+  if (source === base) return record;
+  const seam = source.seam;
+  if (seam?.base !== base.id || !knownText(seam.basis) || !Number.isFinite(seam.toleranceM) ||
+      seam.toleranceM < 0 || !Array.isArray(seam.points) || !seam.points.length) return null;
+  const residualsM = [];
+  for (const point of seam.points) {
+    if (!point || !covers(base, point.lat, point.lon) || !covers(source, point.lat, point.lon) ||
+        (record.geoid && !covers({ coverage: record.geoid.bounds }, point.lat, point.lon))) return null;
+    const residual = metres(point.value, source.unit) - (record.geoid?.heightM ?? 0) -
+      metres(point.baseValue, base.unit);
+    if (!Number.isFinite(residual) || Math.abs(residual) > seam.toleranceM) return null;
+    residualsM.push(residual);
+  }
+  record.seam = { base: base.id, toleranceM: seam.toleranceM, basis: seam.basis, residualsM };
+  return record;
+}
+
+// 기존 단일 기준 공급처의 타일 계약은 절대 표고 m. 혼합 자료는 기준 자료를 명시한다.
+export function verticalProvider(provider) {
+  if (!provider?.sources?.length) return provider;
+  const sources = provider.sources;
+  if (provider.verticalBase === undefined &&
+      !sources.some(s => s.unit !== undefined || s.reference !== undefined || s.geoid || s.seam)) return provider;
+  const bases = sources.filter(s => s.id === provider.verticalBase && (!s.provider || s.provider === provider.id));
+  const base = bases.length === 1 ? bases[0] : null;
+  return { ...provider, sources: sources.map(source => {
+    const vertical = verticalRecord(source, base);
+    if (!vertical) return { ...source, datum: null };
+    const bounds = vertical.geoid?.bounds;
+    const coverage = bounds ? (lat, lon) => covers(source, lat, lon) && covers({ coverage: bounds }, lat, lon)
+      : source.coverage;
+    return { ...source, coverage, datum: base.datum, unit: "m", reference: "absolute", vertical,
+      readTile: typeof source.readTile === "function" ? source.readTile.bind(source) : undefined };
+  }) };
+}
+
 export function compatible(finer, coarser) {
   return !!finer && !!coarser && finer.datum === coarser.datum && finer.kind === coarser.kind;
 }
@@ -134,6 +188,7 @@ export function summary(source) {
       kind: source.kind,
       kindLabel: source.kindLabel ?? (source.kind === "surface" ? "표면" : "지면"),
       datum: source.datum,
+      ...(source.vertical && { vertical: source.vertical }),
       updated: source.updated,
       terms: source.terms,
       note: source.note ?? "",
