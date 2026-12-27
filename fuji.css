@@ -158,6 +158,14 @@ select { width: auto; margin-left: auto; min-height: 44px; }
 #storage:empty { display: none; }
 #fixedPhoto { max-width: min(100%, 620px); margin: 12px auto; border-radius: 8px; }
 #preview { display: block; position: static; width: 100%; height: auto; }
+#starPlaces, #starDetails {
+  background: #e8f5f3; color: #173537; padding: .9rem; text-align: left;
+  line-height: 1.6; overflow-wrap: anywhere; min-width: 0;
+}
+#starPlaces select { display: block; margin: .6rem 0; width: 100%; max-width: 100%; }
+#fixed:has(#starDetails:not([hidden])) #verdict { position: static; max-height: none; }
+#starDetails { word-break: keep-all; }
+#starDetails div { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid #b9d3cf; }
 #fixedCaption { text-align: left; word-break: keep-all; overflow-wrap: anywhere; }
 #fixed #editPhoto { width: auto; padding-inline: 14px; }
 #preview[hidden] { display: none; }

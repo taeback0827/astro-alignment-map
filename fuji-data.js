@@ -165,6 +165,11 @@ export function fujiVerdict(site, result) {
   const front = result.anchor ?? site;
   const sky = result.trace ?? result.skyTrace;
   const { state } = result;
+  if (result.group?.reason) {
+    const code = state === "별 잘림" ? "outside" : state === "자료 부족" ? "missing"
+      : result.group.reason.endsWith("건물 가림") ? "building" : "blocked";
+    return [{ outside:"−", missing:"?", building:"▥", blocked:"×" }[code], code, result.group.reason];
+  }
   if (state === "반경 밖") return ["○", "unchecked", "미검사 · 반경 밖"];
   if (state === "방향 불일치") return ["−", "outside", `방향 불일치 · ${front.az.toFixed(3)}°`];
   if (state.endsWith("가림")) {
