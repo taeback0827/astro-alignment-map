@@ -66,7 +66,7 @@ function drawGrid(L, map, grid) {
   ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([half+1,0]).lng],lat));
 }
 
-export function showForecast(settings, useFujiData) {
+export function showForecast(settings, useFujiData, viewState, originalPlan) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
   disposeField?.();
@@ -173,7 +173,15 @@ export function showForecast(settings, useFujiData) {
     timer = null;
     el("animate").textContent = "재생";
   }
+  function remember() {
+    const {lat, lng} = map.getCenter();
+    const forecast = {plan: originalPlan, point: plan.id, pin, minute: Number(clock.value),
+      center: [lat, lng], zoom: map.getZoom(), follow: el("track").getAttribute("aria-pressed") === "true"};
+    history.replaceState({...history.state, forecast}, "");
+  }
   function close() {
+    window.removeEventListener("pagehide", remember);
+    if (history.state?.forecast) history.replaceState({...history.state, forecast: null}, "");
     stopDates();
     pause();
     disposeField?.();
@@ -545,6 +553,7 @@ export function showForecast(settings, useFujiData) {
         (packed ? "Z15 지형·건물 검사" : "지형 검사") + " · 지면 + 1.6 m · " +
         (plan.target==="moon" ? criterion[terrainRule.moonCriterion] : `${body} 중심`) +
         (packed ? " · 표본 사이 미검사" : " · 건물 가림 미확인");
+      el("surveyWarning").textContent = delft ? "" : packed ? "표본 사이 미검사 · " : "건물 가림 미확인 · ";
       el("basicLegend").hidden = packed;
     }
     const margin = el("siteMargin");
@@ -1213,7 +1222,15 @@ export function showForecast(settings, useFujiData) {
     }));
     clock.value = start;
     dateSearch(el("dates"), plan.date, search);
-    select(first);
+    select(valid.find(item => item.plan.id === viewState?.point) ?? first);
+    if (viewState) {
+      pick(viewState.pin);
+      follow(false);
+      draw(viewState.minute);
+      map.setView(viewState.center, viewState.zoom, {animate:false});
+      follow(viewState.follow);
+    }
+    window.addEventListener("pagehide", remember);
     refresh();
     el("title").focus({preventScroll:true});
     window.scrollTo(0,0);

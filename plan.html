@@ -18,6 +18,7 @@
   <main>
     <div id="editor">
     <header class="site-header">
+      <a href="index.html">시작 화면</a>
       <nav aria-label="주요 화면">
         <a href="plan.html" aria-current="page">촬영 계획</a>
         <a href="fuji.html">후지산 정렬 지도</a>
@@ -71,7 +72,8 @@
     </div>
     <section id="options" hidden aria-labelledby="optionsTitle">
       <div class="tools">
-        <h2 id="optionsTitle" tabindex="-1">전경 선택</h2>
+        <h2 id="optionsTitle" tabindex="-1">① 전경 찾기</h2>
+        <button type="button" id="findPlace">지도에서 전경 찾기</button>
         <button type="button" id="openSummit" aria-haspopup="dialog">후지산 정상부에서 선택</button>
         <select id="searchMode" aria-label="전경 탐색 방식">
           <option value="single">한 곳만</option>
@@ -218,7 +220,7 @@
     <form id="plan" autocomplete="off" novalidate>
       <div>
         <fieldset>
-          <legend>전경 기준점과 탐색 구역</legend>
+          <legend>② 날짜·구도 설정</legend>
           <label>전경<select name="foreground">
             <option value="mountain">산 정상</option>
             <option value="building">건물 지붕 끝</option>
@@ -367,7 +369,6 @@
       </div>
       <div id="pointTools" class="tools">
         <label><span id="editing"></span> 이름 <input id="pointName" maxlength="32"></label>
-        <button type="button" id="findPlace">지도에서 전경 찾기</button>
         <button type="button" id="confirmPoint">이 지점 확정</button>
         <button type="button" id="editShape">정렬 지도에서 선·면 편집</button>
         <button type="button" id="earlier">앞으로</button>
@@ -388,7 +389,8 @@
     </div>
     <section id="forecast" hidden aria-label="시간별 촬영지">
       <header>
-        <h1 id="title" tabindex="-1">시간별 촬영지</h1>
+        <h1 id="title" tabindex="-1">③ 시간별 촬영지</h1>
+        <a href="./?example=lake">예제 둘러보기 · 합성 호숫가</a>
         <button id="edit">조건 수정</button>
         <button type="button" class="night">야간 표시</button>
       </header>
@@ -507,10 +509,13 @@
           <label>중심 위도 <input type="number" name="lat" min="-90" max="90" step="any" required value="35.345"></label>
           <label>경도 <input type="number" name="lon" min="-180" max="180" step="any" required value="138.85"></label>
           <button id="runSurvey" type="submit">구역 검사</button>
+          <details><summary>상세 보기 · 표본 간격과 자료 출처</summary>
           <span id="fujiSource">250 m 간격 · <a href="https://maps.gsi.go.jp/development/demtile.html">일본 국토지리원 표고 타일</a> 자동 선택 (DEM5A 5 m → Z11 약 60 m 대체 · 지원 구역 밖은 미지원)</span>
           <span id="delftSource" hidden>10 m 간격 · <a href="examples/README.md#델프트-실지도">© 3DBAG · AHN5 2023 · RD/NAP</a></span>
+          </details>
         </div>
-        <p><strong id="surveyRule"></strong> · <span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　◐ 기본 범위만 통과·원거리 미확인　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
+        <details><summary>상세 보기 · 계산 근거</summary><strong id="surveyRule"></strong></details>
+        <p><span id="surveyWarning"></span><span id="surveyAccess">접근 미확인</span><span id="basicLegend"><br>✓ 검사 통과　◐ 기본 범위만 통과·원거리 미확인　× 가림　? 자료 부족　− 구도 밖　○ 미검사</span></p>
         <div id="sampleInfo"></div>
         <section id="siteMargin" hidden aria-label="위치와 시간 여유">
           <div class="tools">

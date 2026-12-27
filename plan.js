@@ -221,10 +221,27 @@ if (form) {
   const problem = document.querySelector("#problem");
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
-  const saved = readStored();
+  const query = new URLSearchParams(location.search);
+  const previous = readStored();
+  const saved = query.has("new") ? null : structuredClone(previous);
+  let preview = !saved && !!previous;
+  let importError;
+  if (query.get("import") === "lake") {
+    try {
+      const startTime = sessionStorage.getItem("lakeStartTime");
+      sessionStorage.removeItem("lakeStartTime");
+      if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
+        form.elements.startTime.value = startTime;
+        if (saved) Object.assign(saved, {startTime, startOccurrence: ""});
+      }
+    } catch {
+      importError = "예제 시각을 읽지 못했습니다.";
+    }
+  }
+  if (query.has("new") || query.has("import")) history.replaceState(null, "", "plan.html");
   // 전경 편집기는 options를 직접 바꾸므로 비교 기준은 별도로 보관한다.
   let base = structuredClone(saved);
-  let expected = base;
+  let expected = previous;
   const conflict = document.querySelector("#conflict");
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   document.querySelector("#loadLatest").onclick = () => location.reload();
@@ -539,7 +556,7 @@ if (form) {
       return;
     }
     currentPlan = plan;
-    stored = saveOptions(plan);
+    stored = !preview && saveOptions(plan);
     const { sensorWidthMm: width, sensorHeightMm: height, focalLengthMm: focal,
       offsetXDeg: x, offsetYDeg: y } = plan;
     const halfX = angle(width / 2, focal);
@@ -578,7 +595,8 @@ if (form) {
         ? " 네 건물 예제는 중심 정렬만 지원합니다. 전체 윤곽은 델프트 지형·건물 검사에서 확인하세요."
         : " 이 미리보기는 중심만 표시합니다. 전체 윤곽은 후지산 정렬 지도에서 확인하세요.";
     }
-    if (!stored && conflict.hidden) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
+    if (preview) result.textContent += " 조건을 변경하거나 계산하면 이전 계획을 대체합니다.";
+    else if (!stored && conflict.hidden) result.textContent += " 브라우저 저장소에 접근할 수 없어 변경 사항을 저장하지 못했습니다.";
     form.dispatchEvent(new Event("planchange"));
   }
 
@@ -677,9 +695,9 @@ if (form) {
     }
     calculate(selected);
   });
-  function calculate(selected) {
+  function calculate(selected, view) {
     try {
-      showForecast({ ...currentPlan, options: { ...points.state, points: selected } }, useFujiData);
+      showForecast({ ...currentPlan, options: { ...points.state, points: selected } }, useFujiData, view, expected);
     } catch (error) {
       problem.textContent = error.message || "지도와 계산 설정을 확인하세요.";
     }
@@ -689,5 +707,11 @@ if (form) {
     if (event.persisted && currentPlan && stored && !same(readStored(), expected)) location.reload();
   });
   update();
+  if (importError) problem.textContent = importError;
+  preview = false;
+  const view = history.state?.forecast;
+  if (view && currentPlan && same(view.plan, previous)) {
+    calculate(points.state.points.filter(p => p.active && !p.shape), view);
+  }
   planFiles(form, key, readStored, saveOptions, () => stored && currentPlan, library);
 }

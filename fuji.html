@@ -17,6 +17,7 @@
 <body>
   <main>
     <header class="site-header">
+      <a href="index.html">시작 화면</a>
       <nav aria-label="주요 화면">
         <a href="plan.html">촬영 계획</a>
         <a href="fuji.html" aria-current="page">후지산 정렬 지도</a>
@@ -203,9 +204,11 @@
         <button type="button" id="clearAccess">근거 지우기</button>
         <span id="accessStatus" role="status"></span>
       </details>
-      <div class="scale"><span id="spacing">↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div>
+      <details><summary>상세 보기 · 표본 간격과 지형 표시</summary><div class="scale"><span id="spacing">↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div></details>
+      <button type="button" id="gridDetails" hidden aria-controls="gridNumbers" aria-expanded="false">상세 보기 · 격자 번호로 지점 선택</button>
       <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>
       <div id="samplePicker" hidden>
+        <div id="gridNumbers" hidden>
         <div class="tools">
           <label>북쪽부터 <select id="sampleRow"></select></label>
           <label>서쪽부터 <select id="sampleCol"></select></label>
@@ -213,6 +216,7 @@
         </div>
         <p id="sampleInfo" role="status"></p>
         <p>격자에서 방향키로 이동하고 Enter 또는 Space로 고정하세요.</p>
+        </div>
       </div>
       <div class="legend">
         <span id="status" role="status">지형 불러오는 중</span>

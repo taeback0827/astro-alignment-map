@@ -1112,6 +1112,11 @@ async function load() {
     const pin = selected === undefined ? "고정 없음" : `고정 ${position(selected)}`;
     $("#sampleInfo").textContent = `${pin} · 탐색 ${position(i)} · ${grid.children[i].title}`;
   }
+  function gridDetails(open) {
+    $("#gridNumbers").hidden = !open;
+    $("#gridDetails").setAttribute("aria-expanded", open);
+  }
+  $("#gridDetails").onclick = () => gridDetails($("#gridNumbers").hidden);
   sampleRow.onchange = sampleCol.onchange = () => pointTo(sampleRow.selectedIndex * 11 + sampleCol.selectedIndex);
   $("#pinSample").onclick = () => grid.children[cursor].click();
   grid.onkeydown = event => {
@@ -1135,7 +1140,10 @@ async function load() {
   for (const i of sites.keys()) {
     const dot = document.createElement("button");
     dot.tabIndex = -1;
-    dot.onfocus = () => pointTo(i);
+    dot.onfocus = () => {
+      gridDetails(true);
+      pointTo(i);
+    };
     shadeCell(dot, sites[i]);
     dot.onclick = () => {
       const site = sites[i];
@@ -1380,7 +1388,7 @@ async function load() {
     describePlan();
     cancelScan();
     const job = ++generation;
-    $("#samplePicker").hidden = true;
+    $("#samplePicker").hidden = $("#gridDetails").hidden = true;
     pause();
     const start = Number(period.value);
     const end = Math.min(start + 119, day.length - 1);
@@ -1488,7 +1496,7 @@ async function load() {
     }
     sampleList.value = selected === undefined ? "" : String(selected);
     steps.sync();
-    $("#samplePicker").hidden = false;
+    $("#samplePicker").hidden = $("#gridDetails").hidden = false;
     pointTo(cursor);
     showCell(frame, m);
     status.classList.toggle("active", count > 0);
@@ -1715,7 +1723,7 @@ async function load() {
       status.classList.remove("active");
       status.textContent = "자료 변경 중 · 미검사";
       $("#loadingState").hidden = false;
-      $("#fixed").hidden = $("#samplePicker").hidden = true;
+      $("#fixed").hidden = $("#samplePicker").hidden = $("#gridDetails").hidden = true;
       grid.style.visibility = "hidden";
       slider.disabled = $("#play").disabled = true;
       $("#survey").inert = true;

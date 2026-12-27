@@ -17,11 +17,22 @@
         <a href="fuji.html">후지산 정렬 지도</a>
         <a href="./" aria-current="page">호숫가 예제</a>
       </nav>
-      <h1>가상 호숫가</h1>
+      <h1>사진구도</h1>
       <button type="button" class="night">야간 표시</button>
-      <div class="entry">
-        <p>가상 지형과 합성한 시간별 후보입니다. 실제 관측 예보가 아닙니다.</p>
-        <a class="find" href="plan.html">새 촬영 계획 시작</a>
+      <section id="start" aria-label="촬영 계획 시작">
+        <h2>어디에서 촬영할까요?</h2>
+        <p>① 전경 찾기　② 날짜·구도 설정　③ 결과 확인</p>
+        <div class="entry">
+          <a id="newPlan" class="find" href="plan.html?new">새 촬영 계획 시작</a>
+          <a id="resume" href="plan.html">이전 계획 이어서 보기</a>
+          <a href="?example=lake">예제 둘러보기 · 합성 호숫가</a>
+        </div>
+        <small id="startHint">이 브라우저에 저장한 계획이 없습니다.</small>
+      </section>
+      <div class="entry" id="lakeIntro">
+        <a href="index.html">시작 화면</a>
+        <p><strong>가상 호숫가 · 합성 자료</strong><br>가상 지형과 합성한 시간별 후보입니다. 실제 관측 예보가 아닙니다.</p>
+        <a id="returnPlan" href="plan.html" hidden>촬영 계획으로</a>
       </div>
     </header>
     <div id="load-state">
@@ -29,6 +40,11 @@
       <button id="retry" class="primary" hidden>다시 시도</button>
     </div>
     <div id="lake-content" hidden>
+    <div class="import-time">
+      가상 좌표는 제외하고 계획의 첫 시각만 바꿉니다.
+      <button id="importTime" type="button">선택 시각 가져오기</button>
+      <span id="importError" role="alert"></span>
+    </div>
     <fieldset id="layers">
       <legend>달을 맞출 전경</legend>
       <label><input type="checkbox" id="all-layers">전체</label>
