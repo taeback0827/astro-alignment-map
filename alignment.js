@@ -1020,7 +1020,7 @@ function* depthPoints(limit) {
   yield [end, end];
 }
 
-function rayPosition(site, bearing, b) {
+export function rayPosition(site, bearing, b) {
   const phi = site.lat * rad;
   const lat = Math.asin(Math.sin(phi) * Math.cos(b) +
     Math.cos(phi) * Math.sin(b) * Math.cos(bearing));
