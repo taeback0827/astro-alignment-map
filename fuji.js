@@ -20,6 +20,7 @@ import { drawTolerance, placementEditor } from "./placement.js";
 import { depthPicker } from "./depth.js";
 import { lastCard, saveCard } from "./field-card.js";
 import { fujiVerdict, inspectFujiSky, setupFujiData } from "./fuji-data.js";
+import { ratioPanel } from "./ratio-panel.js";
 import { secondaryForeground } from "./secondary.js";
 
 const $ = selector => document.querySelector(selector);
@@ -1377,6 +1378,9 @@ async function load() {
       vertices: [[plan.latitude, plan.longitude, plan.elevationM]],
     } : null);
   }
+  const ratios = ratioPanel(plan, option,
+    () => { if (frames && !slider.disabled) calculate(slider.valueAsNumber).catch(reportError); },
+    () => { if (frames && !slider.disabled) show(); });
   async function calculate(minute = Number(period.value)) {
     save.disabled = true;
     searchPlan = { ...plan, dateDirection:searchPlan.dateDirection };
@@ -1406,6 +1410,7 @@ async function load() {
     // 새 꼭짓점 입력은 generation을 바꿔 이전 계산을 취소한다. 이전 추천만 잠근다.
     $("#ridgeSuggestions").inert = true;
     drawMap(null);
+    ratios.prepare(sites);
     const shape = currentShape() || moon && plan.moonCriterion === "contour";
     let lastPaint = performance.now();
     profiles = shape ? [] : null;
@@ -1465,6 +1470,7 @@ async function load() {
     let count = 0;
     let unknown = 0;
     let far = 0;
+    const sizes = ratios.render(sites, frame, selected);
     const counts = { blocked:0, building:0, outside:0, unchecked:0 };
     for (const [i, result] of frame.entries()) {
       const dot = grid.children[i];
@@ -1491,10 +1497,12 @@ async function load() {
       dot.classList.toggle("boundary", boundary);
       dot.title = `${coordinates(sites[i])} · ${verdict ? verdict[2] : state}` + (boundary ? " · 경계" : "") +
         (result.anchor?.uncertain ? " · 높이 불확실" : "") + " · " + access(i,m).text;
+      if (sizes[i]) dot.title += sizes[i].text;
+      dot.toggleAttribute("data-ratio", !!sizes[i]?.within);
       dot.setAttribute("aria-label", `${i + 1}번 · ${position(i)} · ${dot.title}`);
       dot.setAttribute("aria-pressed", String(selected === i));
       const item = sampleList.options[i + 1];
-      const text = `${i + 1}번 · ${verdict ? verdict[2] : state}`;
+      const text = `${i + 1}번 · ${verdict ? verdict[2] : state}` + (sizes[i] ? " · " + sizes[i].size : "");
       if (item.text !== text) item.text = text;
     }
     sampleList.value = selected === undefined ? "" : String(selected);
@@ -1507,7 +1515,7 @@ async function load() {
     status.textContent = height.sourceAt
       ? `${candidates} · 지형 가림 ${counts.blocked}곳 · 건물 가림 ${counts.building}곳 · 자료 부족 ${unknown}곳 · 미검사 ${counts.unchecked}곳 · 구도 밖 ${counts.outside}곳`
       : (count ? candidates : unknown ? "확인된 후보 없음" : "후보 없음") + (unknown ? ` · 미확인 ${unknown}곳` : "");
-    drawMap(frame, selected, profiles?.[selected], sites);
+    drawMap(frame, selected, profiles?.[selected], sites, sizes);
     if (plan.shape) changes(m);
     const site = frame[selected]?.anchor ?? sites[selected];
     const inspected = site && inspectFujiSky(site, frame[selected]);

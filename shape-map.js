@@ -982,7 +982,7 @@ export function shapeMap(plan, sites, height, change) {
   render();
   if (problem) delete plan.shape;
   else plan.shape = structuredClone(draft);
-  function draw(frame, selected, view, currentSites) {
+  function draw(frame, selected, view, currentSites, sizes = []) {
     if (!plan.shape || problem) return;
     results.clearLayers();
     if (!frame) return;
@@ -999,12 +999,15 @@ export function shapeMap(plan, sites, height, change) {
       const verdict = site.height.sourceAt && fujiVerdict(site, r);
       const label = (verdict ? verdict[2] : r.state) + (uncertain ? " · 높이 불확실" : "");
       const tooltip = document.createElement("span");
-      const name = `촬영 표본 ${i + 1} · ${label}` + (selected === i ? " · 고정" : "");
+      const name = `촬영 표본 ${i + 1} · ${label}` + (selected === i ? " · 고정" : "") + (sizes[i]?.text ?? "");
       tooltip.textContent = name;
       const fillColor = verdict
         ? { passed:"#00ceb9", partial:"#a5e3da", blocked:"#73504a", building:"#284ba1", missing:"#859394", unchecked:"#d4dbdc", outside:"white" }[verdict[1]]
         : r.error !== undefined ? r.far ? "#a5e3da" : "#00ceb9" : r.state.endsWith("가림") ? "#73504a"
           : r.state === "자료 부족" ? "#859394" : "white";
+      if (sizes[i]?.within) L.circleMarker([site.lat, site.lon], {
+        radius: i === selected ? 12 : 9, color: "#8837bb", weight: 2, fill: false, interactive: false,
+      }).addTo(results);
       const marker = L.circleMarker([site.lat, site.lon], {
         radius: i === selected ? 8 : 5, color: i === selected ? "#102122" : "#16665f",
         dashArray: uncertain ? "4 2" : null,

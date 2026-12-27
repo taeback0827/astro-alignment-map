@@ -205,6 +205,18 @@
         <span id="accessStatus" role="status"></span>
       </details>
       <details><summary>상세 보기 · 표본 간격과 지형 표시</summary><div class="scale"><span id="spacing">↑ 북 · 표본 간격 250 m</span><span>배경이 짙을수록 높은 지형</span></div></details>
+      <details id="ratioPanel" hidden>
+        <summary>두 전경의 각거리와 달 지름 비교</summary>
+        <p>두 점 사이의 전체 각거리를 달 지름으로 나눕니다. 달 정렬은 지도에서 연 전경을 기준으로 합니다.</p>
+        <div class="ratio-fields">
+          <label>전경 A<select id="ratioA"></select></label>
+          <label>전경 B<select id="ratioB"><option value="">사용 안 함</option></select></label>
+          <label>목표 (배)<input id="ratioTarget" type="number" min="0" step="any" value="1" required></label>
+          <label>허용 오차 (±배)<input id="ratioTolerance" type="number" min="0" step="any" value="0.1" required></label>
+        </div>
+        <p id="ratioCount" role="status"></p>
+        <div id="ratioPin" role="status"></div>
+      </details>
       <button type="button" id="gridDetails" hidden aria-controls="gridNumbers" aria-expanded="false">상세 보기 · 격자 번호로 지점 선택</button>
       <div id="grid" role="group" aria-label="북쪽부터 7행, 서쪽부터 11열의 관측 지점"></div>
       <div id="samplePicker" hidden>
