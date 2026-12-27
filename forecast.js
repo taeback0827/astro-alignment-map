@@ -1,10 +1,11 @@
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
+import { planetDateError, planetDirection, planetFor } from "./planets.mjs";
 import { pointLabel } from "./points.js";
 import { shootingRecords } from "./shooting-records.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
-import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, terrain, viewpoint } from "./alignment.js";
+import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, skyPosition, terrain, viewpoint } from "./alignment.js";
 import { terrainSourceText } from "./terrain-sources.js";
 import { delftHeight, inDelft, latLon, loadDelftGrid, roofSettings } from "./roof.js";
 import { fujiVerdict, inspectFujiSky } from "./fuji-data.js";
@@ -123,6 +124,8 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
   const display = ([lat,lon]) => [lat,plan.longitude+world(lon-plan.longitude)];
   let name;
   const body = targetLabel(plan);
+  const planetNow = el("planetNow");
+  planetNow.hidden = !planetFor(plan.target);
   const mode = plan.offsetXDeg===0 && plan.offsetYDeg===0 ? "중심 겹침" :
     `좌우 ${plan.offsetXDeg}° · 상하 ${plan.offsetYDeg}°`;
   const clock = el("clock");
@@ -541,6 +544,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       return style === "passed" || style === "partial";
     }
     function sampleVerdict(site,result,cacheOnly = false) {
+      if (result.state === "지평선 이하") return ["−", "outside", result.state];
       if (site.height.sourceAt) return fujiVerdict(site,result);
       if (result.far && result.error != null) return ["◐","partial","기본 범위 통과 · 원거리 지형 미확인"];
       if (result.error != null) return ["✓","passed","통과"];
@@ -1106,6 +1110,16 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       } else {
         el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
+      if (!planetNow.hidden) {
+        planetNow.replaceChildren(`전경 기준 · ${planetDirection(body, sky)} · 굴절 제외`);
+        if (pin) {
+          const observer = fixed?.observer ?? new Astronomy.Observer(...pin, plan.cameraM);
+          const position = skyPosition(plan, { observer }, time);
+          const basis = fixed?.observer ? "상세 검사" : "기하 추정";
+          planetNow.append(document.createElement("br"),
+            `고정 위치(${basis}, 해발 ${observer.height.toFixed(1)}\u00a0m) · ${planetDirection(body, position)}`);
+        }
+      }
       field?.update();
       records.update();
       if (!timer) announce();
@@ -1231,7 +1245,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan) {
       return button;
     }));
     clock.value = start;
-    dateSearch(el("dates"), plan.date, search);
+    dateSearch(el("dates"), plan.date, search, date => planetDateError(plan.target, date));
     select(valid.find(item => item.plan.id === viewState?.point) ?? first);
     if (viewState) {
       pick(viewState.pin);

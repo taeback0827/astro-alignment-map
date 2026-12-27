@@ -23,7 +23,7 @@ export function dateProgress(dates, completed) {
 }
 
 // 날짜 산술만 UTC로 한다. 실제 시각은 날짜마다 localMinutes로 구한다.
-export function dateSearch(panel, date, change) {
+export function dateSearch(panel, date, change, validateDate) {
   panel.innerHTML = `
     <summary>여러 날짜와 촬영 방향</summary>
     <form class="dateFields">
@@ -83,6 +83,8 @@ export function dateSearch(panel, date, change) {
     const adding = event.submitter?.value === "add";
     const next = new Set(adding ? dates : []);
     const end = until.value ? until.valueAsNumber : from.valueAsNumber;
+    const error = validateDate?.(from.value) || (until.value && validateDate?.(until.value));
+    if (error) return showError(error);
     if (end < from.valueAsNumber) {
       showError("종료일은 시작일보다 앞설 수 없습니다.");
       return;

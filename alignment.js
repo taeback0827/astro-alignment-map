@@ -1,4 +1,5 @@
 import { centerLimits, centerMatches, equatorial, foregroundAngles, framing, inDirection } from "./alignment.mjs";
+import { planetFor } from "./planets.mjs";
 import { buildingRay } from "./roof.js";
 import { decodeGsiTerrain, decodeTerrain } from "./terrain-png.js";
 import { fujiBuildings } from "./fuji-buildings.js";
@@ -1528,7 +1529,7 @@ export function bodyPosition(body, site, date, plan = { target: "M31" }) {
 }
 
 export function skyPosition(plan, site, date) {
-  if (plan.target !== "moon") return bodyPosition(Astronomy.Body.Star1, site, date, plan);
+  if (plan.target !== "moon") return bodyPosition(undefined, site, date, plan);
   const moon = bodyPosition(Astronomy.Body.Moon, site, date);
   moon.light = moonLight(moon, bodyPosition(Astronomy.Body.Sun, site, date), Astronomy.MoonPhase(date));
   return moon;
@@ -1672,6 +1673,7 @@ export function pointGeometry(plan, site, position, columns = []) {
         Math.cos(light.angle - angle) > 1e-12;
     }
   }
+  if (planetFor(plan.target) && altitude <= 0) return { result: { ...result, state: "지평선 이하" } };
   if (!inDirection(site.az, plan.direction, plan.dateDirection))
     return { result: { ...result, state: "방향 불일치" } };
   const inside = forward > 0 && result.frame !== "중심 화면 밖" && !(outline && result.frame === "원반 일부 잘림");

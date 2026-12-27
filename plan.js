@@ -1,3 +1,4 @@
+import { planetFor } from "./planets.mjs";
 import { showForecast } from "./forecast.js";
 import { framing, targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
@@ -467,9 +468,12 @@ if (form) {
     const plan = Object.fromEntries(fields.filter(field =>
       !custom.contains(field) || (manual && (field.type !== "number" || field.value !== ""))
     ).map(field => [field.name, field.type === "number" ? field.valueAsNumber : field.value]));
+    const planet = planetFor(plan.target);
+    if (planet) plan.mode = "center";
     const problemText = targetError(plan);
     document.querySelector("#targetProblem").textContent = problemText;
-    const pointOnly = manual && (problemText !== "" || plan.majorArcmin === undefined);
+    document.querySelector("#planetHint").hidden = !planet;
+    const pointOnly = !!planet || manual && (problemText !== "" || plan.majorArcmin === undefined);
     form.elements.mode.querySelector('[value="outline"]').disabled = pointOnly;
     if (pointOnly) plan.mode = form.elements.mode.value = "center";
     const errors = problemText ? [problemText] : [];
