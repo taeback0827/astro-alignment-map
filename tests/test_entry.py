@@ -5,6 +5,16 @@ from tests.test_map import BrowserCase
 
 
 class EntryTests(BrowserCase):
+    def test_reload_and_revisit_open_editor(self):
+        self.settings()
+        for visit in (self.page.reload, self.settings):
+            self.q("#calculate").click()
+            expect(self.q("#clock")).to_be_visible()
+            visit()
+            expect(self.q("#calculate")).to_be_visible()
+            expect(self.q("#forecast")).to_be_hidden()
+            self.assertIsNone(self.page.evaluate("history.state?.forecast"))
+
     def test_example_back(self):
         self.page.add_init_script("""document.addEventListener("load", event => {
             if (event.target.src?.endsWith("/leaflet.js")) {

@@ -710,8 +710,13 @@ if (form) {
   if (importError) problem.textContent = importError;
   preview = false;
   const view = history.state?.forecast;
-  if (view && currentPlan && same(view.plan, previous)) {
-    calculate(points.state.points.filter(p => p.active && !p.shape), view);
+  if (view) {
+    const navigation = performance.getEntriesByType("navigation")[0];
+    if (navigation?.type === "back_forward" && currentPlan && same(view.plan, previous)) {
+      calculate(points.state.points.filter(p => p.active && !p.shape), view);
+    } else {
+      history.replaceState({...history.state, forecast: null}, "");
+    }
   }
   planFiles(form, key, readStored, saveOptions, () => stored && currentPlan, library);
 }
