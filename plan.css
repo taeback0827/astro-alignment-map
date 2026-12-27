@@ -589,3 +589,9 @@ button { width: auto; padding: 8px 15px; font-weight: 600; }
   border-color: var(--edge);
 }
 .night-mode #pointList button[aria-pressed=false] { color: var(--ink-text); border-color: var(--edge); }
+#weather input { width: 100%; min-width: 0; }
+#weather strong { display: block; color: var(--accent); }
+#weather :is(.weather-current, .weather-windows) > div {
+  padding-block: 8px; white-space: pre-line; font-variant-numeric: tabular-nums;
+}
+#weather .weather-windows > div { border-top: 1px solid var(--edge); }

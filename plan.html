@@ -497,6 +497,18 @@
         <button id="nextMatch">다음 후보 시각</button>
         <button id="unfix" hidden>고정 해제</button>
       </div>
+      <details id="weather" class="field-panel">
+        <summary>촬영지와 전경의 구름량·시정 예보</summary>
+        <p>기기에서만 읽습니다. 구름량은 촬영 방향의 차폐 확률이 아닙니다. 닫으면 예보 표시를 끕니다.</p>
+        <label>예보 JSON (최대 2 MiB)<input type="file" accept=".json,application/json"></label>
+        <div class="tools">
+          <button type="button">예보 지우기</button>
+          <a href="examples/weather.json" download>모의 예보 받기</a>
+        </div>
+        <p role="status"></p>
+        <div class="weather-current"></div>
+        <div class="weather-windows"></div>
+      </details>
       <details id="fieldCheck" class="field-panel" hidden>
         <summary>현장에서 고정 위치와 비교</summary>
         <p>기기 위치는 요청할 때 한 번만 읽습니다. 취득 시각·시간대와 정확도를 표시하며 앱에서 위치를 저장하거나 전송하지 않습니다. 닫으면 현장 위치를 지웁니다.</p>
