@@ -11,6 +11,7 @@
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="plan.js"></script>
+  <script type="module" src="building-regions.js"></script>
   <link rel="stylesheet" href="dates.css">
   <link rel="stylesheet" href="theme.css">
 </head>
@@ -67,6 +68,29 @@
         </div>
       </div>
       <p id="libraryStatus" role="status"></p>
+    </details>
+    <details id="buildingData">
+      <summary>구역별 건물 자료 관리</summary>
+      <p>이곳에서 저장한 자료는 형상 확인용입니다. 촬영 계획과 시선 계산에는 반영되지 않습니다.</p>
+      <div class="tools">
+        <label>건물 구역<select id="buildingRegion">
+          <option value="A">모의 구역 A</option>
+          <option value="B">모의 구역 B</option>
+          <option value="C">모의 구역 C</option>
+          <option value="amsterdam">암스테르담 · 실자료</option>
+          <option value="delft">델프트 · 예제</option>
+          <option value="tokyo">도쿄 지요다구 · 후보</option>
+          <option value="korea">한국 전국 · 후보</option>
+        </select></label>
+        <button type="button" id="getBuilding">선택 구역 불러와 저장</button>
+        <button type="button" id="removeBuilding">이 구역 삭제</button>
+      </div>
+      <p id="buildingSource" class="hint"></p>
+      <p id="buildingStatus" role="status"></p>
+      <div id="buildingPreview" hidden>
+        <svg viewBox="0 0 320 180" width="320" style="max-width:100%" role="img" aria-label="선택 구역 평면도 · 위쪽이 북쪽"></svg>
+      </div>
+      <p id="buildingUsage" class="hint"></p>
     </details>
     </div>
     <section id="options" hidden aria-labelledby="optionsTitle">
