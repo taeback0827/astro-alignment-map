@@ -56,11 +56,13 @@ export function drawSketch(plan, point, reference) {
   const ctx = canvas.getContext("2d");
   const px = frameX/100*canvas.width, py = frameY/100*canvas.height;
   const building = plan.foreground === "building";
-  const front = reference.name || (building ? "건물 기준점" : reference.source?.startsWith("후지산") ? "후지산 기준점" : "산 기준점");
+  const front = !reference ? "전경 미선택" : reference.name || (building ? "건물 기준점" : reference.source?.startsWith("후지산") ? "후지산 기준점" : "산 기준점");
   const body = targetLabel(plan);
   const target = body === "M31" ? "M31 안드로메다은하" : body;
   const rel = [x && (x>0 ? "오른쪽 " : "왼쪽 ")+angle(Math.abs(x)),y && (y>0 ? "위 " : "아래 ")+angle(Math.abs(y))].filter(Boolean);
-  el("arrangement").textContent = `${front}${rel.length ? "에서 " + rel.join(" / ") : "과 겹침"} · ${body} 중심`;
+  el("arrangement").textContent = reference
+    ? `${front}${rel.length ? "에서 " + rel.join(" / ") : "과 겹침"} · ${body} 중심`
+    : "전경을 추가하면 선택한 기준점에 맞춰 구도를 설정할 수 있습니다.";
   el("frontKey").textContent = front;
   el("bodyKey").textContent = target+" 중심";
   const rot = -(rollDeg || 0)*rad;

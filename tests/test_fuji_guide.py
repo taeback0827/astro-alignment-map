@@ -45,6 +45,21 @@ class FujiGuideTests(BrowserCase):
         expect(q("#siteView")).to_be_hidden()
         expect(q("#edit")).to_have_text("조건 수정")
 
+    def test_sketch_clears_invalid_input_and_restores_foreground(self):
+        self.settings()
+        q = self.q
+        q("[name=offsetXDeg]").fill("-0.75")
+        expect(q("#arrangement")).to_contain_text("왼쪽 0.75°")
+        q("[name=focalLengthMm]").fill("0")
+        expect(q("#arrangement")).to_have_text("")
+        q("[name=focalLengthMm]").fill("200")
+        expect(q("#arrangement")).to_contain_text("왼쪽 0.75°")
+        q("#removePoint").click()
+        expect(q("#frontKey")).to_have_text("전경 미선택")
+        expect(q("#arrangement")).to_contain_text("전경을 추가")
+        q("#undoPoint").click()
+        expect(q("#arrangement")).to_contain_text("왼쪽 0.75°")
+
     def test_online_survey_and_stale_day(self):
         self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
                         lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))

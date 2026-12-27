@@ -218,6 +218,7 @@ if (form) {
   const custom = document.querySelector("#customTarget");
   const frame = document.querySelector("#frame");
   const position = document.querySelector("#framePosition");
+  const arrangement = document.querySelector("#arrangement");
   const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
   const angles = document.querySelector("#angles");
@@ -523,9 +524,9 @@ if (form) {
     if (lensValues) Object.assign(plan, lensValues);
     else if (!errors.length) errors.push("기록 영역의 가로·세로를 0.001 mm 이상, 센서 크기 이내로 입력하세요.");
     frame.hidden = errors.length > 0;
-    document.querySelector("#arrangement").hidden = document.querySelector("#frameKey").hidden = frame.hidden;
+    arrangement.hidden = document.querySelector("#frameKey").hidden = frame.hidden;
     hint.hidden = frame.hidden;
-    position.textContent = "";
+    position.textContent = arrangement.textContent = "";
     result.classList.toggle("error", frame.hidden);
     if (frame.hidden) {
       conflict.hidden = true;
@@ -563,6 +564,7 @@ if (form) {
         roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
     const stale = points.state.points.find(p => (p.active || p === points.current) && !verifiedRoof(p));
     if (stale) {
+      frame.hidden = arrangement.hidden = hint.hidden = document.querySelector("#frameKey").hidden = true;
       stored = false;
       conflict.hidden = true;
       result.textContent = `전경 ${stale.number}번 · 원자료 또는 부위가 달라졌습니다. 지붕점을 다시 확인하고 확정하세요.`;
