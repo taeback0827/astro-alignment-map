@@ -179,6 +179,25 @@ class StudioTests(BrowserCase):
         self.act("zoomIn")
         expect(self.q("#studio #visual")).to_be_visible()
 
+    def test_overview_keeps_map_visible_until_detail_retry(self):
+        pattern = "**/terrain/*-*.webp"
+        self.page.route(pattern, lambda route: route.abort())
+        self.start()
+        q = self.q
+        expect(q("#terrainNote")).to_be_visible(timeout=READY_MS)
+        self.page.wait_for_function("""() => {
+            const el = document.querySelector('#studio').shadowRoot.querySelector('#terrain');
+            const ctx = el.getContext('2d');
+            return [.2, .4, .6, .8].every(u =>
+                [.2, .4, .6, .8].every(v => ctx.getImageData(u*el.width, v*el.height, 1, 1).data[3] === 255));
+        }""", timeout=READY_MS)
+        self.page.unroute(pattern)
+        with self.page.expect_response(lambda r: r.url.endswith("/0-5.webp") and r.ok):
+            self.act("retry")
+        expect(q("#terrainNote")).to_be_hidden()
+        expect(q(".map-dot")).to_have_count(3)
+        self.assertEqual(self.page.locator("link[rel=icon]").get_attribute("href"), "icon.svg")
+
     def test_phone_map_keyboard_and_large_text(self):
         self.page.set_viewport_size({"width":390,"height":844})
         self.start()

@@ -17,6 +17,9 @@ import { atlasUrl } from "./topography.js";
 const { abs, tan, round, hypot, min, max } = Math;
 const TAU = Math.PI * 2;
 const pieces = new Map();
+const overview = new Image();
+overview.onload = scheduleMap;
+overview.src = atlasUrl("overview");
 
 function paintTiles(g, x0, y0, x1, y1) {
   const note = $("#terrainNote");
@@ -26,7 +29,8 @@ function paintTiles(g, x0, y0, x1, y1) {
       const x = i * 1024,
         y = j * 1024;
       if (x >= x1 || y >= y1 || x + 1024 < x0 || y + 1024 < y0) continue;
-      const name = i + "-" + (j + 5);
+      const row = j + 5;
+      const name = i + "-" + row;
       if (!pieces.has(name)) {
         const tile = new Image();
         tile.onload = tile.onerror = scheduleMap;
@@ -34,9 +38,15 @@ function paintTiles(g, x0, y0, x1, y1) {
         pieces.set(name, tile);
       }
       const image = pieces.get(name);
-      if (!image.complete) continue;
-      if (image.naturalWidth) g.drawImage(image, x, y, 1024, 1024);
-      else missing = true;
+      if (image.complete && image.naturalWidth) {
+        g.drawImage(image, x, y, 1024, 1024);
+      } else {
+        // 상세 지도가 늦거나 빠진 구역에도 같은 범위의 128px 축소 지도를 유지
+        if (overview.naturalWidth) {
+          g.drawImage(overview, i * 128, row * 128, 128, 128, x, y, 1024, 1024);
+        }
+        if (image.complete) missing = true;
+      }
     }
   note.hidden = !missing;
 }
