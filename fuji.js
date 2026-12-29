@@ -1758,6 +1758,8 @@ async function load() {
   const start = plan.stars?.length ? minuteIndex(day, plan) : undefined;
   if (start !== undefined) period.value = Math.floor(start / 120) * 120;
   await calculate(start);
+  // 저장본 전체 해시는 첫 화면을 막지 않고 그린 뒤에 확인한다.
+  setTimeout(() => data?.verify?.(), 0);
 }
 
 function reportError(error) {
