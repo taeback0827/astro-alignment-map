@@ -1150,14 +1150,14 @@ function ridgeCells(site, az, end, zoom, visit) {
   const z = a => sin * Math.cos(a) + north * Math.sin(a);
   const zEnd = z(arc);
   const turn = Math.atan(north / sin);
-  // 반올림 오차는 width*2^-49 px로 본다. 가장 작은 픽셀 기울기(px/m)가
-  // 그 오차를 1 mm 안에서 1 mm로 부풀릴 만큼 작으면(정점 포함) 이 함수는 false.
+  // 반올림 오차는 width*2^-49 px로 본다. x는 픽셀 기울기(|east|cos)/(earth*step),
+  // y는 z 공간 기울기 min(|north|,|northEnd|)/(earth*step)로 비교한다(고위도 1/cos^2 배율 상쇄).
+  // 어느 쪽이든 그 오차를 1 mm 안에서 1 mm로 부풀릴 만큼 작으면(정점 포함) 이 함수는 false.
   const margin = 1e-3, rounding = width * 2 ** -49;
   if (turn > 0 && turn < arc) return false;
   const northEnd = north * Math.cos(arc) - sin * Math.sin(arc);
   const slopeX = Math.abs(east) * cos / (earth * step);
-  const slopeY = Math.min(Math.abs(north) / (earth * cos * cos * step),
-    Math.abs(northEnd) / (earth * (1 - zEnd * zEnd) * step));
+  const slopeY = Math.min(Math.abs(north), Math.abs(northEnd)) / (earth * step);
   if (slopeX * margin <= rounding || slopeY * margin <= rounding) return false;
   const xLo = Math.floor(Math.min(x0, x1)) + 1, xHi = Math.max(x0, x1);
   const xStep = east >= 0 ? 1 : -1;

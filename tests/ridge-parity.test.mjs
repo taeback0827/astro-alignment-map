@@ -151,7 +151,7 @@ async function warmInside(height, lat, lon, zoom, box) {
   const [px, py] = pixel(lat, lon, zoom);
   const size = 2 ** zoom, cx = Math.floor(px / 256), cy = Math.floor(py / 256);
   const tiles = [];
-  for (let r = 1; tiles.length < 16 && r < 40; r++) {
+  for (let r = 2; tiles.length < 16 && r < 40; r++) {
     for (let dy = -r; dy <= r && tiles.length < 16; dy++) {
       for (let dx = -r; dx <= r && tiles.length < 16; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -410,6 +410,14 @@ test("짧은 구간·스치는 기울기·범위 경계 재현", async () => {
       height: (px, py) => px === 7429814 && py === 40213 ? 2000 : 100 },
     { name: "grazing south z15", lat: -84.89999750703757, lon: 138.85, azs: [89.9999], zoom: [15, 11],
       height: (px, py) => px === 7429814 && py === 8348394 ? 2000 : 100 },
+    { name: "high latitude z15 north", lat: 84.98999243398605, lon: 137.305114426994, azs: [88.46065520288028], zoom: [15, 11],
+      height: (px, py) => px === 7429743 && py === 15928 ? 3000 : 100 },
+    { name: "high latitude z15 south", lat: -84.98999226716387, lon: 137.30511443197196, azs: [91.53941562640944], zoom: [15, 11],
+      height: (px, py) => px === 7429743 && py === 8372679 ? 3000 : 100 },
+    { name: "high latitude z18 north", lat: 84.98999899262422, lon: 137.30511504508922, azs: [88.46065520288028], zoom: [18, 14],
+      height: (px, py) => px === 59437948 && py === 127417 ? 3000 : 100 },
+    { name: "high latitude z11 north", lat: 84.98990581563305, lon: 137.30481916311555, azs: [88.46047759576247], zoom: [11, 10],
+      height: (px, py) => px === 464358 && py === 996 ? 3000 : 100 },
   ];
   for (const c of cases) {
     const make = () => provider([
@@ -425,10 +433,11 @@ test("짧은 구간·스치는 기울기·범위 경계 재현", async () => {
     assertSameState(fast, ref, c.name);
   }
   // 범위 상자 경계가 타일 경계와 겹치거나 1 ULP 밖인 경우
-  const coverageCase = async (name, box, origin, rays) => {
+  const coverageCase = async (name, box, origin, rays, heightFn = () => 500) => {
     const coverage = { regions: [box], name: "시험" };
     const make = () => provider([
-      source("fine", 5, 15, tileReader(0, () => null, () => 500), "시험 표고", coverage),
+      source("fine", 5, 15, tileReader(0, () => null,
+        (x, y, i) => heightFn(x * 256 + (i & 255), y * 256 + Math.floor(i / 256))), "시험 표고", coverage),
       source("coarse", 60, 11, tileReader(7), "시험 표고", coverage),
     ]);
     const fast = await terrain(origin[0], origin[1], make());
@@ -441,21 +450,25 @@ test("짧은 구간·스치는 기울기·범위 경계 재현", async () => {
   };
   {
     const box = [135, 30, 145, 40];
-    await coverageCase("box west edge", box, [35.345, 139.5], [
-      { lat: 35.345, lon: nextDown(135), az: 0 }, { lat: 35.345, lon: nextDown(135), az: 180 },
-      { lat: 35.345, lon: 135, az: 0 }, { lat: 35.345, lon: nextUp(135), az: 90 },
-    ]);
+    const pyRow = Math.floor(pixel(35.345, 135, 15)[1]);
+    await coverageCase("box west edge", box, [35.345, 135.005],
+      [{ lat: 35.345, lon: nextDown(135), az: 0.01 }],
+      (px, py) => px === 7340032 && Math.abs(py - pyRow) <= 5 ? 3000 : 500);
   }
   {
     const box = [130, -45, 145, 0];
-    await coverageCase("box equator edge", box, [-1, 138.85], [{ lat: 1e-20, lon: 138.85, az: 90 }]);
+    await coverageCase("box equator edge", box, [-0.005, 138.85],
+      [{ lat: 1e-20, lon: placeX(1e-20, 89.99, 1e-5, 15), az: 89.99 }],
+      (px, py) => py === 4194304 ? 2000 : 100);
   }
   {
     const width = 256 * 2 ** 15;
-    const py = Math.floor(pixel(35.345, 138.85, 15)[1] / 256) * 256;
-    const northEdge = Math.atan(Math.sinh(Math.PI * (1 - 2 * py / width))) * degree;
-    const box = [130, 30, 145, northEdge];
-    await coverageCase("box tile edge", box, [northEdge - 0.05, 138.85],
-      [{ lat: nextUp(nextUp(northEdge)), lon: 138.85, az: 90 }]);
+    const pyEdge = Math.floor(pixel(-35.345, 138.85, 15)[1] / 256) * 256;
+    const edge = Math.atan(Math.sinh(Math.PI * (1 - 2 * pyEdge / width))) * degree;
+    const box = [130, -45, 145, edge];
+    const siteLat = nextUp(nextUp(edge));
+    await coverageCase("box tile edge", box, [edge - 0.005, 138.85],
+      [{ lat: siteLat, lon: placeX(siteLat, 89.994, 1e-5, 15), az: 89.994 }],
+      (px, py) => py === pyEdge ? 2000 : 100);
   }
 });
