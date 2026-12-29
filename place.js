@@ -1,3 +1,4 @@
+import { addTerrain } from "./topography.js";
 const el = id => document.getElementById(id);
 const valid = ([lat, lon]) => Number.isFinite(lat) && Math.abs(lat) <= 90
   && Number.isFinite(lon) && Math.abs(lon) <= 180;
@@ -94,6 +95,8 @@ export function placePicker(current, apply) {
     query.value = "";
     dialog.showModal();
     map = L.map("placeMap").setView([point.latitude, point.longitude], 15);
+    addTerrain(L, map);
+    map.getPane("contours").style.zIndex = "210";
     pins = L.layerGroup().addTo(map);
     clear();
     el("placeTiles").textContent = "";

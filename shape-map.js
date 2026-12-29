@@ -1,3 +1,4 @@
+import { addTerrain } from "./topography.js";
 import { buildings, latLon } from "./roof.js";
 import { viewpoint } from "./alignment.js";
 import { fujiVerdict } from "./fuji-data.js";
@@ -282,6 +283,7 @@ export function shapeMap(plan, sites, height, change) {
   source.options[0].disabled = roof;
   function setup() {
     map = L.map("shapeMap", { maxZoom: 21, zoomAnimation: false, scrollWheelZoom: false });
+    addTerrain(L, map);
     const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 21, maxNativeZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',

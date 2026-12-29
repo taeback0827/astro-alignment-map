@@ -2,7 +2,7 @@ import { framing, targetLabel } from "./alignment.mjs";
 import { skyLimit } from "./alignment.js";
 import { paintBody, project, silhouette } from "./silhouette.js";
 import { accessAt } from "./access.js";
-import { tag } from "./composition.js";
+import { tag, previewFor } from "./composition.js";
 import { lightAt, rankShot, scanDay, shotOrder } from "./shot-search.js";
 
 const el = id => document.getElementById(id);
@@ -10,7 +10,7 @@ const coords = site => [site.lat, site.lon].map(n => n.toFixed(6)).join(", ");
 const sight = (what, terrain, building) =>
   `${what}  ·  지형 ${terrain?.state ?? "미검사"}  ·  건물 ${building?.state ?? "미검사"}`;
 
-function paintPhoto(plan, site, result, scene) {
+function paintPhoto(plan, site, result, scene, minute) {
   const canvas = el("photoView");
   const lens = framing(plan);
   const scale = 480 / Math.max(plan.sensorWidthMm, plan.sensorHeightMm);
@@ -24,6 +24,8 @@ function paintPhoto(plan, site, result, scene) {
   const inside = center && Math.abs(center[0]) <= w && Math.abs(center[1]) <= h;
   const cross = pixel({ az: site.az, alt: site.alt });
   const name = targetLabel(plan);
+  const terrain = minute >= 1050 && minute <= 1109 && previewFor(plan, site);
+  if (terrain) ctx.drawImage(terrain.photo.paintSky(),0,0,canvas.width,canvas.height);
   ctx.translate(w, h);
   const gold = "#ffcf71";
   if (inside && cross) {
@@ -51,7 +53,18 @@ function paintPhoto(plan, site, result, scene) {
   if (scene?.site !== site || !scene.rays.length) {
     scene = { site, ...silhouette(site, canvas.width, canvas.height, focal, lens, skyLimit(site)) };
   }
-  ctx.drawImage(scene.layer, -w, -h);
+  // 가림 검사의 실제 윤곽으로 설면을 자른다. 결측 사선과 건물 윤곽은 그대로 둔다.
+  if (terrain && scene.rays.length && !scene.texture && !scene.rays.some(ray=>ray.missing)) {
+    const texture=document.createElement("canvas");
+    texture.width=canvas.width;
+    texture.height=canvas.height;
+    const brush=texture.getContext("2d");
+    brush.drawImage(scene.layer,0,0);
+    brush.globalCompositeOperation="source-atop";
+    brush.drawImage(terrain.photo.mountain(terrain.sample,plan.focalLengthMm,720),0,0,canvas.width,canvas.height);
+    scene.texture=texture;
+  }
+  ctx.drawImage((terrain && scene.texture) || scene.layer, -w, -h);
   if (cross) {
     ctx.translate(...cross);
     ctx.beginPath();
@@ -89,6 +102,7 @@ function paintPhoto(plan, site, result, scene) {
   el("photoSource").textContent = `${scene.caption} · 지상 ${site.tripodM} m · ${plan.focalLengthMm} mm` +
     (site.trace?.estimated ? " · 전경 셀 내부는 표면으로 추정" : "") +
     " · 건물은 시선만 검사하며 수목과 실제 밝기는 반영하지 않습니다.";
+  if (terrain) el("photoSource").textContent += " · 하늘·설면은 모의 표현";
   canvas.setAttribute("aria-label", `${el("photoTitle").textContent} · ${el("photoDirection").textContent} · ${scene.caption}`);
   return scene;
 }
@@ -135,7 +149,24 @@ export function shotFinder(choose, pause, verdict) {
         `${rows[shot.start].label}–${rows[shot.end].label} · 최적 ${rows[time].label}`;
       const scope = packed ? (shot.partial ? "원거리 미확인" : "지형·건물 통과") :
         (shot.partial ? "건물·원거리 미확인" : "건물 미확인");
-      button.textContent = `${range} · ${shot.light} · ${scope} · ${shot.open ? "개방 근거 있음" : "접근 미확인"}\n${coords(site)}`;
+      const summary = `${range} · ${shot.light} · ${scope} · ${shot.open ? "개방 근거 있음" : "접근 미확인"}\n${coords(site)}`;
+      const terrain = packed && time>=1050 && time<=1109 && previewFor(current.plan,site);
+      const key = summary + (terrain ? ":image" : "");
+      if (button.dataset.summary !== key) {
+        button.dataset.summary=key;
+        button.replaceChildren();
+        if (terrain) {
+          const [x,y,,,r]=terrain.sample.frames[time-1050];
+          const photo=document.createElement("canvas");
+          photo.width=204; photo.height=136;
+          photo.setAttribute("aria-hidden","true");
+          terrain.photo.paintScene(photo,terrain.sample,current.plan.focalLengthMm,x/1e5,y/1e5,r/1e5,300);
+          button.append(photo);
+        }
+        const caption=document.createElement("span");
+        caption.textContent=summary;
+        button.append(caption);
+      }
       button.setAttribute("aria-pressed", current.fixed === site && current.minute === time);
       button.onclick = () => {
         if (current?.sites !== sites || current.rows !== rows) return;
@@ -250,7 +281,7 @@ export function shotFinder(choose, pause, verdict) {
     const state = check.style === "passed" ? "구도 일치" : check.state;
     const access = accessAt(evidence, [fixed.lat, fixed.lon], time);
     el("photoTitle").textContent = `${label} · ${coords(fixed)} · ${state} · ${access.label ?? access.text}`;
-    scene = paintPhoto(plan, fixed, result, scene);
+    scene = paintPhoto(plan, fixed, result, scene, minute);
   }
   return { reset, show, findDay };
 }

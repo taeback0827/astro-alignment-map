@@ -1,7 +1,8 @@
+import { studioTransfer } from "./studio-plan.js";
 import { planetFor } from "./planets.mjs";
-import { drawSketch } from "./composition.js";
+import { prepareSketch, drawSketch } from "./composition.js";
 import { showForecast } from "./forecast.js";
-import { setupWorkspace } from "./workspace.js";
+import { setupWorkspace, jumpTo } from "./workspace.js";
 import { fujiExample } from "./shot-search.js";
 import { framing, targetError, targetLabel } from "./alignment.mjs";
 import { editPoints, pointLabel } from "./points.js";
@@ -230,9 +231,10 @@ if (form) {
   const vertical = document.querySelector("#vertical");
   const query = new URLSearchParams(location.search);
   const previous = readStored();
-  const saved = query.has("new") ? null : structuredClone(previous);
+  const transfer = studioTransfer(query);
+  const saved = transfer ? structuredClone(transfer.plan) : query.has("new") ? null : structuredClone(previous);
   const example = !query.has("new") && !query.has("import") && ["fuji-m31","fuji-moon"].includes(query.get("example"));
-  let preview = example || !saved && !!previous;
+  let preview = !!transfer || example || !saved && !!previous;
   let importError;
   if (query.get("import") === "lake") {
     try {
@@ -246,7 +248,8 @@ if (form) {
       importError = "예제 시각을 읽지 못했습니다.";
     }
   }
-  if (query.has("new") || query.has("import")) history.replaceState(null, "", "plan.html");
+  const transferredSection = transfer && location.hash.slice(1);
+  if (transfer || query.has("new") || query.has("import")) history.replaceState(null, "", "plan.html");
   // 전경 편집기는 options를 직접 바꾸므로 비교 기준은 별도로 보관한다.
   let base = structuredClone(saved);
   let expected = previous;
@@ -601,6 +604,7 @@ if (form) {
       marker.style.top = `${50 + 100 * point[1] / height}%`;
     }
     drawTolerance(box, plan, { x, y });
+    document.querySelector("#touchMoon").hidden = plan.target !== "moon";
     drawSketch(plan, point, points.current);
 
     const name = targetLabel(plan);
@@ -666,12 +670,14 @@ if (form) {
   frame.addEventListener("pointermove", event => {
     if (frame.hasPointerCapture(event.pointerId)) move(event);
   });
-  function center(y) {
-    form.elements.offsetXDeg.value = 0;
+  function center(y, x = 0) {
+    form.elements.offsetXDeg.value = x;
     form.elements.offsetYDeg.value = y;
     update();
   }
   overlap.onclick = () => center(0);
+  document.querySelector("#touchMoon").onclick = () => center(.28);
+  document.querySelector("#toRight").onclick = () => center(1.5, 1.5);
   for (const button of form.querySelectorAll("[data-roll]")) {
     button.onclick = () => {
       form.elements.rollDeg.value = button.dataset.roll;
@@ -733,6 +739,12 @@ if (form) {
   update();
   if (importError) problem.textContent = importError;
   preview = false;
+  if (transfer) prepareSketch(transfer, () => {
+    // 자료 수신 시 뒤늦게 저장하거나 변경 전 값을 복원하지 않는다.
+    if (!currentPlan || frame.hidden) return;
+    const point = framing(currentPlan).project(currentPlan.offsetXDeg,currentPlan.offsetYDeg);
+    drawSketch(currentPlan, point, points.current);
+  });
   const view = history.state?.forecast;
   if (view) {
     const navigation = performance.getEntriesByType("navigation")[0];
@@ -743,14 +755,15 @@ if (form) {
     }
   }
   planFiles(form, key, readStored, saveOptions, () => stored && currentPlan, library);
-  function openExample(target) {
+  function openExample(target, shot) {
     try {
-      showForecast(fujiExample(target), useFujiData, undefined, undefined, true);
+      showForecast(shot?.plan ?? fujiExample(target), useFujiData, undefined, undefined, true, shot?.center);
     } catch (error) {
       problem.textContent = error.message || "후지산 예시를 열 수 없습니다.";
     }
   }
   document.querySelector("#openFujiExample").onclick = () => openExample("M31");
   document.querySelector("#openMoonExample").onclick = () => openExample("moon");
-  if (!view && example) openExample(query.get("example") === "fuji-m31" ? "M31" : "moon");
+  if (!view && !example && ["settingsBlock","options"].includes(transferredSection)) requestAnimationFrame(() => jumpTo(transferredSection));
+  if (!view && example) openExample(query.get("example") === "fuji-m31" ? "M31" : "moon", transfer);
 }

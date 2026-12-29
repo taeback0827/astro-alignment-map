@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="composition.css">
   <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="field.css">
 </head>
 <body>
   <main>
@@ -305,7 +306,7 @@
       <section id="frameBlock" tabindex="-1">
         <div class="frameHead">
           <h2>원하는 구도</h2>
-          <span>배치 예시</span>
+          <span id="previewMode">배치 예시</span>
         </div>
         <p id="arrangement"></p>
         <div id="frame" role="img" aria-label="예상 사진" aria-describedby="arrangement frameHint framePosition">
@@ -325,6 +326,8 @@
         <div class="tools" aria-label="구도 맞추기">
           <button type="button" id="overlap">중심 겹침</button>
           <button type="button" id="vertical">위로 일직선</button>
+          <button type="button" id="touchMoon">달 바짝 붙이기</button>
+          <button type="button" id="toRight">오른쪽</button>
           <button type="button" id="placeFront" aria-pressed="false">전경 옮기기</button>
         </div>
         <div id="angles"></div>
@@ -497,11 +500,11 @@
                   <button id="near">예상 구역 확대</button>
                   <button id="both">전경까지 보기</button>
                   <button id="track" aria-pressed="true">후보 따라가기</button>
-                  <button id="tiles" aria-pressed="false">배경 지도 켜기</button>
+                  <button id="tiles" aria-pressed="false">도로 지도 켜기</button>
                   <button id="estimate" aria-pressed="true">기하 추정</button>
                   <button type="button" hidden id="focusPass" aria-pressed="false">후보 강조</button>
                 </div>
-                <p class="hint" id="tileNote">기본은 오프라인 좌표 지도입니다. 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
+                <p class="hint" id="tileNote">후지산은 등고선 지도, 자료 범위 밖은 좌표 격자입니다. 도로 지도를 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.</p>
               </details>
             </div>
             <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -535,7 +538,7 @@
             <span><b data-state="unchecked">○</b>미검사</span>
             <span><b data-state="outside">−</b>구도 밖</span>
           </div>
-          <p id="reliefKey" class="hint" hidden>국토지리원 표고 가공 · 밝을수록 높은 지형 · 등고선 20 m · 도로와 지명은 배경 지도를 켜서 확인하세요.</p>
+          <p id="reliefKey" class="hint" hidden>국토지리원 표고 가공 · 검사 구역은 20 m 등고선 · 지명은 도로 지도를 켜서 확인하세요.</p>
         </div>
         <div id="inspector">
           <section id="viewBoard" tabindex="-1" aria-labelledby="viewHeading">

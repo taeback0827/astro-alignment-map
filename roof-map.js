@@ -1,3 +1,4 @@
+import { addTerrain } from "./topography.js";
 import { currentPlan, saveOptions } from "./plan.js";
 import { drawTolerance } from "./placement.js";
 import { setupArea } from "./area-editor.js";
@@ -194,6 +195,7 @@ function setup() {
     if (mode.value !== "flat") update();
   });
   map = L.map("roofMap", { scrollWheelZoom: false, zoomAnimation: false, maxZoom: 21 });
+  addTerrain(L, map);
   $("#zoomAll").onclick = () => map.fitBounds([...cameras, ...buildings.flatMap(b => b.ring)].map(latLon),
     { padding: [18, 18] });
   $("#zoomSample").onclick = () => map.setView(latLon(cameras[selected]), 21);

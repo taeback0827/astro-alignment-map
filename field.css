@@ -1,0 +1,86 @@
+@font-face {
+  font-family:ShotFont;
+  src:url("vendor/shotfont/ShotFont.woff2") format("woff2");
+  font-weight:100 900;
+  font-display:swap;
+}
+:root:not(.night-mode) {
+  --panel:#f6f8f1;
+  --ink-text:#163126;
+  --muted:#445d4e;
+  --accent:#10583d;
+  --soft:#dfeadd;
+  --edge:#678071;
+  --focus:#a3390a;
+}
+:root:not(.night-mode) body {background:#e8ece3;color:var(--ink-text)}
+body.studio-home main {width:100%;max-width:none;margin:0}
+.studio-home #newPlan {
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;
+  font:650 .92rem/1.3 ShotFont,"Malgun Gothic",sans-serif;
+  padding:7px 12px;border-radius:9px;text-decoration:none;box-sizing:border-box;
+  color:var(--accent);background:var(--soft);letter-spacing:-.02em;
+}
+.studio-home #newPlan:hover {box-shadow:inset 0 0 0 1px var(--accent)}
+.studio-home .site-header {padding:20px;margin:0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr) auto}
+.studio-home .site-header h1,.studio-home #start h2,.studio-home #start p {display:none}
+.studio-home #start {padding:0;background:transparent;grid-column:1/-1}
+.studio-home #start .entry {display:grid;margin-top:6px;gap:8px;justify-content:stretch}
+.studio-home #start .entry a,.studio-home .site-header nav a {color:var(--accent);background:var(--panel);padding:.7em .9em;border-radius:7px;text-decoration:none}
+.studio-home #start .entry a {display:block}
+.studio-home #start .entry a.find {background:var(--accent);color:var(--panel)}
+.studio-home #start .entry a[aria-disabled=true] {color:var(--muted)}
+.studio-home #startHint {color:var(--muted);line-height:1.6}
+.studio-home .site-header nav {display:flex;gap:8px;flex-wrap:wrap}
+.studio-home .site-header nav a {font-size:.92rem}
+.studio-home .site-header nav a:is([href="./"],[href="lake.html"]) {display:none}
+.studio-home .site-header nav a:hover,.studio-home #start .entry a[href]:hover {text-decoration:underline}
+@media (max-width:780px) {
+  .studio-home #newPlan {font-size:.82rem;padding:7px 10px;min-height:36px}
+  .studio-home .site-header {padding:12px;display:grid;grid-template-columns:1fr}
+  .studio-home .site-header nav {width:auto;grid-row:1}
+  .studio-home .site-header .night {justify-self:start}
+}
+:root:not(.night-mode) main {--page:#e8ece3;--rule:#bacabb}
+:root:not(.night-mode) :is(#plan, #settingsBlock, #editor, #options, #savedBoard, #forecast, #survey) {
+  color:var(--ink-text);font-family:ShotFont,"Malgun Gothic",system-ui,sans-serif;
+}
+:root:not(.night-mode) :is(#plan,#forecast,#options,#survey,.site-header) :is(a:not(.find,.leaflet-control-zoom-in,.leaflet-control-zoom-out),summary) {color:var(--accent)}
+:root:not(.night-mode) #plan :is(fieldset,.planStorage), :root:not(.night-mode) :is(#options,#position,#samplePicker) {background:var(--panel)}
+:root:not(.night-mode) :is(.tools, .sectionNav, #tryFuji, .controls, #viewBoard, #daySearch, #plan, #forecast .scrub) button:not(:disabled,.leaflet-marker-icon,#grid *,#goCalculate,#calculate,#mapDay,#goTime,#guideAction,.sample,.primary,[aria-pressed=true],[data-jump]) {
+  color:var(--accent);border-color:var(--edge);background-color:var(--panel);border-radius:8px;
+}
+:root:not(.night-mode) :is(.tools,.controls,#tryFuji,#plan) button:not(:disabled,.primary,[aria-pressed=true],.leaflet-marker-icon):hover {background-color:var(--soft)}
+:root:not(.night-mode) #plan #calculate,
+:root:not(.night-mode) main button.primary:not(:disabled) {
+  color:#fff;background:#12583e;border-color:#12583e;
+}
+:root:not(.night-mode) #editor #goCalculate,
+:root:not(.night-mode) #forecast :is(#guideAction,#goTime,#mapDay):not(:disabled) {
+  background:var(--soft);border-color:var(--edge);color:var(--accent);font-weight:700;
+}
+:root:not(.night-mode) #forecast :is(.scrub,.shotButtons button,.photoKey) {font-variant-numeric:tabular-nums}
+:root:not(.night-mode) input[type="range"], :root:not(.night-mode) input[type="checkbox"] {accent-color:var(--accent)}
+#geo.in-fuji .surveyRelief {opacity:.18!important}
+:root:not(.night-mode) .leaflet-container {background:#e1e7da}
+:root:not(.night-mode) #forecast #geo .leaflet-control-zoom a {color:#103b29;background:var(--panel)}
+#grid.has-terrain {background-repeat:no-repeat;background-color:#dce4d6}
+#grid.has-terrain button {background:color-mix(in srgb,var(--cell) 13%,transparent)}
+.night-mode #grid.has-terrain button {background:var(--night-relief)}
+:root:not(.night-mode) #grid.has-terrain button:hover {background-color:#0a523520}
+#forecast .shotButtons button:has(canvas) {
+  display:grid;grid-template-columns:minmax(74px,27%) 1fr;align-items:center;gap:12px;
+  width:100%;padding:8px;border-radius:10px;white-space:pre-line;
+}
+#forecast .shotButtons button:has(canvas)::before {display:none}
+#forecast .shotButtons canvas {display:block;width:100%;border-radius:6px}
+#forecast .shotButtons button span {min-width:0;overflow-wrap:anywhere}
+#forecast .shotButtons button[aria-pressed=true]:has(canvas) {box-shadow:inset 0 0 0 1px var(--accent)}
+#forecast #geo .fuji-terrain {pointer-events:none}
+@media (min-width:880px) {
+  #editor .site-header {gap:6px 16px}
+  #editor .site-header h1 {order:-2;margin:0 auto 0 0;font-size:1.4rem}
+  #editor .site-header nav {width:auto;flex-basis:auto;order:0;margin:0;border:0}
+  #editor .site-header .night {margin:0}
+  #editor #frameBlock {padding:16px;background:var(--panel);border-radius:12px}
+}

@@ -52,7 +52,7 @@ function relief(cells, base = 3430, range = 340) {
     const contour = [west, north].some(h => Math.floor(h / 20) !== Math.floor(z / 20));
     const shade = Math.max(-55, Math.min(55, 5 * slope)) - (contour ? 32 : 0);
     const t = Math.max(0, Math.min(1, (z - base) / range));
-    image.data.set([51 + 196 * t + shade, 107 + 109 * t + shade, 120 + 44 * t + shade, 255], (y * width + x) * 4);
+    image.data.set([151 + 86 * t + shade, 185 + 46 * t + shade, 140 + 64 * t + shade, 255], (y * width + x) * 4);
   }
   ctx.putImageData(image, 0, 0);
   return layer;
