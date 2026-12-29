@@ -71,11 +71,11 @@ function referenceRidge(site, az, cells) {
   return { missing, edges: [alt], point: [lat, lon, peakHeight] };
 }
 
-function source(id, spacingM, zoom, readTile, datum = "시험 표고") {
+function source(id, spacingM, zoom, readTile, datum = "시험 표고", coverage = world) {
   return {
     id, provider: "mock", providerName: "모의 공급처", name: id.toUpperCase(), label: `${id.toUpperCase()} ${spacingM} m`,
     spacingM, kind: "ground", kindLabel: "지면", datum, updated: "2026-12", terms: "시험 이용 조건",
-    coverage: world, zoom, calls: [], readTile,
+    coverage, zoom, calls: [], readTile,
   };
 }
 function tileReader(seed, rule = () => null, heightFn) {
@@ -138,6 +138,65 @@ async function probe(height, tiles, zoom, load = true) {
 async function warm(height, lat, lon, zoom, load = true) {
   await probe(height, ringAround(lat, lon, zoom), zoom, load);
 }
+function nextUp(x) {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  const bits = view.getBigUint64(0);
+  view.setBigUint64(0, x >= 0 ? bits + 1n : bits - 1n);
+  return view.getFloat64(0);
+}
+const nextDown = x => -nextUp(-x);
+// 범위 상자 안의 타일만 골라 fineProbes를 채운다.
+async function warmInside(height, lat, lon, zoom, box) {
+  const [px, py] = pixel(lat, lon, zoom);
+  const size = 2 ** zoom, cx = Math.floor(px / 256), cy = Math.floor(py / 256);
+  const tiles = [];
+  for (let r = 1; tiles.length < 16 && r < 40; r++) {
+    for (let dy = -r; dy <= r && tiles.length < 16; dy++) {
+      for (let dx = -r; dx <= r && tiles.length < 16; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = cx + dx, ty = cy + dy;
+        if (tx < 0 || ty < 0 || tx >= size || ty >= size) continue;
+        const [tlat, tlon] = tileCenter(tx, ty, zoom);
+        if (tlon <= box[0] + 1e-6 || tlon >= box[2] - 1e-6 || tlat <= box[1] + 1e-6 || tlat >= box[3] - 1e-6) continue;
+        tiles.push([tx, ty]);
+      }
+    }
+  }
+  await probe(height, tiles, zoom);
+}
+// x 교차 하나를 targetM에 오도록 사이트 경도를 정한다.
+function placeX(lat, az, targetM, zoom) {
+  const bearing = az * rad, phi = lat * rad, caz = Math.cos(bearing), east = Math.sin(bearing);
+  const st = 2 * Math.PI / (256 * 2 ** zoom), arc = targetM / earth;
+  const dx = Math.atan2(east * Math.sin(arc), Math.cos(phi) * Math.cos(arc) - Math.sin(phi) * caz * Math.sin(arc)) / st;
+  const line = Math.floor(138.85 * rad / st + dx);
+  return (line - dx) * st / rad;
+}
+// 고정한 위도선의 교차 거리가 targetM이 되도록 위도를 이분 탐색한다.
+function placeY(latGuess, az, targetM, zoom) {
+  const bearing = az * rad, step = 2 * Math.PI / (256 * 2 ** zoom), a = targetM / earth, caz = Math.cos(bearing);
+  const ycAt = lat => {
+    const phi = lat * rad, sin = Math.sin(phi), cos = Math.cos(phi);
+    const z = sin * Math.cos(a) + cos * caz * Math.sin(a);
+    return Math.abs(z) < 1 ? Math.atanh(z) / step : null;
+  };
+  const yc0 = ycAt(latGuess);
+  if (yc0 === null) return null;
+  const yy = Math.round(yc0);
+  let lo = latGuess - 1e-3, hi = latGuess + 1e-3;
+  let flo = ycAt(lo), fhi = ycAt(hi);
+  if (flo === null || fhi === null) return null;
+  flo -= yy; fhi -= yy;
+  if (flo * fhi > 0) return null;
+  for (let i = 0; i < 80; i++) {
+    const mid = (lo + hi) / 2, v = ycAt(mid) - yy;
+    if (v === null) return null;
+    if (Math.abs(v) < 1e-13) return mid;
+    if (flo * v <= 0) { hi = mid; fhi = v; } else { lo = mid; flo = v; }
+  }
+  return (lo + hi) / 2;
+}
 function assertClose(actual, expected, path = "value") {
   if (typeof expected === "number") {
     assert.ok(Math.abs(actual - expected) <= 1e-12, `${path}: ${actual} vs ${expected}`);
@@ -177,7 +236,7 @@ async function compareRays(fast, ref, rays, label) {
     const expected = referenceRidge(refSite, az, expectedCells);
     const where = `${label} (${lat},${lon} az=${az})`;
     assertClose(actual, expected, where);
-    if (original) assert.deepEqual(cells, expectedCells, `${where}: cells`);
+    if (original && cells.length) assert.deepEqual(cells, expectedCells, `${where}: cells`);
   }
 }
 
@@ -194,13 +253,6 @@ test("생성한 촬영지에서 능선 값과 격자 칸이 참고 구현과 같
   const fast = await terrain(35.25, 138.85, make(zoom));
   const ref = await terrain(35.25, 138.85, make(zoom));
   await warm(fast, 35.25, 138.85, zoom[0]); await warm(ref, 35.25, 138.85, zoom[0]);
-  const nextUp = x => {
-    const view = new DataView(new ArrayBuffer(8));
-    view.setFloat64(0, x);
-    const bits = view.getBigUint64(0);
-    view.setBigUint64(0, x >= 0 ? bits + 1n : bits - 1n);
-    return view.getFloat64(0);
-  };
   const near = v => [v, nextUp(v), -nextUp(-v)];
   const rays = [];
   for (const lat of [0, ...near(35.345), ...near(-35.345), 84, -84]) {
@@ -213,6 +265,31 @@ test("생성한 촬영지에서 능선 값과 격자 칸이 참고 구현과 같
   }
   for (let i = 0; i < 6; i++) {
     rays.push({ lat: rnd() * 168 - 84, lon: rnd() * 360 - 180, az: rnd() * 360 });
+  }
+  // 위험한 방위: N/E/S/W에서 1e-6~0.1도 사이(스치기·정점 경계 포함)
+  for (const base of [0, 90, 180, 270]) {
+    for (const d of [-0.05, -0.001, -1e-5, -1e-6, 0, 1e-6, 1e-5, 0.001, 0.05]) {
+      rays.push({ lat: 35.345, lon: 138.85, az: (base + d + 360) % 360 });
+    }
+    for (const d of [-0.05, -1e-4, 1e-6, 0.05]) {
+      rays.push({ lat: -35.345, lon: 138.85, az: (base + d + 360) % 360 });
+    }
+  }
+  // 교차가 30 m 절단이나 다른 교차에 1e-9~1e-2 m 이내로 붙는 사이트
+  for (const delta of [0, 1e-9, -1e-6, 1e-2]) {
+    rays.push({ lat: 35.345, lon: placeX(35.345, 100, 90 + delta, 12), az: 100 });
+    const ylat = placeY(35.345, 100, 90 + delta, 12);
+    if (ylat !== null && Math.abs(ylat) < 84) rays.push({ lat: ylat, lon: 138.85, az: 100 });
+    const step = 2 * Math.PI / (256 * 2 ** 12);
+    const phi = 35.345 * rad, sin = Math.sin(phi), cos = Math.cos(phi), caz = Math.cos(100 * rad), north = cos * caz;
+    const line = Math.round(Math.atanh(sin) / step) + 3;
+    const level = Math.tanh(line * step);
+    const det = north * north - (level - sin) * (level + sin);
+    if (det >= 0) {
+      const root = Math.sqrt(det), q = north + (north < 0 ? -root : root);
+      const my = 2 * earth * Math.atan((level - sin) / q);
+      if (my > 1 && my < 14990) rays.push({ lat: 35.345, lon: placeX(35.345, 100, my + delta, 12), az: 100 });
+    }
   }
   rays.push({ lat: 35.345, lon: 138.85, az: 45 }, { lat: 35.345, lon: 138.85, az: randomAz[1] });
   await compareRays(fast, ref, rays, "bulk z12");
@@ -316,5 +393,69 @@ test("여러 자료·누락·실패·같은 줌·180도 경계에서 계획과 �
     if (ref.cellValue) ref.cellValue(cellO[0], cellO[1], 15);
     await compareRays(fast, ref, [{ lat: latNorth, lon: 179.995, az: 90 }], "antimeridian cache");
     assertSameState(fast, ref, "antimeridian cache");
+  }
+});
+
+test("짧은 구간·스치는 기울기·범위 경계 재현", async () => {
+  const cases = [
+    { name: "y double z15", lat: 35.344990780644565, lon: 138.85, azs: [90.01], zoom: [15, 11],
+      height: (px, py) => 100 + (((px * 17 + py * 53) & 255) * 3) },
+    { name: "x double z15", lat: 35.345, lon: 138.84997844118755, azs: [0.001], zoom: [15, 11],
+      height: px => px === 7429744 ? 2000 : 100 },
+    { name: "y drop south z11", lat: -35.344815285349625, lon: 138.85, azs: [89.99], zoom: [11, 10],
+      height: (px, py) => py === 317232 ? 2000 : 100 },
+    { name: "x drop z11", lat: 35.345, lon: 138.849335294277, azs: [359.999], zoom: [11, 10],
+      height: px => px === 464358 ? 2000 : 100 },
+    { name: "grazing north z15", lat: 84.89999750703757, lon: 138.85, azs: [90.0001], zoom: [15, 11],
+      height: (px, py) => px === 7429814 && py === 40213 ? 2000 : 100 },
+    { name: "grazing south z15", lat: -84.89999750703757, lon: 138.85, azs: [89.9999], zoom: [15, 11],
+      height: (px, py) => px === 7429814 && py === 8348394 ? 2000 : 100 },
+  ];
+  for (const c of cases) {
+    const make = () => provider([
+      source("fine", 5, c.zoom[0], tileReader(0, () => null,
+        (x, y, i) => c.height(x * 256 + (i & 255), y * 256 + Math.floor(i / 256)))),
+      source("coarse", 60, c.zoom[1], tileReader(7)),
+    ]);
+    const fast = await terrain(c.lat, c.lon, make());
+    const ref = await terrain(c.lat, c.lon, make());
+    await warm(fast, c.lat, c.lon, c.zoom[0]); await warm(ref, c.lat, c.lon, c.zoom[0]);
+    await compareRays(fast, ref, c.azs.map(az => ({ lat: c.lat, lon: c.lon, az })), c.name);
+    await drain(fast); await drain(ref);
+    assertSameState(fast, ref, c.name);
+  }
+  // 범위 상자 경계가 타일 경계와 겹치거나 1 ULP 밖인 경우
+  const coverageCase = async (name, box, origin, rays) => {
+    const coverage = { regions: [box], name: "시험" };
+    const make = () => provider([
+      source("fine", 5, 15, tileReader(0, () => null, () => 500), "시험 표고", coverage),
+      source("coarse", 60, 11, tileReader(7), "시험 표고", coverage),
+    ]);
+    const fast = await terrain(origin[0], origin[1], make());
+    const ref = await terrain(origin[0], origin[1], make());
+    await warmInside(fast, origin[0], origin[1], 15, box);
+    await warmInside(ref, origin[0], origin[1], 15, box);
+    await compareRays(fast, ref, rays, name);
+    await drain(fast); await drain(ref);
+    assertSameState(fast, ref, name);
+  };
+  {
+    const box = [135, 30, 145, 40];
+    await coverageCase("box west edge", box, [35.345, 139.5], [
+      { lat: 35.345, lon: nextDown(135), az: 0 }, { lat: 35.345, lon: nextDown(135), az: 180 },
+      { lat: 35.345, lon: 135, az: 0 }, { lat: 35.345, lon: nextUp(135), az: 90 },
+    ]);
+  }
+  {
+    const box = [130, -45, 145, 0];
+    await coverageCase("box equator edge", box, [-1, 138.85], [{ lat: 1e-20, lon: 138.85, az: 90 }]);
+  }
+  {
+    const width = 256 * 2 ** 15;
+    const py = Math.floor(pixel(35.345, 138.85, 15)[1] / 256) * 256;
+    const northEdge = Math.atan(Math.sinh(Math.PI * (1 - 2 * py / width))) * degree;
+    const box = [130, 30, 145, northEdge];
+    await coverageCase("box tile edge", box, [northEdge - 0.05, 138.85],
+      [{ lat: nextUp(nextUp(northEdge)), lon: 138.85, az: 90 }]);
   }
 });

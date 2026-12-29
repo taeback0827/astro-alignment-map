@@ -151,6 +151,8 @@ const MAX_ONLINE_CACHE = 64;
 const MAX_ONLINE_WORKERS = 6;
 const MAX_FINE_PROBES = 16;
 const CELL_SLOW = Symbol("cell-slow");
+// 타일이 범위 상자 경계에 닿으면 반올림 차이를 피해 느린 경로로 보낸다(도 단위).
+const CELL_MARGIN_DEG = 1e-9;
 
 function tileCacheGet(key) {
   const cells = tileCache.get(key);
@@ -746,7 +748,8 @@ export async function terrain(lat, lon, {
     const [west, south, east, north] = tileBounds(tx, ty, zoom);
     let inside = false;
     for (const box of cellBoxes) {
-      if (box[0] <= west && east <= box[2] && box[1] <= south && north <= box[3]) {
+      if (box[0] + CELL_MARGIN_DEG <= west && east <= box[2] - CELL_MARGIN_DEG &&
+        box[1] + CELL_MARGIN_DEG <= south && north <= box[3] - CELL_MARGIN_DEG) {
         inside = true;
         break;
       }
@@ -1119,139 +1122,100 @@ function walkCells(site, az, end, visit, zoom = site.height.zoom) {
   }
 }
 
-// 온라인 능선 탐색: 격자선 교차와 30 m 절단을 한 순서로 합치며 픽셀 칸을 함께 넘긴다.
+// 대권과 격자선 한 줄의 교차 거리. crossings()와 칸 추적이 같은 식을 쓴다.
+function xCross(line, x0, step, cos, sin, east, caz) {
+  const t = Math.tan((line - x0) * step);
+  return earth * Math.atan(cos * t / (east + sin * caz * t));
+}
+function yCrossings(line, step, sin, north) {
+  const level = Math.tanh(line * step);
+  const root = Math.sqrt(north * north - (level - sin) * (level + sin));
+  const q = north + (north < 0 ? -root : root);
+  return [2 * earth * Math.atan((level - sin) / q), 2 * earth * Math.atan(q / (level + sin))];
+}
+
+// 온라인 능선 탐색: 격자선 교차와 30 m 절단을 한 순서로 합치며 칸을 함께 넘긴다.
+// 칸은 지나온 마지막 격자선 번호와 방향에서 바로 정한다(누적 없음).
+// 중점이 교차 1 mm 안이면 그 칸만 느린 경로와 같은 식으로 구한다.
 function ridgeCells(site, az, end, zoom, visit) {
   const bearing = az * rad, phi = site.lat * rad;
   const sin = Math.sin(phi), cos = Math.cos(phi);
   const caz = Math.cos(bearing);
   const north = cos * caz, east = Math.sin(bearing);
-  const step = 2 * Math.PI / (256 * 2 ** zoom);
+  const width = 256 * 2 ** zoom, half = width / 2;
+  const step = 2 * Math.PI / width;
   const arc = end / earth;
   const x0 = site.lon * rad / step;
   const x1 = x0 + Math.atan2(east * Math.sin(arc), cos * Math.cos(arc) - sin * caz * Math.sin(arc)) / step;
+  const z = a => sin * Math.cos(a) + north * Math.sin(a);
+  const zEnd = z(arc);
+  const turn = Math.atan(north / sin);
+  // 반올림 오차는 width*2^-49 px로 본다. 가장 작은 픽셀 기울기(px/m)가
+  // 그 오차를 1 mm 안에서 1 mm로 부풀릴 만큼 작으면(정점 포함) 이 함수는 false.
+  const margin = 1e-3, rounding = width * 2 ** -49;
+  if (turn > 0 && turn < arc) return false;
+  const northEnd = north * Math.cos(arc) - sin * Math.sin(arc);
+  const slopeX = Math.abs(east) * cos / (earth * step);
+  const slopeY = Math.min(Math.abs(north) / (earth * cos * cos * step),
+    Math.abs(northEnd) / (earth * (1 - zEnd * zEnd) * step));
+  if (slopeX * margin <= rounding || slopeY * margin <= rounding) return false;
   const xLo = Math.floor(Math.min(x0, x1)) + 1, xHi = Math.max(x0, x1);
   const xStep = east >= 0 ? 1 : -1;
-  let xc = east >= 0 ? xLo : Math.ceil(xHi) - 1;
+  let xLine = east >= 0 ? xLo : Math.ceil(xHi) - 1;
   function nextX() {
-    if (east >= 0 ? xc >= xHi : xc < xLo) return Infinity;
-    const t = Math.tan((xc - x0) * step);
-    const m = earth * Math.atan(cos * t / (east + sin * caz * t));
-    xc += xStep;
-    return m;
+    if (east >= 0 ? xLine >= xHi : xLine < xLo) return null;
+    const line = xLine;
+    xLine += xStep;
+    return [xCross(line, x0, step, cos, sin, east, caz), line];
   }
-  const z = a => sin * Math.cos(a) + north * Math.sin(a);
-  const turn = Math.atan(north / sin);
-  const vertex = turn > 0 && turn < arc;
-  const values = [sin, z(arc)];
-  if (vertex) values.push(z(turn));
-  const low = Math.atanh(Math.min(...values)) / step;
-  const high = Math.atanh(Math.max(...values)) / step;
-  // 격자선을 거의 따라가는 시선은 교차 거리가 픽셀 반올림에 흔들린다. 그런 구간은 칸을 직접 구한다.
-  const epsPx = 256 * 2 ** zoom * 2 ** -46;
-  let errM = 0;
-  if (xLo < xHi && x1 !== x0) errM = Math.max(errM, epsPx * end / Math.abs(x1 - x0));
-  if (Math.floor(low) + 1 < high && high !== low) errM = Math.max(errM, epsPx * end / (high - low));
-  let yc, yLimit, yStep, yQueue = null, yDy = 0;
-  if (vertex) {
-    const vertexM = earth * turn;
-    // 정점 전에는 위도가 north 쪽으로, 후에는 반대로 움직인다. 남반구는 부호가 뒤집힌다.
-    const beforeDy = north > 0 ? -1 : 1;
-    const roots = [];
-    for (let yy = Math.floor(low) + 1; yy < high; yy++) {
-      const level = Math.tanh(yy * step);
-      const root = Math.sqrt(north * north - (level - sin) * (level + sin));
-      const q = north + (north < 0 ? -root : root);
-      for (const t of [(level - sin) / q, q / (level + sin)]) {
-        const m = 2 * earth * Math.atan(t);
-        if (m > 0 && m < end) roots.push(m);
-      }
-    }
-    roots.sort((a, b) => a - b);
-    let tied = false;
-    yQueue = roots.map(m => {
-      if (m < vertexM) return [m, beforeDy];
-      if (m > vertexM) return [m, -beforeDy];
-      const dy = tied ? -beforeDy : beforeDy;
-      tied = true;
-      return [m, dy];
-    });
-  } else {
-    const yc0 = Math.atanh(sin) / step, ycEnd = Math.atanh(z(arc)) / step;
-    if (north > 0) { yc = Math.floor(yc0) + 1; yLimit = ycEnd; yStep = 1; }
-    else { yc = Math.ceil(yc0) - 1; yLimit = ycEnd; yStep = -1; }
-  }
+  const yc0 = Math.atanh(sin) / step, ycEnd = Math.atanh(zEnd) / step;
+  let yc = north > 0 ? Math.floor(yc0) + 1 : Math.ceil(yc0) - 1;
+  const yLimit = ycEnd, yStep = north > 0 ? 1 : -1, yDy = north > 0 ? -1 : 1;
   function nextY() {
-    if (vertex) {
-      if (!yQueue.length) return Infinity;
-      const next = yQueue.shift();
-      yDy = next[1];
-      return next[0];
-    }
-    if (north > 0 ? yc >= yLimit : yc <= yLimit) return Infinity;
-    const level = Math.tanh(yc * step);
-    const root = Math.sqrt(north * north - (level - sin) * (level + sin));
-    const q = north + (north < 0 ? -root : root);
-    const m = 2 * earth * Math.atan((level - sin) / q);
-    yDy = north > 0 ? -1 : 1;
+    if (north > 0 ? yc >= yLimit : yc <= yLimit) return null;
+    const line = yc;
     yc += yStep;
-    return m;
+    return [yCrossings(line, step, sin, north)[0], line, yDy];
   }
-  let cx = 0, cy = 0, first = true, threshold = 0;
-  // 정점 근처처럼 위도가 격자선과 스칠 때는 칸을 매 구간 직접 구한다.
-  let resync = turn > 0 && turn < 4 * arc;
-  let start = 0;
-  const pending = [];
-  let pendingHead = 0;
-  let mX = nextX();
-  let mY = nextY();
-  let m30 = 30;
+  let ix = east >= 0 ? Math.floor(x0) : Math.ceil(x0) - 1;
+  let iy = north > 0 ? Math.floor(yc0) : Math.ceil(yc0) - 1;
+  const back = m => m <= 0 ? m : m < margin ? 0 : -Infinity;
+  let lastX = back(xCross(east >= 0 ? ix : ix + 1, x0, step, cos, sin, east, caz));
+  let lastY = back(yCrossings(north > 0 ? iy : iy + 1, step, sin, north)[0]);
+  let xEvent = nextX(), yEvent = nextY();
+  let m30 = 30, start = 0;
   for (;;) {
     let m = end, kind = 3;
     if (m30 < end) { m = m30; kind = 0; }
-    if (mX < m || (mX === m && kind >= 2)) { m = mX; kind = 1; }
-    if (mY < m || (mY === m && kind >= 2)) { m = mY; kind = 2; }
-    let dx = 0, dy = 0;
-    if (kind === 0) m30 += 30;
-    else if (kind === 1) { dx = xStep; mX = nextX(); }
-    else if (kind === 2) { dy = yDy; mY = nextY(); }
+    if (xEvent && (xEvent[0] < m || (xEvent[0] === m && kind >= 2))) { m = xEvent[0]; kind = 1; }
+    if (yEvent && (yEvent[0] < m || (yEvent[0] === m && kind >= 2))) { m = yEvent[0]; kind = 2; }
     if (m - start >= 1e-6) {
       const mid = (start + m) / 2;
-      if (first || resync || (m - start) / 2 <= errM + 1e-6) {
-        // 칸은 느린 경로(sourceFor)와 같은 식으로 구한다.
+      let cx = ix + half, cy = half - 1 - iy;
+      const nearX = Math.min(mid - lastX, (xEvent ? xEvent[0] : Infinity) - mid);
+      const nearY = Math.min(mid - lastY, (yEvent ? yEvent[0] : Infinity) - mid);
+      if (Math.min(nearX, nearY) <= margin) {
         const { lat, lon } = rayPosition(site, bearing, mid / earth);
-        const width = 256 * 2 ** zoom;
-        const fx = (lon + 180) / 360 * width;
-        const fy = (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * width;
-        cx = Math.floor(fx);
-        cy = Math.floor(fy);
-        if (first && Math.min(fx - cx, cx + 1 - fx, fy - cy, cy + 1 - fy) < epsPx) resync = true;
-        threshold = mid;
-        first = false;
-      }
-      while (pendingHead < pending.length && pending[pendingHead] <= threshold) pendingHead += 3;
-      while (pendingHead < pending.length && pending[pendingHead] <= mid) {
-        cx += pending[pendingHead + 1];
-        cy += pending[pendingHead + 2];
-        pendingHead += 3;
-      }
-      if (pendingHead) {
-        pending.splice(0, pendingHead);
-        pendingHead = 0;
+        cx = Math.floor((lon + 180) / 360 * width);
+        cy = Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * width);
       }
       visit(start, m, cx, cy);
       start = m;
     }
-    if (dx || dy) pending.push(m, dx, dy);
-    if (kind === 3) break;
+    if (kind === 0) m30 += 30;
+    else if (kind === 1) { ix = east >= 0 ? xEvent[1] : xEvent[1] - 1; lastX = xEvent[0]; xEvent = nextX(); }
+    else if (kind === 2) { iy = yEvent[2] < 0 ? yEvent[1] : yEvent[1] - 1; lastY = yEvent[0]; yEvent = nextY(); }
+    else break;
   }
+  return true;
 }
 
 // 대권과 격자선의 교차 거리를 구한다. 위도는 정점을 지나며 두 번 교차할 수 있다.
 function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   const arc = end / earth;
   const sin = Math.sin(phi), cos = Math.cos(phi);
-  const north = cos * Math.cos(bearing);
-  const east = Math.sin(bearing);
+  const caz = Math.cos(bearing);
+  const north = cos * caz, east = Math.sin(bearing);
   const cuts = [end];
   // 단면의 기존 해상도와 Z11보다 촘촘한 표고 자료도 유지한다.
   if (grid) {
@@ -1259,13 +1223,10 @@ function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   }
   const step = 2 * Math.PI / (256 * 2 ** zoom);
   const x0 = lon * rad / step;
-  const x1 = x0 + Math.atan2(east * Math.sin(arc),
-    cos * Math.cos(arc) - sin * Math.cos(bearing) * Math.sin(arc)) / step;
+  const x1 = x0 + Math.atan2(east * Math.sin(arc), cos * Math.cos(arc) - sin * caz * Math.sin(arc)) / step;
   for (let x = Math.floor(Math.min(x0, x1)) + 1; x < Math.max(x0, x1); x++) {
-    const t = Math.tan((x - x0) * step);
-    cuts.push(earth * Math.atan(cos * t / (east + sin * Math.cos(bearing) * t)));
+    cuts.push(xCross(x, x0, step, cos, sin, east, caz));
   }
-
   // sin(위도) = sin(phi) cos(a) + north sin(a). tan(a/2)의 이차식으로 푼다.
   const z = a => sin * Math.cos(a) + north * Math.sin(a);
   const turn = Math.atan(north / sin);
@@ -1274,11 +1235,7 @@ function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   const low = Math.atanh(Math.min(...values)) / step;
   const high = Math.atanh(Math.max(...values)) / step;
   for (let y = Math.floor(low) + 1; y < high; y++) {
-    const level = Math.tanh(y * step);
-    const root = Math.sqrt(north * north - (level - sin) * (level + sin));
-    const q = north + (north < 0 ? -root : root);
-    for (const t of [(level - sin) / q, q / (level + sin)]) {
-      const m = 2 * earth * Math.atan(t);
+    for (const m of yCrossings(y, step, sin, north)) {
       if (m > 0 && m < end) cuts.push(m);
     }
   }
@@ -1563,25 +1520,33 @@ function nearRidge(site, az) {
   if (site.height.selection && !site.fromM && !site.buildingTrace) {
     const bearing = az * rad;
     const zoom = site.height.zoom;
+    const end = skyLimit(site) - 1e-6;
     const cellValue = site.height.cellValue;
     let alt = -90, peak, peakHeight, missing = false;
-    ridgeCells(site, az, skyLimit(site) - 1e-6, zoom, (start, stop, cellX, cellY) => {
-      // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
-      let height = cellValue ? cellValue(cellX, cellY, zoom) : CELL_SLOW;
+    // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
+    const consider = (start, height) => {
+      if (!Number.isFinite(height)) { missing = true; return; }
+      const angle = elevation(start / earth, height, site.eye);
+      if (angle > alt) { alt = angle; peak = start; peakHeight = height; }
+    };
+    // 기울기가 작아 칸 추적을 믿기 어려운 시선과 칸 주소가 없는 지형은 main의 느린 루프 하나로 계산한다.
+    const slowLoop = () => {
+      let from = 0;
+      for (const stop of crossings(site.lat * rad, site.lon, bearing, end, true, zoom)) {
+        if (stop - from < 1e-6) continue;
+        const { lat, lon } = rayPosition(site, bearing, (from + stop) / 2 / earth);
+        consider(from, site.height(lat, lon, true));
+        from = stop;
+      }
+    };
+    if (!cellValue || !ridgeCells(site, az, end, zoom, (start, stop, cellX, cellY) => {
+      let height = cellValue(cellX, cellY, zoom);
       if (height === CELL_SLOW) {
         const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
         height = site.height(lat, lon, true);
       }
-      if (!Number.isFinite(height)) missing = true;
-      else {
-        const angle = elevation(start / earth, height, site.eye);
-        if (angle > alt) {
-          alt = angle;
-          peak = start;
-          peakHeight = height;
-        }
-      }
-    });
+      consider(start, height);
+    })) slowLoop();
     if (peak === undefined) return { missing, edges: [] };
     const { lat, lon } = rayPosition(site, bearing, peak / earth);
     return { missing, edges: [alt], point: [lat, lon, peakHeight] };
