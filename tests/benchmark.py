@@ -62,7 +62,7 @@ def measure(page: Page, root: str) -> tuple[dict[str, float], dict[str, str]]:
             if (e.target.name === 'tripodM') start();
         }, true);
     """)
-    _ = page.goto(root + "index.html", wait_until="commit")
+    _ = page.goto(root, wait_until="commit")
     record("index", "() => !!document.querySelector('#minute:enabled')")
     q("#minute").fill("15")
     record("lake-minute", """() =>

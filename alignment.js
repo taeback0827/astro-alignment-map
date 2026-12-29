@@ -150,6 +150,9 @@ function tileExt(source) {
 const MAX_ONLINE_CACHE = 64;
 const MAX_ONLINE_WORKERS = 6;
 const MAX_FINE_PROBES = 16;
+const CELL_SLOW = Symbol("cell-slow");
+// 타일이 범위 상자 경계에 닿으면 반올림 차이를 피해 느린 경로로 보낸다(도 단위).
+const CELL_MARGIN_DEG = 1e-9;
 
 function tileCacheGet(key) {
   const cells = tileCache.get(key);
@@ -274,6 +277,8 @@ export async function terrain(lat, lon, {
   const blockedRecords = new Map();
   let provider = null, providerSources = [], selected = null, status = "selected", retry = false;
   let fineProbes = 0, uniformCoverage = false, uniformCompatible = false, sourceIndex = new Map(), lastLookup = null;
+  const planCache = new Map();
+  let cellReady = false, cellBoxes = null, cellMaxZoom = 0;
   const loadedCount = new Map(), missingBySource = new Map(), failedSources = new Set(), provisionalRecords = new Map();
   const provisionalByTile = new Map();
   let loadQueue = Promise.resolve();
@@ -372,6 +377,14 @@ export async function terrain(lat, lon, {
       get count() { return record.sections.size; },
       get message() { return provisionalMessage(record); },
     }));
+    const coverage = providerSources[0]?.coverage;
+    cellBoxes = provider && uniformCompatible && coverage && typeof coverage !== "function"
+      ? (Array.isArray(coverage.regions) ? coverage.regions : Array.isArray(coverage) ? [coverage]
+        : Array.isArray(coverage.bounds) ? [coverage.bounds] : null)
+      : null;
+    cellReady = !!(cellBoxes && cellBoxes.length && providerSources.length);
+    cellMaxZoom = cellReady ? Math.max(...providerSources.map(source => source.zoom)) : 0;
+    planCache.clear();
     height.zoom = activeZoom();
     height.retry = retry;
     height.status = status;
@@ -553,6 +566,7 @@ export async function terrain(lat, lon, {
           && !tiles.has(result.provisionalKey) && !missing.has(result.provisionalKey)) {
           fineProbes++;
           needed.add(result.provisionalKey);
+          planCache.clear();
         }
       }
       return result;
@@ -604,6 +618,7 @@ export async function terrain(lat, lon, {
         if (enqueue && probe) {
           if (!needed.has(key) && !requests.has(key)) fineProbes++;
           needed.add(key);
+          planCache.clear();
         }
         if (probeFine && probe) {
           const provisional = provisionalAt(covering, i, latitude, longitude, missed);
@@ -723,6 +738,161 @@ export async function terrain(lat, lon, {
     return found && !found.failed && !found.blocked ? summary(found.source) : undefined;
   };
 
+  function sectionTextCell(source, cx, cy, zoom) {
+    const shift = zoom - source.zoom + 8;
+    return tileBoundsText(cx >> shift, cy >> shift, source.zoom);
+  }
+
+  function makePlan(tx, ty, zoom) {
+    const covering = providerSources;
+    const [west, south, east, north] = tileBounds(tx, ty, zoom);
+    let inside = false;
+    for (const box of cellBoxes) {
+      if (box[0] + CELL_MARGIN_DEG <= west && east <= box[2] - CELL_MARGIN_DEG &&
+        box[1] + CELL_MARGIN_DEG <= south && north <= box[3] - CELL_MARGIN_DEG) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) return CELL_SLOW;
+    let start = 0;
+    if (covering.length > 1) {
+      while (start < covering.length - 1) {
+        const id = covering[start].id;
+        if ((loadedCount.get(id) ?? 0) > 0 || failedSources.has(id)) break;
+        start++;
+      }
+    }
+    let missed = null;
+    let skipped = start > 0 ? covering[0] : null;
+    let skippedKey;
+    if (skipped) {
+      const dzSkipped = zoom - skipped.zoom;
+      if (dzSkipped < 0) return CELL_SLOW;
+      skippedKey = tileKey(skipped, tx >> dzSkipped, ty >> dzSkipped);
+      // 건너뛴 타일이 이미 누락이면 잠정 기록과 누락 대체를 가리는 느린 경로에 맡긴다.
+      if (missing.has(skippedKey)) return CELL_SLOW;
+    }
+    for (let i = start; i < covering.length; i++) {
+      const candidate = covering[i];
+      const dz = zoom - candidate.zoom;
+      if (dz < 0) return CELL_SLOW;
+      const key = tileKey(candidate, tx >> dz, ty >> dz);
+      if (missing.has(key)) {
+        if (!missed) missed = { source: candidate, tx: tx >> dz, ty: ty >> dz };
+        continue;
+      }
+      const selectedReference = selected && candidate !== selected ? selected : null;
+      const reference = skipped ?? missed?.source ?? selectedReference;
+      if (reference && !compatible(reference, candidate)) return CELL_SLOW;
+      const coverageRef = reference && reference.spacingM < candidate.spacingM ? reference : null;
+      const fallbackFrom = missed?.source ?? coverageRef;
+      const fallbackReason = missed ? "missing" : fallbackFrom ? "coverage" : null;
+      const cells = tiles.get(key);
+      if (cells === undefined) {
+        if (i === covering.length - 1) {
+          if (!needed.has(key) && !requests.has(key)) return CELL_SLOW;
+          needed.add(key);
+          return { kind: "none" };
+        }
+        if (!skipped) {
+          skipped = candidate;
+          skippedKey = key;
+        }
+        continue;
+      }
+      if (cells === null) return { kind: "none" };
+      if (skipped) {
+        return { kind: "provisional", from: skipped, to: candidate, fineKey: skippedKey, dz, cells,
+          pairKey: `${skipped.id}>${candidate.id}` };
+      }
+      if (fallbackFrom) {
+        const sectionSource = fallbackReason === "missing" ? fallbackFrom : candidate;
+        return { kind: "fallback", from: fallbackFrom, to: candidate, reason: fallbackReason, dz, cells,
+          sectionZoom: sectionSource.zoom, recordKey: `${fallbackFrom.id}>${candidate.id}:${fallbackReason}` };
+      }
+      return { kind: "loaded", cells, dz };
+    }
+    return { kind: "none" };
+  }
+
+  function recordProvisionalCell(plan, cx, cy, zoom) {
+    const from = plan.from, to = plan.to, key = plan.pairKey, fineKey = plan.fineKey;
+    const previousKey = provisionalByTile.get(fineKey);
+    if (previousKey && previousKey !== key) {
+      const previous = provisionalRecords.get(previousKey);
+      if (previous) {
+        previous.sections.delete(fineKey);
+        if (!previous.sections.size) provisionalRecords.delete(previousKey);
+      }
+    }
+    let record = provisionalRecords.get(key);
+    let added = Boolean(previousKey && previousKey !== key);
+    if (!record) {
+      record = { from, to, sections: new Map() };
+      provisionalRecords.set(key, record);
+      added = true;
+    }
+    if (provisionalByTile.get(fineKey) === key && record.sections.has(fineKey)) {
+      if (added) sync();
+      return;
+    }
+    provisionalByTile.set(fineKey, key);
+    record.sections.set(fineKey, sectionTextCell(from, cx, cy, zoom));
+    if (added) sync();
+  }
+
+  function recordFallbackCell(plan, cx, cy, zoom) {
+    const key = plan.recordKey;
+    let record = fallbackRecords.get(key);
+    if (!record) {
+      record = { from: plan.from, to: plan.to, reason: plan.reason, sections: new Set() };
+      fallbackRecords.set(key, record);
+    }
+    const shift = zoom - plan.sectionZoom + 8;
+    const x = cx >> shift, y = cy >> shift;
+    if (record.x === x && record.y === y) return;
+    record.x = x;
+    record.y = y;
+    const section = tileBoundsText(x, y, plan.sectionZoom);
+    if (record.sections.has(section)) return;
+    record.sections.add(section);
+    if (status === "selected") status = "fallback";
+    sync();
+  }
+
+  function cellValue(cx, cy, zoom) {
+    if (!cellReady || fineProbes < MAX_FINE_PROBES || zoom < cellMaxZoom) return CELL_SLOW;
+    const tx = cx >> 8, ty = cy >> 8, size = 2 ** zoom;
+    if (tx < 0 || ty < 0 || tx >= size || ty >= size) return CELL_SLOW;
+    const cacheKey = (ty * size + tx) * 32 + zoom;
+    let plan = planCache.get(cacheKey);
+    if (plan === undefined) {
+      plan = makePlan(tx, ty, zoom);
+      planCache.set(cacheKey, plan);
+    }
+    if (plan === CELL_SLOW) return CELL_SLOW;
+    if (plan.kind === "loaded") {
+      const dz = plan.dz;
+      return plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
+    }
+    if (plan.kind === "provisional") {
+      const dz = plan.dz;
+      const value = plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
+      height.provisionalCount++;
+      recordProvisionalCell(plan, cx, cy, zoom);
+      return value;
+    }
+    if (plan.kind === "fallback") {
+      const dz = plan.dz;
+      const value = plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
+      if (Number.isFinite(value)) recordFallbackCell(plan, cx, cy, zoom);
+      return value;
+    }
+    return undefined;
+  }
+  height.cellValue = cellValue;
+
   async function processTile(key, tileSource, x, y) {
     const result = await readOnlineTile(tileSource, x, y, { signal, edition });
     if (result.status === "ok") {
@@ -746,6 +916,7 @@ export async function terrain(lat, lon, {
   }
 
   height.load = () => {
+    planCache.clear();
     if (!needed.size || signal?.aborted) return;
     const keys = [];
     for (const key of needed) {
@@ -951,12 +1122,100 @@ function walkCells(site, az, end, visit, zoom = site.height.zoom) {
   }
 }
 
+// 대권과 격자선 한 줄의 교차 거리. crossings()와 칸 추적이 같은 식을 쓴다.
+function xCross(line, x0, step, cos, sin, east, caz) {
+  const t = Math.tan((line - x0) * step);
+  return earth * Math.atan(cos * t / (east + sin * caz * t));
+}
+function yCrossings(line, step, sin, north) {
+  const level = Math.tanh(line * step);
+  const root = Math.sqrt(north * north - (level - sin) * (level + sin));
+  const q = north + (north < 0 ? -root : root);
+  return [2 * earth * Math.atan((level - sin) / q), 2 * earth * Math.atan(q / (level + sin))];
+}
+
+// 온라인 능선 탐색: 격자선 교차와 30 m 절단을 한 순서로 합치며 칸을 함께 넘긴다.
+// 칸은 지나온 마지막 격자선 번호와 방향에서 바로 정한다(누적 없음).
+// 중점이 교차 1 mm 안이면 그 칸만 느린 경로와 같은 식으로 구한다.
+function ridgeCells(site, az, end, zoom, visit) {
+  const bearing = az * rad, phi = site.lat * rad;
+  const sin = Math.sin(phi), cos = Math.cos(phi);
+  const caz = Math.cos(bearing);
+  const north = cos * caz, east = Math.sin(bearing);
+  const width = 256 * 2 ** zoom, half = width / 2;
+  const step = 2 * Math.PI / width;
+  const arc = end / earth;
+  const x0 = site.lon * rad / step;
+  const x1 = x0 + Math.atan2(east * Math.sin(arc), cos * Math.cos(arc) - sin * caz * Math.sin(arc)) / step;
+  const z = a => sin * Math.cos(a) + north * Math.sin(a);
+  const zEnd = z(arc);
+  const turn = Math.atan(north / sin);
+  // 반올림 오차는 width*2^-49 px로 본다. x는 픽셀 기울기(|east|cos)/(earth*step),
+  // y는 z 공간 기울기 min(|north|,|northEnd|)/(earth*step)로 비교한다(고위도 1/cos^2 배율 상쇄).
+  // 어느 쪽이든 그 오차를 1 mm 안에서 1 mm로 부풀릴 만큼 작으면(정점 포함) 이 함수는 false.
+  const margin = 1e-3, rounding = width * 2 ** -49;
+  if (turn > 0 && turn < arc) return false;
+  const northEnd = north * Math.cos(arc) - sin * Math.sin(arc);
+  const slopeX = Math.abs(east) * cos / (earth * step);
+  const slopeY = Math.min(Math.abs(north), Math.abs(northEnd)) / (earth * step);
+  if (slopeX * margin <= rounding || slopeY * margin <= rounding) return false;
+  const xLo = Math.floor(Math.min(x0, x1)) + 1, xHi = Math.max(x0, x1);
+  const xStep = east >= 0 ? 1 : -1;
+  let xLine = east >= 0 ? xLo : Math.ceil(xHi) - 1;
+  function nextX() {
+    if (east >= 0 ? xLine >= xHi : xLine < xLo) return null;
+    const line = xLine;
+    xLine += xStep;
+    return [xCross(line, x0, step, cos, sin, east, caz), line];
+  }
+  const yc0 = Math.atanh(sin) / step, ycEnd = Math.atanh(zEnd) / step;
+  let yc = north > 0 ? Math.floor(yc0) + 1 : Math.ceil(yc0) - 1;
+  const yLimit = ycEnd, yStep = north > 0 ? 1 : -1, yDy = north > 0 ? -1 : 1;
+  function nextY() {
+    if (north > 0 ? yc >= yLimit : yc <= yLimit) return null;
+    const line = yc;
+    yc += yStep;
+    return [yCrossings(line, step, sin, north)[0], line, yDy];
+  }
+  let ix = east >= 0 ? Math.floor(x0) : Math.ceil(x0) - 1;
+  let iy = north > 0 ? Math.floor(yc0) : Math.ceil(yc0) - 1;
+  const back = m => m <= 0 ? m : m < margin ? 0 : -Infinity;
+  let lastX = back(xCross(east >= 0 ? ix : ix + 1, x0, step, cos, sin, east, caz));
+  let lastY = back(yCrossings(north > 0 ? iy : iy + 1, step, sin, north)[0]);
+  let xEvent = nextX(), yEvent = nextY();
+  let m30 = 30, start = 0;
+  for (;;) {
+    let m = end, kind = 3;
+    if (m30 < end) { m = m30; kind = 0; }
+    if (xEvent && (xEvent[0] < m || (xEvent[0] === m && kind >= 2))) { m = xEvent[0]; kind = 1; }
+    if (yEvent && (yEvent[0] < m || (yEvent[0] === m && kind >= 2))) { m = yEvent[0]; kind = 2; }
+    if (m - start >= 1e-6) {
+      const mid = (start + m) / 2;
+      let cx = ix + half, cy = half - 1 - iy;
+      const nearX = Math.min(mid - lastX, (xEvent ? xEvent[0] : Infinity) - mid);
+      const nearY = Math.min(mid - lastY, (yEvent ? yEvent[0] : Infinity) - mid);
+      if (Math.min(nearX, nearY) <= margin) {
+        const { lat, lon } = rayPosition(site, bearing, mid / earth);
+        cx = Math.floor((lon + 180) / 360 * width);
+        cy = Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * width);
+      }
+      visit(start, m, cx, cy);
+      start = m;
+    }
+    if (kind === 0) m30 += 30;
+    else if (kind === 1) { ix = east >= 0 ? xEvent[1] : xEvent[1] - 1; lastX = xEvent[0]; xEvent = nextX(); }
+    else if (kind === 2) { iy = yEvent[2] < 0 ? yEvent[1] : yEvent[1] - 1; lastY = yEvent[0]; yEvent = nextY(); }
+    else break;
+  }
+  return true;
+}
+
 // 대권과 격자선의 교차 거리를 구한다. 위도는 정점을 지나며 두 번 교차할 수 있다.
 function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   const arc = end / earth;
   const sin = Math.sin(phi), cos = Math.cos(phi);
-  const north = cos * Math.cos(bearing);
-  const east = Math.sin(bearing);
+  const caz = Math.cos(bearing);
+  const north = cos * caz, east = Math.sin(bearing);
   const cuts = [end];
   // 단면의 기존 해상도와 Z11보다 촘촘한 표고 자료도 유지한다.
   if (grid) {
@@ -964,13 +1223,10 @@ function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   }
   const step = 2 * Math.PI / (256 * 2 ** zoom);
   const x0 = lon * rad / step;
-  const x1 = x0 + Math.atan2(east * Math.sin(arc),
-    cos * Math.cos(arc) - sin * Math.cos(bearing) * Math.sin(arc)) / step;
+  const x1 = x0 + Math.atan2(east * Math.sin(arc), cos * Math.cos(arc) - sin * caz * Math.sin(arc)) / step;
   for (let x = Math.floor(Math.min(x0, x1)) + 1; x < Math.max(x0, x1); x++) {
-    const t = Math.tan((x - x0) * step);
-    cuts.push(earth * Math.atan(cos * t / (east + sin * Math.cos(bearing) * t)));
+    cuts.push(xCross(x, x0, step, cos, sin, east, caz));
   }
-
   // sin(위도) = sin(phi) cos(a) + north sin(a). tan(a/2)의 이차식으로 푼다.
   const z = a => sin * Math.cos(a) + north * Math.sin(a);
   const turn = Math.atan(north / sin);
@@ -979,11 +1235,7 @@ function crossings(phi, lon, bearing, end, grid, zoom = 11) {
   const low = Math.atanh(Math.min(...values)) / step;
   const high = Math.atanh(Math.max(...values)) / step;
   for (let y = Math.floor(low) + 1; y < high; y++) {
-    const level = Math.tanh(y * step);
-    const root = Math.sqrt(north * north - (level - sin) * (level + sin));
-    const q = north + (north < 0 ? -root : root);
-    for (const t of [(level - sin) / q, q / (level + sin)]) {
-      const m = 2 * earth * Math.atan(t);
+    for (const m of yCrossings(y, step, sin, north)) {
       if (m > 0 && m < end) cuts.push(m);
     }
   }
@@ -1267,24 +1519,34 @@ function nearRidge(site, az) {
   if (site.height.wordAt) return cellRidge(site, az, skyLimit(site));
   if (site.height.selection && !site.fromM && !site.buildingTrace) {
     const bearing = az * rad;
-    const cuts = crossings(site.lat * rad, site.lon, bearing, skyLimit(site) - 1e-6, true, site.height.zoom);
-    let start = 0, alt = -90, peak, peakHeight, missing = false;
-    for (const stop of cuts) {
-      if (stop - start < 1e-6) continue;
-      // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
-      const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
-      const height = site.height(lat, lon, true);
-      if (!Number.isFinite(height)) missing = true;
-      else {
-        const angle = elevation(start / earth, height, site.eye);
-        if (angle > alt) {
-          alt = angle;
-          peak = start;
-          peakHeight = height;
-        }
+    const zoom = site.height.zoom;
+    const end = skyLimit(site) - 1e-6;
+    const cellValue = site.height.cellValue;
+    let alt = -90, peak, peakHeight, missing = false;
+    // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
+    const consider = (start, height) => {
+      if (!Number.isFinite(height)) { missing = true; return; }
+      const angle = elevation(start / earth, height, site.eye);
+      if (angle > alt) { alt = angle; peak = start; peakHeight = height; }
+    };
+    // 기울기가 작아 칸 추적을 믿기 어려운 시선과 칸 주소가 없는 지형은 main의 느린 루프 하나로 계산한다.
+    const slowLoop = () => {
+      let from = 0;
+      for (const stop of crossings(site.lat * rad, site.lon, bearing, end, true, zoom)) {
+        if (stop - from < 1e-6) continue;
+        const { lat, lon } = rayPosition(site, bearing, (from + stop) / 2 / earth);
+        consider(from, site.height(lat, lon, true));
+        from = stop;
       }
-      start = stop;
-    }
+    };
+    if (!cellValue || !ridgeCells(site, az, end, zoom, (start, stop, cellX, cellY) => {
+      let height = cellValue(cellX, cellY, zoom);
+      if (height === CELL_SLOW) {
+        const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
+        height = site.height(lat, lon, true);
+      }
+      consider(start, height);
+    })) slowLoop();
     if (peak === undefined) return { missing, edges: [] };
     const { lat, lon } = rayPosition(site, bearing, peak / earth);
     return { missing, edges: [alt], point: [lat, lon, peakHeight] };
