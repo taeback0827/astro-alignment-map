@@ -150,6 +150,7 @@ function tileExt(source) {
 const MAX_ONLINE_CACHE = 64;
 const MAX_ONLINE_WORKERS = 6;
 const MAX_FINE_PROBES = 16;
+const CELL_SLOW = Symbol("cell-slow");
 
 function tileCacheGet(key) {
   const cells = tileCache.get(key);
@@ -274,6 +275,8 @@ export async function terrain(lat, lon, {
   const blockedRecords = new Map();
   let provider = null, providerSources = [], selected = null, status = "selected", retry = false;
   let fineProbes = 0, uniformCoverage = false, uniformCompatible = false, sourceIndex = new Map(), lastLookup = null;
+  const planCache = new Map();
+  let cellReady = false, cellBoxes = null, cellMaxZoom = 0;
   const loadedCount = new Map(), missingBySource = new Map(), failedSources = new Set(), provisionalRecords = new Map();
   const provisionalByTile = new Map();
   let loadQueue = Promise.resolve();
@@ -372,6 +375,14 @@ export async function terrain(lat, lon, {
       get count() { return record.sections.size; },
       get message() { return provisionalMessage(record); },
     }));
+    const coverage = providerSources[0]?.coverage;
+    cellBoxes = provider && uniformCompatible && coverage && typeof coverage !== "function"
+      ? (Array.isArray(coverage.regions) ? coverage.regions : Array.isArray(coverage) ? [coverage]
+        : Array.isArray(coverage.bounds) ? [coverage.bounds] : null)
+      : null;
+    cellReady = !!(cellBoxes && cellBoxes.length && providerSources.length);
+    cellMaxZoom = cellReady ? Math.max(...providerSources.map(source => source.zoom)) : 0;
+    planCache.clear();
     height.zoom = activeZoom();
     height.retry = retry;
     height.status = status;
@@ -553,6 +564,7 @@ export async function terrain(lat, lon, {
           && !tiles.has(result.provisionalKey) && !missing.has(result.provisionalKey)) {
           fineProbes++;
           needed.add(result.provisionalKey);
+          planCache.clear();
         }
       }
       return result;
@@ -604,6 +616,7 @@ export async function terrain(lat, lon, {
         if (enqueue && probe) {
           if (!needed.has(key) && !requests.has(key)) fineProbes++;
           needed.add(key);
+          planCache.clear();
         }
         if (probeFine && probe) {
           const provisional = provisionalAt(covering, i, latitude, longitude, missed);
@@ -723,6 +736,154 @@ export async function terrain(lat, lon, {
     return found && !found.failed && !found.blocked ? summary(found.source) : undefined;
   };
 
+  function sectionTextCell(source, cx, cy, zoom) {
+    const shift = zoom - source.zoom + 8;
+    return tileBoundsText(cx >> shift, cy >> shift, source.zoom);
+  }
+
+  function makePlan(tx, ty, zoom) {
+    const covering = providerSources;
+    const [west, south, east, north] = tileBounds(tx, ty, zoom);
+    let inside = false;
+    for (const box of cellBoxes) {
+      if (box[0] <= west && east <= box[2] && box[1] <= south && north <= box[3]) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) return CELL_SLOW;
+    let start = 0;
+    if (covering.length > 1) {
+      while (start < covering.length - 1) {
+        const id = covering[start].id;
+        if ((loadedCount.get(id) ?? 0) > 0 || failedSources.has(id)) break;
+        start++;
+      }
+    }
+    let missed = null;
+    let skipped = start > 0 ? covering[0] : null;
+    let skippedKey;
+    if (skipped) {
+      const dzSkipped = zoom - skipped.zoom;
+      if (dzSkipped < 0) return CELL_SLOW;
+      skippedKey = tileKey(skipped, tx >> dzSkipped, ty >> dzSkipped);
+    }
+    for (let i = start; i < covering.length; i++) {
+      const candidate = covering[i];
+      const dz = zoom - candidate.zoom;
+      if (dz < 0) return CELL_SLOW;
+      const key = tileKey(candidate, tx >> dz, ty >> dz);
+      if (missing.has(key)) {
+        if (!missed) missed = { source: candidate, tx: tx >> dz, ty: ty >> dz };
+        continue;
+      }
+      const selectedReference = selected && candidate !== selected ? selected : null;
+      const reference = skipped ?? missed?.source ?? selectedReference;
+      if (reference && !compatible(reference, candidate)) return CELL_SLOW;
+      const coverageRef = reference && reference.spacingM < candidate.spacingM ? reference : null;
+      const fallbackFrom = missed?.source ?? coverageRef;
+      const fallbackReason = missed ? "missing" : fallbackFrom ? "coverage" : null;
+      const cells = tiles.get(key);
+      if (cells === undefined) {
+        if (i === covering.length - 1) {
+          if (!needed.has(key) && !requests.has(key)) return CELL_SLOW;
+          needed.add(key);
+          return { kind: "none" };
+        }
+        if (!skipped) {
+          skipped = candidate;
+          skippedKey = key;
+        }
+        continue;
+      }
+      if (cells === null) return { kind: "none" };
+      if (skipped) {
+        return { kind: "provisional", from: skipped, to: candidate, fineKey: skippedKey, dz, cells,
+          pairKey: `${skipped.id}>${candidate.id}` };
+      }
+      if (fallbackFrom) {
+        const sectionSource = fallbackReason === "missing" ? fallbackFrom : candidate;
+        return { kind: "fallback", from: fallbackFrom, to: candidate, reason: fallbackReason, dz, cells,
+          sectionZoom: sectionSource.zoom, recordKey: `${fallbackFrom.id}>${candidate.id}:${fallbackReason}` };
+      }
+      return { kind: "loaded", cells };
+    }
+    return { kind: "none" };
+  }
+
+  function recordProvisionalCell(plan, cx, cy, zoom) {
+    const from = plan.from, to = plan.to, key = plan.pairKey, fineKey = plan.fineKey;
+    const previousKey = provisionalByTile.get(fineKey);
+    if (previousKey && previousKey !== key) {
+      const previous = provisionalRecords.get(previousKey);
+      if (previous) {
+        previous.sections.delete(fineKey);
+        if (!previous.sections.size) provisionalRecords.delete(previousKey);
+      }
+    }
+    let record = provisionalRecords.get(key);
+    let added = Boolean(previousKey && previousKey !== key);
+    if (!record) {
+      record = { from, to, sections: new Map() };
+      provisionalRecords.set(key, record);
+      added = true;
+    }
+    if (provisionalByTile.get(fineKey) === key && record.sections.has(fineKey)) {
+      if (added) sync();
+      return;
+    }
+    provisionalByTile.set(fineKey, key);
+    record.sections.set(fineKey, sectionTextCell(from, cx, cy, zoom));
+    if (added) sync();
+  }
+
+  function recordFallbackCell(plan, cx, cy, zoom) {
+    const key = plan.recordKey;
+    let record = fallbackRecords.get(key);
+    if (!record) {
+      record = { from: plan.from, to: plan.to, reason: plan.reason, sections: new Set() };
+      fallbackRecords.set(key, record);
+    }
+    const shift = zoom - plan.sectionZoom + 8;
+    const x = cx >> shift, y = cy >> shift;
+    if (record.x === x && record.y === y) return;
+    record.x = x;
+    record.y = y;
+    const section = tileBoundsText(x, y, plan.sectionZoom);
+    if (record.sections.has(section)) return;
+    record.sections.add(section);
+    if (status === "selected") status = "fallback";
+    sync();
+  }
+
+  function cellValue(cx, cy, zoom) {
+    if (!cellReady || fineProbes < MAX_FINE_PROBES || zoom < cellMaxZoom) return CELL_SLOW;
+    const tx = cx >> 8, ty = cy >> 8;
+    const cacheKey = (ty * 2 ** zoom + tx) * 32 + zoom;
+    let plan = planCache.get(cacheKey);
+    if (plan === undefined) {
+      plan = makePlan(tx, ty, zoom);
+      planCache.set(cacheKey, plan);
+    }
+    if (plan === CELL_SLOW) return CELL_SLOW;
+    if (plan.kind === "loaded") return plan.cells[((cy & 255) << 8) | (cx & 255)];
+    if (plan.kind === "provisional") {
+      const dz = plan.dz;
+      const value = plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
+      height.provisionalCount++;
+      recordProvisionalCell(plan, cx, cy, zoom);
+      return value;
+    }
+    if (plan.kind === "fallback") {
+      const dz = plan.dz;
+      const value = plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
+      if (Number.isFinite(value)) recordFallbackCell(plan, cx, cy, zoom);
+      return value;
+    }
+    return undefined;
+  }
+  height.cellValue = cellValue;
+
   async function processTile(key, tileSource, x, y) {
     const result = await readOnlineTile(tileSource, x, y, { signal, edition });
     if (result.status === "ok") {
@@ -746,6 +907,7 @@ export async function terrain(lat, lon, {
   }
 
   height.load = () => {
+    planCache.clear();
     if (!needed.size || signal?.aborted) return;
     const keys = [];
     for (const key of needed) {
@@ -948,6 +1110,106 @@ function walkCells(site, az, end, visit, zoom = site.height.zoom) {
     if (a <= stop + 1e-6) { x += dx; a = longitude(); }
     if (b <= stop + 1e-6) { y += dy; b = latitude(); }
     start = Math.max(start, stop);
+  }
+}
+
+// 온라인 능선 탐색: 격자선 교차와 30 m 절단을 한 순서로 합치며 픽셀 칸을 함께 넘긴다.
+function ridgeCells(site, az, end, zoom, visit) {
+  const bearing = az * rad, phi = site.lat * rad;
+  const sin = Math.sin(phi), cos = Math.cos(phi);
+  const caz = Math.cos(bearing);
+  const north = cos * caz, east = Math.sin(bearing);
+  const step = 2 * Math.PI / (256 * 2 ** zoom);
+  const arc = end / earth;
+  const x0 = site.lon * rad / step;
+  const x1 = x0 + Math.atan2(east * Math.sin(arc), cos * Math.cos(arc) - sin * caz * Math.sin(arc)) / step;
+  const xLo = Math.floor(Math.min(x0, x1)) + 1, xHi = Math.max(x0, x1);
+  const xStep = east >= 0 ? 1 : -1;
+  let xc = east >= 0 ? xLo : Math.ceil(xHi) - 1;
+  const hasX = Math.abs(east) >= 1e-14;
+  function nextX() {
+    if (!hasX || (east >= 0 ? xc >= xHi : xc < xLo)) return Infinity;
+    const t = Math.tan((xc - x0) * step);
+    const m = earth * Math.atan(cos * t / (east + sin * caz * t));
+    xc += xStep;
+    return m;
+  }
+  const z = a => sin * Math.cos(a) + north * Math.sin(a);
+  const turn = Math.atan(north / sin);
+  const vertex = turn > 0 && turn < arc;
+  const values = [sin, z(arc)];
+  if (vertex) values.push(z(turn));
+  const low = Math.atanh(Math.min(...values)) / step;
+  const high = Math.atanh(Math.max(...values)) / step;
+  let yc, yLimit, yStep, yQueue = null, yDy = 0;
+  if (vertex) {
+    const vertexM = earth * turn;
+    const pairs = [];
+    for (let yy = Math.floor(low) + 1; yy < high; yy++) {
+      const level = Math.tanh(yy * step);
+      const root = Math.sqrt(north * north - (level - sin) * (level + sin));
+      const q = north + (north < 0 ? -root : root);
+      for (const t of [(level - sin) / q, q / (level + sin)]) {
+        const m = 2 * earth * Math.atan(t);
+        if (m > 0 && m < end) pairs.push([m, m < vertexM ? -1 : 1]);
+      }
+    }
+    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    yQueue = pairs;
+  } else {
+    const yc0 = Math.atanh(sin) / step, ycEnd = Math.atanh(z(arc)) / step;
+    if (north > 0) { yc = Math.floor(yc0) + 1; yLimit = ycEnd; yStep = 1; }
+    else { yc = Math.ceil(yc0) - 1; yLimit = ycEnd; yStep = -1; }
+  }
+  function nextY() {
+    if (vertex) {
+      if (!yQueue.length) return Infinity;
+      const next = yQueue.shift();
+      yDy = next[1];
+      return next[0];
+    }
+    if (north > 0 ? yc >= yLimit : yc <= yLimit) return Infinity;
+    const level = Math.tanh(yc * step);
+    const root = Math.sqrt(north * north - (level - sin) * (level + sin));
+    const q = north + (north < 0 ? -root : root);
+    const m = 2 * earth * Math.atan((level - sin) / q);
+    yDy = north > 0 ? -1 : 1;
+    yc += yStep;
+    return m;
+  }
+  const [px0, py0] = pixel(site.lat, site.lon, zoom);
+  let cx = Math.floor(px0), cy = Math.floor(py0);
+  let start = 0;
+  const pending = [];
+  let pendingHead = 0;
+  let mX = nextX();
+  let mY = nextY();
+  let m30 = 30;
+  for (;;) {
+    let m = end, kind = 3;
+    if (m30 < end) { m = m30; kind = 0; }
+    if (mX < m || (mX === m && kind >= 2)) { m = mX; kind = 1; }
+    if (mY < m || (mY === m && kind >= 2)) { m = mY; kind = 2; }
+    let dx = 0, dy = 0;
+    if (kind === 0) m30 += 30;
+    else if (kind === 1) { dx = xStep; mX = nextX(); }
+    else if (kind === 2) { dy = yDy; mY = nextY(); }
+    if (m - start >= 1e-6) {
+      const mid = (start + m) / 2;
+      while (pendingHead < pending.length && pending[pendingHead] <= mid) {
+        cx += pending[pendingHead + 1];
+        cy += pending[pendingHead + 2];
+        pendingHead += 3;
+      }
+      if (pendingHead) {
+        pending.splice(0, pendingHead);
+        pendingHead = 0;
+      }
+      visit(start, m, cx, cy);
+      start = m;
+    }
+    if (dx || dy) pending.push(m, dx, dy);
+    if (kind === 3) break;
   }
 }
 
@@ -1267,13 +1529,16 @@ function nearRidge(site, az) {
   if (site.height.wordAt) return cellRidge(site, az, skyLimit(site));
   if (site.height.selection && !site.fromM && !site.buildingTrace) {
     const bearing = az * rad;
-    const cuts = crossings(site.lat * rad, site.lon, bearing, skyLimit(site) - 1e-6, true, site.height.zoom);
-    let start = 0, alt = -90, peak, peakHeight, missing = false;
-    for (const stop of cuts) {
-      if (stop - start < 1e-6) continue;
+    const zoom = site.height.zoom;
+    const cellValue = site.height.cellValue;
+    let alt = -90, peak, peakHeight, missing = false;
+    ridgeCells(site, az, skyLimit(site) - 1e-6, zoom, (start, stop, cellX, cellY) => {
       // 수평 시선은 구간 안쪽에서 높이를 읽고 구간 시작 거리에서 고도각을 비교한다.
-      const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
-      const height = site.height(lat, lon, true);
+      let height = cellValue ? cellValue(cellX, cellY, zoom) : CELL_SLOW;
+      if (height === CELL_SLOW) {
+        const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
+        height = site.height(lat, lon, true);
+      }
       if (!Number.isFinite(height)) missing = true;
       else {
         const angle = elevation(start / earth, height, site.eye);
@@ -1283,8 +1548,7 @@ function nearRidge(site, az) {
           peakHeight = height;
         }
       }
-      start = stop;
-    }
+    });
     if (peak === undefined) return { missing, edges: [] };
     const { lat, lon } = rayPosition(site, bearing, peak / earth);
     return { missing, edges: [alt], point: [lat, lon, peakHeight] };
