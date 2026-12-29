@@ -767,6 +767,8 @@ export async function terrain(lat, lon, {
       const dzSkipped = zoom - skipped.zoom;
       if (dzSkipped < 0) return CELL_SLOW;
       skippedKey = tileKey(skipped, tx >> dzSkipped, ty >> dzSkipped);
+      // 건너뛴 타일이 이미 누락이면 잠정 기록과 누락 대체를 가리는 느린 경로에 맡긴다.
+      if (missing.has(skippedKey)) return CELL_SLOW;
     }
     for (let i = start; i < covering.length; i++) {
       const candidate = covering[i];
@@ -806,7 +808,7 @@ export async function terrain(lat, lon, {
         return { kind: "fallback", from: fallbackFrom, to: candidate, reason: fallbackReason, dz, cells,
           sectionZoom: sectionSource.zoom, recordKey: `${fallbackFrom.id}>${candidate.id}:${fallbackReason}` };
       }
-      return { kind: "loaded", cells };
+      return { kind: "loaded", cells, dz };
     }
     return { kind: "none" };
   }
@@ -858,15 +860,19 @@ export async function terrain(lat, lon, {
 
   function cellValue(cx, cy, zoom) {
     if (!cellReady || fineProbes < MAX_FINE_PROBES || zoom < cellMaxZoom) return CELL_SLOW;
-    const tx = cx >> 8, ty = cy >> 8;
-    const cacheKey = (ty * 2 ** zoom + tx) * 32 + zoom;
+    const tx = cx >> 8, ty = cy >> 8, size = 2 ** zoom;
+    if (tx < 0 || ty < 0 || tx >= size || ty >= size) return CELL_SLOW;
+    const cacheKey = (ty * size + tx) * 32 + zoom;
     let plan = planCache.get(cacheKey);
     if (plan === undefined) {
       plan = makePlan(tx, ty, zoom);
       planCache.set(cacheKey, plan);
     }
     if (plan === CELL_SLOW) return CELL_SLOW;
-    if (plan.kind === "loaded") return plan.cells[((cy & 255) << 8) | (cx & 255)];
+    if (plan.kind === "loaded") {
+      const dz = plan.dz;
+      return plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
+    }
     if (plan.kind === "provisional") {
       const dz = plan.dz;
       const value = plan.cells[(((cy >> dz) & 255) << 8) | ((cx >> dz) & 255)];
@@ -1126,9 +1132,8 @@ function ridgeCells(site, az, end, zoom, visit) {
   const xLo = Math.floor(Math.min(x0, x1)) + 1, xHi = Math.max(x0, x1);
   const xStep = east >= 0 ? 1 : -1;
   let xc = east >= 0 ? xLo : Math.ceil(xHi) - 1;
-  const hasX = Math.abs(east) >= 1e-14;
   function nextX() {
-    if (!hasX || (east >= 0 ? xc >= xHi : xc < xLo)) return Infinity;
+    if (east >= 0 ? xc >= xHi : xc < xLo) return Infinity;
     const t = Math.tan((xc - x0) * step);
     const m = earth * Math.atan(cos * t / (east + sin * caz * t));
     xc += xStep;
@@ -1141,21 +1146,35 @@ function ridgeCells(site, az, end, zoom, visit) {
   if (vertex) values.push(z(turn));
   const low = Math.atanh(Math.min(...values)) / step;
   const high = Math.atanh(Math.max(...values)) / step;
+  // 격자선을 거의 따라가는 시선은 교차 거리가 픽셀 반올림에 흔들린다. 그런 구간은 칸을 직접 구한다.
+  const epsPx = 256 * 2 ** zoom * 2 ** -46;
+  let errM = 0;
+  if (xLo < xHi && x1 !== x0) errM = Math.max(errM, epsPx * end / Math.abs(x1 - x0));
+  if (Math.floor(low) + 1 < high && high !== low) errM = Math.max(errM, epsPx * end / (high - low));
   let yc, yLimit, yStep, yQueue = null, yDy = 0;
   if (vertex) {
     const vertexM = earth * turn;
-    const pairs = [];
+    // 정점 전에는 위도가 north 쪽으로, 후에는 반대로 움직인다. 남반구는 부호가 뒤집힌다.
+    const beforeDy = north > 0 ? -1 : 1;
+    const roots = [];
     for (let yy = Math.floor(low) + 1; yy < high; yy++) {
       const level = Math.tanh(yy * step);
       const root = Math.sqrt(north * north - (level - sin) * (level + sin));
       const q = north + (north < 0 ? -root : root);
       for (const t of [(level - sin) / q, q / (level + sin)]) {
         const m = 2 * earth * Math.atan(t);
-        if (m > 0 && m < end) pairs.push([m, m < vertexM ? -1 : 1]);
+        if (m > 0 && m < end) roots.push(m);
       }
     }
-    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    yQueue = pairs;
+    roots.sort((a, b) => a - b);
+    let tied = false;
+    yQueue = roots.map(m => {
+      if (m < vertexM) return [m, beforeDy];
+      if (m > vertexM) return [m, -beforeDy];
+      const dy = tied ? -beforeDy : beforeDy;
+      tied = true;
+      return [m, dy];
+    });
   } else {
     const yc0 = Math.atanh(sin) / step, ycEnd = Math.atanh(z(arc)) / step;
     if (north > 0) { yc = Math.floor(yc0) + 1; yLimit = ycEnd; yStep = 1; }
@@ -1177,8 +1196,9 @@ function ridgeCells(site, az, end, zoom, visit) {
     yc += yStep;
     return m;
   }
-  const [px0, py0] = pixel(site.lat, site.lon, zoom);
-  let cx = Math.floor(px0), cy = Math.floor(py0);
+  let cx = 0, cy = 0, first = true, threshold = 0;
+  // 정점 근처처럼 위도가 격자선과 스칠 때는 칸을 매 구간 직접 구한다.
+  let resync = turn > 0 && turn < 4 * arc;
   let start = 0;
   const pending = [];
   let pendingHead = 0;
@@ -1196,6 +1216,19 @@ function ridgeCells(site, az, end, zoom, visit) {
     else if (kind === 2) { dy = yDy; mY = nextY(); }
     if (m - start >= 1e-6) {
       const mid = (start + m) / 2;
+      if (first || resync || (m - start) / 2 <= errM + 1e-6) {
+        // 칸은 느린 경로(sourceFor)와 같은 식으로 구한다.
+        const { lat, lon } = rayPosition(site, bearing, mid / earth);
+        const width = 256 * 2 ** zoom;
+        const fx = (lon + 180) / 360 * width;
+        const fy = (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * width;
+        cx = Math.floor(fx);
+        cy = Math.floor(fy);
+        if (first && Math.min(fx - cx, cx + 1 - fx, fy - cy, cy + 1 - fy) < epsPx) resync = true;
+        threshold = mid;
+        first = false;
+      }
+      while (pendingHead < pending.length && pending[pendingHead] <= threshold) pendingHead += 3;
       while (pendingHead < pending.length && pending[pendingHead] <= mid) {
         cx += pending[pendingHead + 1];
         cy += pending[pendingHead + 2];

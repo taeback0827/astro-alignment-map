@@ -1,153 +1,320 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import Astronomy from "../vendor/astronomy-engine/astronomy.browser.min.js";
-import { ridge, sampleAt, terrain } from "../alignment.js";
+import { pixel, rayPosition, ridge, skyLimit, terrain } from "../alignment.js";
 
 globalThis.Astronomy = Astronomy;
 
-const JP = [[138.0, 35.0, 139.5, 36.0], [136.0, 38.0, 142.0, 41.5]];
-const plan = {
-  latitude: 35.36, longitude: 138.73, elevationM: 3776, cameraM: 901.6, radiusKm: 30,
-  sensorWidthMm: 36, sensorHeightMm: 24, focalLengthMm: 200,
-  offsetXDeg: 0, offsetYDeg: 2, toleranceDeg: 0.2, target: "moon", mode: "center",
-  date: "2026-12-20", timeZone: "Asia/Tokyo", foreground: "mountain",
-};
+const rad = Math.PI / 180;
+const earth = 6371000;
+const degree = 180 / Math.PI;
+const world = { regions: [[-180, -85, 180, 85]], name: "전세계" };
 
-function mockProviders(kind) {
-  const coverage = { regions: JP, name: "일본" };
-  const fine = {
-    id: "fine5", provider: "mock", providerName: "모의 공급처", name: "FINE5", label: "FINE5 5 m",
-    spacingM: 5, kind: "ground", kindLabel: "지면", datum: "시험 표고", updated: "2026-12", terms: "시험 이용 조건",
-    coverage, zoom: 15, calls: [],
-    async readTile(x, y) {
-      this.calls.push([x, y]);
-      if (kind === "missing" && ((x + y) % 3 === 0)) return { status: "missing", reason: "자료 없음" };
-      if (kind === "failed" && ((x * 7 + y) % 5 === 1)) return { status: "temporary", reason: "요청 시간 초과" };
-      if (kind === "boundary" && y < 12930) return { status: "missing", reason: "자료 없음" };
-      const cells = new Float32Array(65536);
-      for (let i = 0; i < 65536; i++) cells[i] = 850 + ((i * 37 + x * 11 + y * 13 + (i % 7) * 19) % 240);
-      if (kind === "missing" && (x % 4 === 0)) cells[(y * 17 + x * 23) & 65535] = NaN;
-      return { status: "ok", cells };
-    },
-  };
-  const coarse = {
-    id: "coarse60", provider: "mock", providerName: "모의 공급처", name: "COARSE60", label: "COARSE60 60 m",
-    spacingM: 60, kind: "ground", kindLabel: "지면", datum: "시험 표고", updated: "2026-12", terms: "시험 이용 조건",
-    coverage, zoom: 11, calls: [],
-    async readTile(x, y) {
-      this.calls.push([x, y]);
-      if (kind === "failed" && ((x + y) % 4 === 2)) return { status: "temporary", reason: "요청 시간 초과" };
-      const cells = new Float32Array(65536);
-      for (let i = 0; i < 65536; i++) cells[i] = 840 + ((i * 13 + x * 5 + y * 7) % 90);
-      return { status: "ok", cells };
-    },
-  };
-  if (kind === "blocked") {
-    fine.datum = "기준 A";
-    coarse.datum = "기준 B";
+// main의 느린 경로(격자 절단 + rayPosition + pixel)를 그대로 옮긴 참고 구현.
+function referenceCuts(phi, lon, bearing, end, grid, zoom) {
+  const arc = end / earth;
+  const sin = Math.sin(phi), cos = Math.cos(phi);
+  const north = cos * Math.cos(bearing);
+  const east = Math.sin(bearing);
+  const cuts = [end];
+  if (grid) for (let m = 30; m < end; m += 30) cuts.push(m);
+  const step = 2 * Math.PI / (256 * 2 ** zoom);
+  const x0 = lon * rad / step;
+  const x1 = x0 + Math.atan2(east * Math.sin(arc), cos * Math.cos(arc) - sin * Math.cos(bearing) * Math.sin(arc)) / step;
+  for (let x = Math.floor(Math.min(x0, x1)) + 1; x < Math.max(x0, x1); x++) {
+    const t = Math.tan((x - x0) * step);
+    cuts.push(earth * Math.atan(cos * t / (east + sin * Math.cos(bearing) * t)));
   }
-  return { fine, coarse, providers: [{ id: "mock", name: "모의 공급처", sources: [fine, coarse] }] };
-}
-
-function surveySite(height, index) {
-  const east = (index % 11 - 5) * 250, south = (Math.floor(index / 11) - 3) * 250;
-  return sampleAt({ ...plan, shape: undefined }, 35.345, 138.85, height, east, south, 1.6);
-}
-function pointSite(height, lat, lon) {
-  return sampleAt({ ...plan, shape: undefined }, lat, lon, height, 0, 0, 1.6);
-}
-function lcg(seed) {
-  let value = seed >>> 0;
-  return () => (value = (value * 1664525 + 1013904223) >>> 0) / 4294967296;
-}
-const rnd = lcg(277);
-const generated = Array.from({ length: 4 }, () => [35.2 + rnd() * 0.3, 138.3 + rnd() * 0.6]);
-const azimuthsFor = count => Array.from({ length: count }, (_, i) => (360 * i) / count);
-
-function sweep(site, azimuths) {
-  const out = [];
-  for (let i = 0; i < azimuths.length; i++) {
-    const az = azimuths[i];
-    const ray = i % 7 === 0 ? ridge(site, az, 20000) : ridge(site, az);
-    out.push([az, ray.missing ? 1 : 0, ray.edges, ray.point ?? null, ray.far ?? null, ray.source ?? null]);
+  const z = a => sin * Math.cos(a) + north * Math.sin(a);
+  const turn = Math.atan(north / sin);
+  const values = [sin, z(arc)];
+  if (turn > 0 && turn < arc) values.push(z(turn));
+  const low = Math.atanh(Math.min(...values)) / step;
+  const high = Math.atanh(Math.max(...values)) / step;
+  for (let y = Math.floor(low) + 1; y < high; y++) {
+    const level = Math.tanh(y * step);
+    const root = Math.sqrt(north * north - (level - sin) * (level + sin));
+    const q = north + (north < 0 ? -root : root);
+    for (const t of [(level - sin) / q, q / (level + sin)]) {
+      const m = 2 * earth * Math.atan(t);
+      if (m > 0 && m < end) cuts.push(m);
+    }
   }
-  return out;
+  return cuts.sort((a, b) => a - b);
 }
-function digest(value) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+function cellPixel(lat, lon, zoom) {
+  const width = 256 * 2 ** zoom;
+  return [Math.floor((lon + 180) / 360 * width), Math.floor((1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * width)];
 }
-function state(height) {
-  return { status: height.status, zoom: height.zoom, provisionalCount: height.provisionalCount,
-    notice: digest(height.notice), selection: digest(height.selection), retry: height.retry };
-}
-async function drain(height, p) {
-  const rounds = [];
-  for (;;) {
-    const f0 = p.fine.calls.length, c0 = p.coarse.calls.length;
-    const loaded = await height.load();
-    rounds.push({ fine: p.fine.calls.slice(f0), coarse: p.coarse.calls.slice(c0) });
-    if (!loaded) break;
+const referenceElevation = (angle, height, eye) =>
+  Math.atan2((earth + height) * Math.cos(angle) - earth - eye, (earth + height) * Math.sin(angle)) / rad;
+function referenceRidge(site, az, cells) {
+  const bearing = az * rad, zoom = site.height.zoom;
+  const cuts = referenceCuts(site.lat * rad, site.lon, bearing, skyLimit(site) - 1e-6, true, zoom);
+  let start = 0, alt = -90, peak, peakHeight, missing = false;
+  for (const stop of cuts) {
+    if (stop - start < 1e-6) continue;
+    const { lat, lon } = rayPosition(site, bearing, (start + stop) / 2 / earth);
+    if (cells) {
+      cells.push(cellPixel(lat, lon, zoom));
+    }
+    const height = site.height(lat, lon, true);
+    if (!Number.isFinite(height)) missing = true;
+    else {
+      const angle = referenceElevation(start / earth, height, site.eye);
+      if (angle > alt) { alt = angle; peak = start; peakHeight = height; }
+    }
+    start = stop;
   }
-  return rounds;
+  if (peak === undefined) return { missing, edges: [] };
+  const { lat, lon } = rayPosition(site, bearing, peak / earth);
+  return { missing, edges: [alt], point: [lat, lon, peakHeight] };
 }
-const sample = arr => [arr[0], arr[Math.floor(arr.length / 2)], arr[arr.length - 1]];
 
-async function summarize(kind, siteName, azimuths, reload) {
-  const p = mockProviders(kind);
-  const height = await terrain(35.345, 138.85, { providers: p.providers });
-  const site = siteName === "survey18" ? surveySite(height, 17) : surveySite(height, 18);
-  const first = sweep(site, azimuths);
-  const mid = state(height);
-  const rounds = reload ? await drain(height, p) : null;
-  const second = reload ? sweep(site, azimuths) : null;
+function source(id, spacingM, zoom, readTile, datum = "시험 표고") {
   return {
-    sweep: digest(first),
-    sample: sample(first),
-    mid,
-    rounds: rounds ? digest(rounds) : null,
-    roundsCount: rounds ? rounds.length : null,
-    second: second ? digest(second) : null,
-    secondSample: second ? sample(second) : null,
-    final: state(height),
+    id, provider: "mock", providerName: "모의 공급처", name: id.toUpperCase(), label: `${id.toUpperCase()} ${spacingM} m`,
+    spacingM, kind: "ground", kindLabel: "지면", datum, updated: "2026-12", terms: "시험 이용 조건",
+    coverage: world, zoom, calls: [], readTile,
   };
 }
-
-async function pointSummary(kind, lat, lon, azimuths) {
-  const p = mockProviders(kind);
-  const height = await terrain(35.345, 138.85, { providers: p.providers });
-  const site = pointSite(height, lat, lon);
-  const swept = sweep(site, azimuths);
-  return { sweep: digest(swept), sample: sample(swept), state: state(height) };
+function tileReader(seed, rule = () => null, heightFn) {
+  const memo = new Map();
+  return async function (x, y) {
+    this.calls.push([x, y]);
+    const key = `${this.id}:${x}:${y}`;
+    if (!memo.has(key)) {
+      const denied = rule(x, y);
+      if (denied === "missing") memo.set(key, { status: "missing", reason: "자료 없음" });
+      else if (denied === "temporary") memo.set(key, { status: "temporary", reason: "요청 시간 초과" });
+      else {
+        const cells = new Float32Array(65536);
+        for (let i = 0; i < 65536; i++) {
+          cells[i] = heightFn ? heightFn(x, y, i) : 100 + ((i * 37 + x * 11 + y * 13 + seed) % 240);
+        }
+        memo.set(key, { status: "ok", cells });
+      }
+    }
+    return memo.get(key);
+  };
 }
-
-async function buildDigests() {
-  const out = {};
-  out.loaded18 = await summarize("loaded", "survey18", azimuthsFor(1920), false);
-  out.loaded19 = await summarize("loaded", "survey19", azimuthsFor(1920), false);
-  out.planA = await pointSummary("loaded", 35.36, 138.73, azimuthsFor(120));
-  out.planB = await pointSummary("loaded", 35.338, 138.6, azimuthsFor(120));
-  out.generated = await Promise.all(generated.slice(0, 2).map(([lat, lon]) => pointSummary("loaded", lat, lon, azimuthsFor(120))));
-  out.missing = await summarize("missing", "survey18", azimuthsFor(240), true);
-  out.failed = await summarize("failed", "survey18", azimuthsFor(120), false);
-  out.boundary = await summarize("boundary", "survey18", azimuthsFor(120), false);
-  out.blocked = await summarize("blocked", "survey18", azimuthsFor(60), false);
-  out.notloaded = await summarize("loaded", "survey18", azimuthsFor(240), true);
+function gradient(basePy) {
+  return (x, y, i) => 100 + ((y * 256 + Math.floor(i / 256)) - basePy) * 50;
+}
+const provider = sources => ({ sources, providers: [{ id: "mock", name: "모의 공급처", sources }] });
+const site = (height, lat, lon) => ({ lat, lon, eye: 901.6, distance: 0, height });
+async function drain(height) { while (await height.load()) {} }
+function tileCenter(tx, ty, zoom) {
+  const width = 256 * 2 ** zoom;
+  return [Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty * 256 + 128) / width))) * degree,
+    (tx * 256 + 128) / width * 360 - 180];
+}
+// 프리페치 3x3 바깥의 새 타일 16개로 fineProbes를 채운다.
+function ringAround(lat, lon, zoom, count = 16) {
+  const [px, py] = pixel(lat, lon, zoom);
+  const size = 2 ** zoom, cx = Math.floor(px / 256), cy = Math.floor(py / 256);
+  const out = [];
+  for (let r = 2; out.length < count && r < 14; r++) {
+    for (let dy = -r; dy <= r && out.length < count; dy++) {
+      for (let dx = -r; dx <= r && out.length < count; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = cx + dx, ty = cy + dy;
+        if (tx < 0 || ty < 0 || tx >= size || ty >= size) continue;
+        const [tlat, tlon] = tileCenter(tx, ty, zoom);
+        if (tlat <= -85 || tlat >= 85) continue;
+        out.push([tx, ty]);
+      }
+    }
+  }
   return out;
 }
+async function probe(height, tiles, zoom, load = true) {
+  for (const [tx, ty] of tiles) {
+    const [lat, lon] = tileCenter(tx, ty, zoom);
+    height(lat, lon, true);
+  }
+  if (load) await drain(height);
+}
+async function warm(height, lat, lon, zoom, load = true) {
+  await probe(height, ringAround(lat, lon, zoom), zoom, load);
+}
+function assertClose(actual, expected, path = "value") {
+  if (typeof expected === "number") {
+    assert.ok(Math.abs(actual - expected) <= 1e-12, `${path}: ${actual} vs ${expected}`);
+    return;
+  }
+  if (Array.isArray(expected)) {
+    assert.ok(Array.isArray(actual) && actual.length === expected.length, `${path}: length`);
+    expected.forEach((v, i) => assertClose(actual[i], v, `${path}[${i}]`));
+    return;
+  }
+  if (expected && typeof expected === "object") {
+    assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort(), `${path}: keys`);
+    for (const k of Object.keys(expected)) assertClose(actual[k], expected[k], `${path}.${k}`);
+    return;
+  }
+  assert.equal(actual, expected, path);
+}
+function assertSameState(fast, ref, label) {
+  assert.equal(fast.provisionalCount, ref.provisionalCount, `${label}: provisionalCount`);
+  assert.equal(fast.notice, ref.notice, `${label}: notice`);
+  assert.equal(fast.status, ref.status, `${label}: status`);
+  assert.equal(fast.zoom, ref.zoom, `${label}: zoom`);
+  assert.deepEqual(JSON.parse(JSON.stringify(fast.selection)), JSON.parse(JSON.stringify(ref.selection)), `${label}: selection`);
+  assert.deepEqual(fast.selection, ref.selection, `${label}: selection refs`);
+}
+// 같은 지형 두 벌을 같은 순서로 준비하고, 빠른 ridge와 참고 구현을 칸·값·기록까지 비교한다.
+async function compareRays(fast, ref, rays, label) {
+  for (const { lat, lon, az } of rays) {
+    const fastSite = site(fast, lat, lon);
+    const refSite = site(ref, lat, lon);
+    const cells = [];
+    const original = fast.cellValue;
+    if (original) fast.cellValue = (cx, cy, zoom) => { cells.push([cx, cy]); return original(cx, cy, zoom); };
+    const actual = ridge(fastSite, az);
+    if (original) fast.cellValue = original;
+    const expectedCells = [];
+    const expected = referenceRidge(refSite, az, expectedCells);
+    const where = `${label} (${lat},${lon} az=${az})`;
+    assertClose(actual, expected, where);
+    if (original) assert.deepEqual(cells, expectedCells, `${where}: cells`);
+  }
+}
 
-const PINNED = JSON.parse(readFileSync(new URL("./ridge-parity-pinned.json", import.meta.url), "utf8"));
+test("생성한 촬영지에서 능선 값과 격자 칸이 참고 구현과 같다", async () => {
+  let value = 277;
+  const rnd = () => (value = (value * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const randomAz = Array.from({ length: 4 }, () => rnd() * 360);
+  const make = zoom => provider([
+    source("fine", 5, zoom[0], tileReader(0, () => null, gradient(Math.floor(pixel(35.345, 138.85, zoom[0])[1])))),
+    source("coarse", 60, zoom[1], tileReader(7)),
+  ]);
+  // 낮은 줌에서 넓게: 양 반구, 위도 84도, 180도 양쪽, 격자선 위와 1 ULP 옆.
+  const zoom = [12, 10];
+  const fast = await terrain(35.25, 138.85, make(zoom));
+  const ref = await terrain(35.25, 138.85, make(zoom));
+  await warm(fast, 35.25, 138.85, zoom[0]); await warm(ref, 35.25, 138.85, zoom[0]);
+  const nextUp = x => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, x);
+    const bits = view.getBigUint64(0);
+    view.setBigUint64(0, x >= 0 ? bits + 1n : bits - 1n);
+    return view.getFloat64(0);
+  };
+  const near = v => [v, nextUp(v), -nextUp(-v)];
+  const rays = [];
+  for (const lat of [0, ...near(35.345), ...near(-35.345), 84, -84]) {
+    for (const az of [0, 90, 180, 270]) rays.push({ lat, lon: 138.85, az });
+    rays.push({ lat, lon: -179.995, az: 90 }, { lat, lon: 179.995, az: 270 });
+    rays.push({ lat, lon: 135, az: randomAz[0] });
+  }
+  for (const lon of [...near(135), ...near(-135), 180, -180, 179.999999]) {
+    rays.push({ lat: 35.345, lon, az: 270 }, { lat: -35.345, lon, az: 0 });
+  }
+  for (let i = 0; i < 6; i++) {
+    rays.push({ lat: rnd() * 168 - 84, lon: rnd() * 360 - 180, az: rnd() * 360 });
+  }
+  rays.push({ lat: 35.345, lon: 138.85, az: 45 }, { lat: 35.345, lon: 138.85, az: randomAz[1] });
+  await compareRays(fast, ref, rays, "bulk z12");
+  await drain(fast); await drain(ref);
+  assertSameState(fast, ref, "bulk z12");
+});
 
-test("온라인 능선 계산의 판정·기록·요청 순서는 고정 기준과 같다", async () => {
-  const result = await buildDigests();
-  assert.deepEqual(result, PINNED);
-  assert.deepEqual(result.loaded18.sample[0][2], [9.190230025668962]);
-  assert.deepEqual(result.loaded18.sample[0][3], [35.35118597263757, 138.85275634183955, 1087]);
-  assert.equal(result.loaded18.mid.provisionalCount, 0);
-  assert.equal(result.missing.final.status, "fallback");
-  assert.ok(result.missing.final.provisionalCount > 0);
-  assert.notEqual(result.missing.mid.notice, result.missing.final.notice);
-  assert.ok(result.notloaded.final.provisionalCount > 0);
-  assert.equal(result.notloaded.roundsCount, 2);
+test("남반구 정점·격자선·아주 가까운 경선에서 칸과 값이 같다", async () => {
+  const zoom = [15, 11];
+  const basePy = Math.floor(pixel(35.345, 138.85, 15)[1]);
+  const make = () => provider([
+    source("fine", 5, 15, tileReader(0, () => null, gradient(basePy))),
+    source("coarse", 60, 11, tileReader(7)),
+  ]);
+  const meridional = Math.atan(Math.sinh(900000 * 2 * Math.PI / (256 * 2 ** 15))) * degree;
+  const step = 2 * Math.PI / (256 * 2 ** 15);
+  const cases = [
+    { lat: -35.345, lon: 138.85, az: 90.05 },
+    { lat: -35.345, lon: 138.85, az: 270 },
+    { lat: -35.345, lon: 138.85, az: 269.92 },
+    { lat: 35.345, lon: 135.0, az: 270 },
+    { lat: 35.345, lon: 135.0, az: 225 },
+    { lat: 0.0, lon: 135.5, az: 0 },
+    { lat: 0.0, lon: 135.5, az: 45 },
+    { lat: meridional, lon: 138.85, az: 0 },
+    { lat: meridional, lon: 138.85, az: 180 },
+    { lat: meridional, lon: 135, az: 90 },
+    { lat: -meridional, lon: 135, az: 270 },
+    { lat: 0, lon: 135, az: 90 },
+    { lat: 35.345, lon: -1e-13 * step / rad, az: 180 },
+    { lat: 35.345, lon: 1e-13 * step / rad, az: 360 },
+  ];
+  for (const { lat, lon, az } of cases) {
+    const fast = await terrain(35.25, 138.85, make());
+    const ref = await terrain(35.25, 138.85, make());
+    await warm(fast, lat, lon, 15); await warm(ref, lat, lon, 15);
+    await compareRays(fast, ref, [{ lat, lon, az }], `z15 ${lat},${lon} az=${az}`);
+    await drain(fast); await drain(ref);
+    assertSameState(fast, ref, `z15 ${lat},${lon} az=${az}`);
+  }
+});
+
+test("여러 자료·누락·실패·같은 줌·180도 경계에서 계획과 기록이 같다", async () => {
+  const origin = [35.345, 138.85];
+  const [px0, py0] = pixel(origin[0], origin[1], 15);
+  const originTile = [Math.floor(px0 / 256), Math.floor(py0 / 256)];
+  // 1~3개 자료: 시작 타일 누락으로 계획이 건너뛰는 경우
+  for (const spec of [[[5, 15], [10, 15], [60, 11]], [[5, 14], [60, 14]], [[5, 15], [60, 11]]]) {
+    const s0Tile = [Math.floor(pixel(origin[0], origin[1], spec[0][1])[0] / 256), Math.floor(pixel(origin[0], origin[1], spec[0][1])[1] / 256)];
+    const make = () => provider([
+      source("s0", spec[0][0], spec[0][1], tileReader(0, (x, y) => x === s0Tile[0] && y === s0Tile[1] ? "missing" : null)),
+      ...spec.slice(1).map(([spacing, zoom], i) => source(`s${i + 1}`, spacing, zoom, tileReader(3 + i))),
+    ]);
+    const fast = await terrain(origin[0], origin[1], make());
+    const ref = await terrain(origin[0], origin[1], make());
+    const tiles = ringAround(origin[0], origin[1], spec[0][1]);
+    await probe(fast, tiles, spec[0][1], false);
+    await probe(ref, tiles, spec[0][1], false);
+    await compareRays(fast, ref, [0, 60, 120, 180, 240, 300].map(az => ({ lat: origin[0], lon: origin[1], az })),
+      `multi ${spec[0][0]}/${spec[1][0]}`);
+    assertSameState(fast, ref, `multi ${spec[0][0]}/${spec[1][0]}`);
+  }
+  // finer 자료가 더 낮은 줌이고 일시 실패가 섞인 경우
+  {
+    const make = () => provider([
+      source("s0", 10, 14, tileReader(0, (x, y) => (x + y) % 5 === 0 ? "missing" : (x * 7 + y) % 11 === 1 ? "temporary" : null)),
+      source("s1", 10, 15, tileReader(7)),
+    ]);
+    const fast = await terrain(origin[0], origin[1], make());
+    const ref = await terrain(origin[0], origin[1], make());
+    await warm(fast, origin[0], origin[1], 14); await warm(ref, origin[0], origin[1], 14);
+    await compareRays(fast, ref, [0, 90, 180, 270].map(az => ({ lat: origin[0], lon: origin[1], az })), "loaded dz");
+    await drain(fast); await drain(ref);
+    assert.equal(fast.zoom, 15);
+    assertSameState(fast, ref, "loaded dz");
+  }
+  // 180도 경계: 경계 너머 타일의 캐시 키가 (0, ty + 1) 계획과 겹치지 않아야 한다.
+  {
+    const make = () => provider([
+      source("edge", 5, 15, tileReader(0, () => null, x => x === 0 ? 3000 : 100)),
+      source("coarse", 60, 11, tileReader(7)),
+    ]);
+    const fast = await terrain(35.25, -179.995, make());
+    const ref = await terrain(35.25, -179.995, make());
+    const [, py] = pixel(35.25, -179.995, 15);
+    const tileRow = Math.floor(py / 256);
+    const latNorth = Math.atan(Math.sinh(Math.PI * (1 - 2 * ((tileRow - 1) * 256 + 128) / (256 * 2 ** 15)))) * degree;
+    const [, pyE] = pixel(latNorth, 179.995, 15);
+    const rowE = Math.floor(pyE / 256);
+    const tiles = [
+      [2, tileRow - 1], [2, tileRow], [3, tileRow - 1], [3, tileRow],
+      [2, tileRow - 2], [3, tileRow + 1], [4, tileRow - 1], [4, tileRow],
+      [32765, rowE - 2], [32766, rowE - 2], [32767, rowE - 2], [32765, rowE - 1],
+      [32766, rowE - 1], [32767, rowE - 1], [32766, rowE], [32767, rowE],
+      [2, tileRow + 1], [3, tileRow + 2],
+    ];
+    await probe(fast, tiles, 15); await probe(ref, tiles, 15);
+    const [pxO, pyO] = pixel(35.25, -179.995, 15);
+    const cellO = cellPixel(35.25, -179.995, 15);
+    if (fast.cellValue) fast.cellValue(cellO[0], cellO[1], 15);
+    if (ref.cellValue) ref.cellValue(cellO[0], cellO[1], 15);
+    await compareRays(fast, ref, [{ lat: latNorth, lon: 179.995, az: 90 }], "antimeridian cache");
+    assertSameState(fast, ref, "antimeridian cache");
+  }
 });
