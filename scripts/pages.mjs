@@ -10,7 +10,7 @@ if (zip.length !== fujiRelease.bytes || createHash("sha256").update(zip).digest(
 await mkdir("dist");
 await writeFile("dist/" + fujiRelease.name, zip);
 for (const name of await readdir(".")) {
-  if (/\.(css|m?js)$/.test(name) || name === "LICENSE") await copyFile(name, "dist/" + name);
+  if (/\.(css|m?js)$/.test(name) || name === "LICENSE" || name === "icon.svg") await copyFile(name, "dist/" + name);
 }
 for (const dir of ["examples", "vendor"]) await cp(dir, "dist/" + dir, { recursive: true });
 
@@ -23,6 +23,7 @@ for (const name of ["index.html", "plan.html", "fuji.html"]) {
   await writeFile("dist/" + destination, html);
 }
 const home = (await readFile("dist/lake.html", "utf8"))
+  .replace("</head>", '  <link rel="preload" as="image" href="examples/fuji/terrain/overview.webp">\n  <link rel="modulepreload" href="studio.js">\n</head>')
   .replace("<body>", "<body data-home>")
   .replace('href="?example=lake"', 'href="lake.html"')
   .replace('href="lake.html" aria-current="page"', 'href="lake.html"');
