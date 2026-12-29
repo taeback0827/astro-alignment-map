@@ -52,6 +52,29 @@ class StudioTests(BrowserCase):
         expect(q("#studio .frame-grid")).to_have_attribute("aria-pressed", "true")
         self.assertIsNone(self.page.evaluate("localStorage.shootingPlan"))
 
+    def test_drag_reserves_only_the_active_touch_surface(self):
+        self.start()
+        q = self.q
+
+        def can_scroll(selector):
+            return q("#studio " + selector).evaluate("""el =>
+                el.dispatchEvent(new Event('touchmove', {bubbles:true, cancelable:true}))""")
+
+        for selector in ("#moon", "#terrain"):
+            handle = q("#studio " + selector)
+            self.assertTrue(can_scroll(selector))
+            rect = handle.bounding_box()
+            self.page.mouse.move(rect["x"] + rect["width"]/2, rect["y"] + rect["height"]*.25)
+            self.page.mouse.down()
+            try:
+                self.assertFalse(can_scroll(selector))
+                self.assertTrue(can_scroll(".mast"))
+            finally:
+                self.page.mouse.up()
+            self.assertTrue(can_scroll(selector))
+            self.act("reset")
+            expect(q("[data-angle=x]")).to_have_text("0.00°")
+
     def test_ridge_and_zero_match_never_silently_shift(self):
         self.start()
         q = self.q

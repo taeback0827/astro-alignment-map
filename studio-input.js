@@ -57,6 +57,17 @@ export function bindGestures(setDesired, paintView, applyEdit) {
       e.preventDefault();
     }
   });
+  // 드래그 중 브라우저가 관성 스크롤을 시작해 직후의 탭을 취소하는 현상 방지
+  $("#app").addEventListener(
+    "touchmove",
+    (e) => {
+      if (!e.cancelable) return;
+      if ((drag && e.target.closest("#photo")) || (pointers.size && e.target.closest("#map"))) {
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
   $("#app").addEventListener("pointermove", (e) => {
     if (drag && e.pointerId === drag.id) return photoEvent(e);
     if (!pointers.has(e.pointerId) || !mapDrag) return;
