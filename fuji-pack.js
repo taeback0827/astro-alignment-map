@@ -166,7 +166,8 @@ async function load(file, restore, onProgress, signal) {
   if (!restore) {
     onProgress?.("브라우저에 저장 중", 85);
     try {
-      await cache("readwrite", store => store.put(new Blob([bytes]), name), signal);
+      // 원본 Blob을 그대로 저장한다. 읽은 뒤 파일이 바뀌거나 지워지면 넣기 오류 또는 복원 해시로 걸린다.
+      await cache("readwrite", store => store.put(file, name), signal);
     } catch {
       signal?.throwIfAborted();
       warning = "브라우저에 저장하지 못해 현재 화면에서만 사용합니다. 저장 공간과 사이트 설정을 확인하세요.";

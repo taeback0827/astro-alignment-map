@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { fujiRelease, importFujiPack, restoreFujiPack, deleteFujiPack } from "../fuji-pack.js";
 
 // 브라우저 없이 저장소 경계와 커밋 실패 재현
-function storage(t, initial, failCommit = false) {
+function storage(t, initial, failCommit = false, onPut) {
   const original = globalThis.indexedDB;
   t.after(() => {
     if (original === undefined) delete globalThis.indexedDB;
@@ -16,6 +16,7 @@ function storage(t, initial, failCommit = false) {
   const store = {
     get: key => ({ result: records.get(key) }),
     put(value, key) {
+      if (onPut) value = onPut(value, key);
       if (!failCommit) records.set(key, value);
       return { result: key };
     },
@@ -28,9 +29,9 @@ function storage(t, initial, failCommit = false) {
         transaction() {
           const tx = { objectStore: () => store };
           queueMicrotask(() => {
-            if (!failCommit) return tx.oncomplete();
+            if (!failCommit) return tx.oncomplete?.();
             tx.error = new DOMException("quota", "QuotaExceededError");
-            tx.onabort();
+            tx.onabort?.();
           });
           return tx;
         },
@@ -79,6 +80,7 @@ test("공식 ZIP의 구역·정상 타일을 불러오고 복원과 삭제를 �
   assert.equal(pack.warning, "");
   assert.equal(records.get(fujiRelease.name).size, fujiRelease.bytes);
   assert.deepEqual(steps, [5, 35, 65, 85, 100]);
+  assert.equal(createHash("sha256").update(new Uint8Array(await records.get(fujiRelease.name).arrayBuffer())).digest("hex"), fujiRelease.sha256);
   assert.equal(pack.manifest.terrain.tiles, 1094);
   assert.deepEqual(pack.zones.map(z => z.id), ["A", "B", "C", "D"]);
   for (const { bbox: [west, south, east, north], center: { lat, lon } } of pack.zones) {
@@ -120,5 +122,29 @@ test("저장 용량이 부족해도 검증된 ZIP은 현재 화면에서 유지�
   assert.equal(records.size, 0);
   assert.equal(pack.saved, false);
   assert.match(pack.warning, /현재 화면/);
+  assert.ok(await pack.readTerrain(29011, 12939));
+});
+
+test("가져오는 동안 원본 파일이 바뀌면 복원 해시가 거부한다", { skip: !zip }, async t => {
+  const file = await openAsBlob(zip);
+  const changed = new Uint8Array(await file.arrayBuffer());
+  changed[5000] ^= 1;
+  const records = storage(t, undefined, false, value => value === file ? new Blob([changed]) : value);
+  const pack = await importFujiPack(file);
+  assert.equal(pack.saved, true);
+  await assert.rejects(restoreFujiPack(), /SHA-256이 일치하지 않습니다/);
+  assert.equal(records.size, 1);
+});
+
+test("가져오는 동안 원본 파일이 사라지면 저장 경고를 보여준다", { skip: !zip }, async t => {
+  const file = await openAsBlob(zip);
+  const records = storage(t, undefined, false, value => {
+    if (value === file) throw new DOMException("not found", "NotFoundError");
+    return value;
+  });
+  const pack = await importFujiPack(file);
+  assert.equal(pack.saved, false);
+  assert.match(pack.warning, /현재 화면/);
+  assert.equal(records.size, 0);
   assert.ok(await pack.readTerrain(29011, 12939));
 });
