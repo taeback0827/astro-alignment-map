@@ -1,3 +1,4 @@
+import { addTerrain } from "./topography.js";
 import { terrainDepths, viewpoint } from "./alignment.js";
 import { framing } from "./alignment.mjs";
 import { photoDirection, project, skyBetween } from "./silhouette.js";
@@ -226,6 +227,7 @@ export function depthPicker(plan, pause, confirm) {
     if (!site && !map) return;
     if (!map) {
       map = L.map("depthMap", { maxZoom: 21, zoomAnimation: false, scrollWheelZoom: false });
+      addTerrain(L, map);
       marks = L.layerGroup().addTo(map);
       const base = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxNativeZoom: 19, maxZoom: 21,

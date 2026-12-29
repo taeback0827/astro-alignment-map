@@ -13,7 +13,17 @@ function showPlanEntry() {
   back.hidden = !start.hidden;
   const landing = !start.hidden && (location.pathname.endsWith("/index.html") || document.body.hasAttribute("data-home"));
   document.querySelector("#lakeIntro").hidden = landing;
-  if (landing) document.querySelector("#load-state").hidden = true;
+  if (landing) {
+    document.querySelector("#load-state").hidden = true;
+    const host = document.querySelector("#studio");
+    if (!host.shadowRoot) {
+      host.attachShadow({mode:"open"});
+      import("./studio.js").then(module => module.mount()).catch(() => {
+        const hint = document.querySelector("#startHint");
+        hint.textContent = "촬영 지도를 열지 못했습니다. 아래 계획과 예제를 사용할 수 있습니다.";
+      });
+    }
+  }
   if (!start.hidden) document.title = "촬영 계획 시작 · 사진구도";
   resume.textContent = plan ? `이전 계획 이어서 보기 · ${plan.date} 이어가기` : "이전 계획 이어서 보기";
   if (plan) {

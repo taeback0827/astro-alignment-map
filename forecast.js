@@ -1,3 +1,4 @@
+import { addTerrain } from "./topography.js";
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
 import { planetDateError, planetDirection, planetFor } from "./planets.mjs";
 import { pointLabel } from "./points.js";
@@ -74,7 +75,7 @@ function drawGrid(L, map, grid) {
   ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([half+1,0]).lng],lat));
 }
 
-export function showForecast(settings, useFujiData, viewState, originalPlan, demo = false) {
+export function showForecast(settings, useFujiData, viewState, originalPlan, demo = false, studioCenter) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
   disposeField?.();
@@ -166,10 +167,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
   const estimate = el("estimate");
   const toggle = el("terrain");
   estimate.setAttribute("aria-pressed",true);
-  const offline = "좌표 지도 · 배경을 켜면 현재 구역의 지도를 OpenStreetMap에서 불러옵니다.";
+  const offline = "후지산 4개 구역은 등고선, 구역 밖은 좌표 격자입니다. 도로 지도를 켜면 OpenStreetMap을 불러옵니다.";
   el("tileNote").textContent = offline;
   el("tiles").setAttribute("aria-pressed",false);
-  el("tiles").textContent = "배경 지도 켜기";
+  el("tiles").textContent = "도로 지도 켜기";
   el("editor").hidden = true;
   el("forecast").hidden = false;
   for (const id of ["mapSettings", "planSummary", "guideNotes"]) el(id).open = false;
@@ -186,10 +187,11 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     el("animate").textContent = "재생";
   }
   const lakeExample = demo && plan.target === "moon";
-  const demoCenter = exampleCenter(plan.target);
+  const demoCenter = studioCenter ?? exampleCenter(plan.target);
+  let searchOnLoad = !!studioCenter;
   el("lakeAccess").hidden = !lakeExample;
   el("guideCaution").hidden = !demo || lakeExample;
-  el("edit").textContent = demo ? "내 계획" : "조건 수정";
+  el("edit").textContent = demo && !studioCenter ? "내 계획" : "조건 수정";
   el("guideDownload").hidden = true;
   function remember() {
     if (demo) return;
@@ -229,6 +231,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
   }
   try {
     map = L.map("geo",{minZoom:4,maxZoom:21,zoomAnimation:false}).setView(anchor,12);
+    addTerrain(L, map);
     L.control.scale({imperial:false}).addTo(map);
     const grid = L.layerGroup().addTo(map);
     const relief = L.layerGroup().addTo(map);
@@ -268,12 +271,12 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
           maxZoom:21,maxNativeZoom:19,
           attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
         }).on("tileerror",() => {
-          el("tileNote").textContent = "배경 일부를 읽지 못했습니다. 배경을 끄면 좌표 격자를 볼 수 있습니다.";
+          el("tileNote").textContent = "배경 일부를 읽지 못했습니다. 도로 지도를 끄면 기본 지도로 돌아갑니다.";
         }).addTo(map);
       }
       updateRelief();
       el("tiles").setAttribute("aria-pressed",!!tiles);
-      el("tiles").textContent = tiles ? "배경 지도 끄기" : "배경 지도 켜기";
+      el("tiles").textContent = tiles ? "도로 지도 끄기" : "도로 지도 켜기";
     };
 
     const follow = on => el("track").setAttribute("aria-pressed",on);
@@ -954,6 +957,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
         pick([center.lat, center.lon]);
       } else if (pin) pick(pin);
       else drawSamples();
+      if (searchOnLoad && survey.sites && survey.dem?.sourceAt && fujiData?.pack) {
+        searchOnLoad = false;
+        finder.findDay();
+      }
       status.textContent = info.textContent;
       if (returnToMap && survey.sites && !form.hidden) {
         const trigger = el("runSurvey").getBoundingClientRect();
@@ -1019,9 +1026,11 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       action.hidden = !!ready;
       action.classList.toggle("primary", demo && !pin);
       if (survey?.failed) el("guideNotes").open = true;
-      const example = lakeExample ? "다누키호 남쪽 호숫가 · 후지산 × 달" : demo ? "후지산 남동 능선 × M31" : "후지산 촬영지 찾기";
+      const example = studioCenter ? "다누키호 · "+plan.name+" × 달" : lakeExample ? "다누키호 남쪽 호숫가 · 후지산 × 달" : demo ? "후지산 남동 능선 × M31" : "후지산 촬영지 찾기";
       el("guideTitle").textContent = example + (ready ? " · 지형·건물 검사 완료" : "");
       el("guideText").textContent = [
+        studioCenter ? (ready ? "선택한 구도를 기준으로 현재 구역에서 촬영할 수 있는 시각을 비교하세요." :
+          "선택한 구도와 시각을 가져왔습니다. 촬영지 주변의 지형과 건물 가림을 다시 검사하세요.") :
         lakeExample ? "남쪽 호숫가에서 후지산 남서 사면 위에 달을 맞춥니다. 출입과 촬영 허가는 현장 공지를 확인하세요." :
           demo && "남동쪽 능선을 기준으로 한 구도 연습입니다.",
         loading ? surveyProgress.textContent : survey?.failed ? "구역을 검사하지 못했습니다. 자료와 범위를 확인한 뒤 다시 시도하세요." :

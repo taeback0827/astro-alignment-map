@@ -41,6 +41,9 @@ FLAT_DEM = dem_tile(["858.99"] * 65536)
 
 
 class StaticFiles(SimpleHTTPRequestHandler):
+    # 모듈을 여러 개 요청할 때 정적 파일 연결 재사용
+    protocol_version = "HTTP/1.1"
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
@@ -48,10 +51,15 @@ class StaticFiles(SimpleHTTPRequestHandler):
         pass
 
 
+class MapServer(ThreadingHTTPServer):
+    # 동시에 도착하는 지도와 모듈 요청을 기본 5개보다 넉넉히 수용
+    request_queue_size = 64
+
+
 class BrowserCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        server = ThreadingHTTPServer(("127.0.0.1", 0), StaticFiles)
+        server = MapServer(("127.0.0.1", 0), StaticFiles)
         cls.addClassCleanup(server.server_close)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

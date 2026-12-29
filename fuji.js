@@ -1,3 +1,4 @@
+import { gridTerrain } from "./topography.js";
 import { readPlan, saveReference } from "./plan.js";
 import { pointLabel } from "./points.js";
 import { accessAt, evidenceInput } from "./access.js";
@@ -1111,6 +1112,7 @@ async function load() {
     // 야간에도 짙을수록 높은 지형이 되도록 명도 순서를 유지한 채 어둡게 옮긴다.
     dot.style.setProperty("--cell", Number.isFinite(shade) ? `hsl(150 18% ${shade}%)` : "#e8ebec");
     dot.style.setProperty("--cell-night", Number.isFinite(shade) ? `hsl(150 18% ${12 + (shade - 55) / 2}%)` : "#2b3a3f");
+    dot.style.setProperty("--night-relief", Number.isFinite(shade) ? `hsl(150 18% ${8 + (shade - 55) * .32}% / .84)` : "rgba(15,32,33,.85)");
   }
   for (const i of sites.keys()) {
     const dot = document.createElement("button");
@@ -1166,6 +1168,7 @@ async function load() {
     };
     grid.append(dot);
   }
+  if (!roof) gridTerrain(grid, sites, globalThis.L);
   $("#clear").onclick = () => {
     clearDates();
     clearLow();
@@ -1743,6 +1746,7 @@ async function load() {
         sites = rows;
         drawMap.refreshElevation();
         sites.forEach((site, i) => shadeCell(grid.children[i], site));
+        if (!roof) gridTerrain(grid, sites, globalThis.L);
         showTerrain();
         await calculate(minute);
       } finally {
