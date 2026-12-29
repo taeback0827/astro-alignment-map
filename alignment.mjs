@@ -19,8 +19,9 @@ export function framing(plan) {
   const { frameX = 50, frameY = 50, sensorWidthMm, sensorHeightMm, focalLengthMm: focal, rollDeg = 0 } = plan;
   // 뒤에서 본 카메라의 시계 방향이 양수다. 지정한 전경 위치를 먼저 수평 좌표로 되돌린다.
   const cached = framings.get(plan);
-  if (cached && cached.frameX === frameX && cached.frameY === frameY && cached.sensorWidthMm === sensorWidthMm &&
-      cached.sensorHeightMm === sensorHeightMm && cached.focal === focal && cached.rollDeg === rollDeg)
+  if (cached && Object.is(cached.frameX, frameX) && Object.is(cached.frameY, frameY) &&
+      Object.is(cached.sensorWidthMm, sensorWidthMm) && Object.is(cached.sensorHeightMm, sensorHeightMm) &&
+      Object.is(cached.focal, focal) && Object.is(cached.rollDeg, rollDeg))
     return cached.lens;
   const roll = rollDeg * rad;
   const cr = Math.cos(roll), sr = Math.sin(roll);

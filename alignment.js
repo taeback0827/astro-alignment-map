@@ -1797,13 +1797,15 @@ export function bodyPosition(body, site, date, plan = { target: "M31" }) {
   return { azimuth, altitude, dist: eq.dist };
 }
 
-let moonPhaseAstronomy = null;
+let moonPhaseAstronomy = null, moonPhaseFunction = null;
 const moonPhases = new Map();
 function moonPhase(date) {
-  if (moonPhaseAstronomy !== Astronomy) {
+  if (moonPhaseAstronomy !== Astronomy || moonPhaseFunction !== Astronomy.MoonPhase) {
     moonPhases.clear();
     moonPhaseAstronomy = Astronomy;
+    moonPhaseFunction = Astronomy.MoonPhase;
   }
+  if (!(date instanceof Date)) return Astronomy.MoonPhase(date);
   const key = date.getTime();
   let phase = moonPhases.get(key);
   if (phase === undefined) {
