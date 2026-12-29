@@ -13,10 +13,16 @@ const deg = v => v / rad;
 
 // 전경을 향한 좌표계에서 상하 회전 후 좌우 회전한다. 전경 (0,0,1)이
 // 센서의 지정 위치에 맺히도록 좌우 회전에 따른 깊이 변화까지 반영한다.
+const framings = new WeakMap();
+
 export function framing(plan) {
-  const { frameX = 50, frameY = 50, sensorWidthMm, sensorHeightMm, focalLengthMm: focal } = plan;
+  const { frameX = 50, frameY = 50, sensorWidthMm, sensorHeightMm, focalLengthMm: focal, rollDeg = 0 } = plan;
   // 뒤에서 본 카메라의 시계 방향이 양수다. 지정한 전경 위치를 먼저 수평 좌표로 되돌린다.
-  const roll = (plan.rollDeg ?? 0) * rad;
+  const cached = framings.get(plan);
+  if (cached && cached.frameX === frameX && cached.frameY === frameY && cached.sensorWidthMm === sensorWidthMm &&
+      cached.sensorHeightMm === sensorHeightMm && cached.focal === focal && cached.rollDeg === rollDeg)
+    return cached.lens;
+  const roll = rollDeg * rad;
   const cr = Math.cos(roll), sr = Math.sin(roll);
   const u = (frameX / 100 - 0.5) * sensorWidthMm;
   const v = (frameY / 100 - 0.5) * sensorHeightMm;
@@ -43,7 +49,9 @@ export function framing(plan) {
     const [x, y, z] = inverse(u, -v, focal);
     if (z > 0) return [deg(Math.atan2(x, z)), deg(Math.atan2(y, z))];
   }
-  return { rotate, inverse, project, offsets, pitch, c, s, cr, sr };
+  const lens = { rotate, inverse, project, offsets, pitch, c, s, cr, sr };
+  framings.set(plan, { frameX, frameY, sensorWidthMm, sensorHeightMm, focal, rollDeg, lens });
+  return lens;
 }
 
 function basis(lat, lon) {

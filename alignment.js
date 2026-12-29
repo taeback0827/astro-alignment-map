@@ -1535,10 +1535,32 @@ export function bodyPosition(body, site, date, plan = { target: "M31" }) {
   return { azimuth, altitude, dist: eq.dist };
 }
 
+let moonPhaseAstronomy = null;
+const moonPhases = new Map();
+function moonPhase(date) {
+  if (moonPhaseAstronomy !== Astronomy) {
+    moonPhases.clear();
+    moonPhaseAstronomy = Astronomy;
+  }
+  const key = date.getTime();
+  let phase = moonPhases.get(key);
+  if (phase === undefined) {
+    phase = Astronomy.MoonPhase(date);
+    if (moonPhases.size >= 4096) moonPhases.clear();
+    moonPhases.set(key, phase);
+  }
+  return phase;
+}
+
 export function skyPosition(plan, site, date) {
   if (plan.target !== "moon") return bodyPosition(undefined, site, date, plan);
   const moon = bodyPosition(Astronomy.Body.Moon, site, date);
-  moon.light = moonLight(moon, bodyPosition(Astronomy.Body.Sun, site, date), Astronomy.MoonPhase(date));
+  // 달 모양(태양 방향·위상)은 표시나 위상 조건을 읽을 때만 계산한다.
+  let light;
+  Object.defineProperty(moon, "light", {
+    enumerable: true, configurable: true,
+    get() { return light ??= moonLight(moon, bodyPosition(Astronomy.Body.Sun, site, date), moonPhase(date)); },
+  });
   return moon;
 }
 
@@ -1605,7 +1627,7 @@ export function contourContact({ azimuth, altitude, radiusDeg }, columns) {
 // 지형·건물 검사와 분리해 대기 가정만 바꾼 같은 자리의 구도도 비교한다.
 export function pointGeometry(plan, site, position, columns = []) {
   const moon = plan.target === "moon";
-  const { azimuth, altitude, dist, light } = position;
+  const { azimuth, altitude, dist } = position;
   const da = (azimuth - site.az) * rad;
   const h = altitude * rad;
   const f = site.alt * rad;
@@ -1645,7 +1667,9 @@ export function pointGeometry(plan, site, position, columns = []) {
       forward * Math.cos(r) - vertical * Math.sin(r)) / rad;
     const epsilon = 1e-10; // 경계에서 삼각함수 반올림 오차(도)
     result.radiusDeg = radius;
-    result.light = light;
+    if (position !== null && typeof position === "object" && "light" in position)
+      Object.defineProperty(result, "light", { enumerable: true, configurable: true, get: () => position.light });
+    else result.light = undefined;
     result.target = target;
     result.separationDeg = separation;
     result.overlap = separation <= radius + epsilon;
@@ -1671,11 +1695,13 @@ export function pointGeometry(plan, site, position, columns = []) {
     result.aligned = matches;
     const filter = plan.phaseFilter;
     if (filter) {
+      const light = position.light;
       const percent = light.fraction * 100;
       result.phaseExcluded = percent < filter.min || percent > filter.max ||
         !!filter.trend && light.trend !== filter.trend;
     }
     const angle = plan.moonCriterion === "lower" ? -Math.PI / 2 : result.contact?.angle;
+    const light = angle !== undefined ? position.light : undefined;
     if (angle !== undefined && light) {
       result.brightContact = light.angle === null ? light.fraction === 1 :
         Math.cos(light.angle - angle) > 1e-12;
