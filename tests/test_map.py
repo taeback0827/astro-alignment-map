@@ -4101,50 +4101,6 @@ class MapTests(BrowserCase):
         expect(self.q("#sampling")).to_contain_text("Z11")
 
     @unittest.skipUnless(os.environ.get("FUJI_PACK_ZIP"), "후지산 v1.0.0 ZIP 경로가 필요합니다")
-    def test_fuji_pack_saved_bytes_corruption_shows_sha_error_and_uses_online(self):
-        import zipfile
-        self.page.route("https://cyberjapandata.gsi.go.jp/xyz/dem/11/**",
-                        lambda r: r.fulfill(body=FLAT_DEM, headers={"Access-Control-Allow-Origin": "*"}))
-        self.settings()
-        self.q("#calculate").click()
-        self.q("#terrain").click()
-        self.q("#fujiData summary").click()
-        self.q("#packFile").set_input_files(os.environ["FUJI_PACK_ZIP"])
-        expect(self.q("#packStatus")).to_contain_text("저장됨", timeout=READY_MS)
-        with zipfile.ZipFile(os.environ["FUJI_PACK_ZIP"]) as z:
-            info = z.getinfo("terrain/15/29011/12939.png")
-            offset = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra) + 100
-        self.page.evaluate("""async ({name, offset}) => {
-          const db = await new Promise((resolve, reject) => {
-            const req = indexedDB.open('astro-alignment-map-fuji', 1);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-          });
-          const blob = await new Promise((resolve, reject) => {
-            const tx = db.transaction('packs', 'readonly');
-            const req = tx.objectStore('packs').get(name);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-          });
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          bytes[offset] ^= 1;
-          await new Promise((resolve, reject) => {
-            const tx = db.transaction('packs', 'readwrite');
-            tx.objectStore('packs').put(new Blob([bytes]), name);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-          });
-          db.close();
-        }""", {"name": "fuji-abcd-v1.0.0.zip", "offset": offset})
-        self.open_map("fuji.html", timeout=45000)
-        expect(self.q("#packStatus")).to_contain_text("SHA-256이 일치하지 않습니다", timeout=READY_MS)
-        expect(self.q("#sampling")).to_contain_text("Z11", timeout=READY_MS)
-        expect(self.q("#grid button")).to_have_count(77, timeout=READY_MS)
-        expect(self.q("#packZones")).to_be_hidden()
-        expect(self.q("#switchPack")).to_be_hidden()
-        expect(self.q("#deletePack")).to_be_visible()
-
-    @unittest.skipUnless(os.environ.get("FUJI_PACK_ZIP"), "후지산 v1.0.0 ZIP 경로가 필요합니다")
     def test_fuji_pack_moving_candidates(self):
         self.settings()
         # 연습용 가상 기준점, 실제 검봉 좌표가 아님

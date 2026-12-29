@@ -55,7 +55,7 @@ export function setupFujiData(container, change, move) {
   const direct = get("#downloadPack"), cancel = get("#cancelPack"), reset = get("#deletePack");
   const toggle = get("#switchPack"), zones = get("#packZones");
   direct.hidden = document.querySelector('meta[name="fuji-pack"]')?.content !== fujiRelease.name;
-  let active, cached, controller, report, verifying;
+  let active, cached, controller, report;
   let preferenceValue;
   try { preferenceValue = localStorage.getItem(preference); } catch { /* 저장 제한 */ }
   function display() {
@@ -148,25 +148,6 @@ export function setupFujiData(container, change, move) {
   const ready = preferenceValue ? run("restore", true) : Promise.resolve();
   return {
     ready, get pack() { return active; }, cancel: () => controller?.abort(),
-    verify() {
-      const pack = cached;
-      if (!pack?.verify || verifying === pack) return;
-      verifying = pack;
-      pack.verify().then(() => {
-        if (verifying === pack) verifying = undefined;
-      }, error => {
-        if (verifying === pack) verifying = undefined;
-        if (pack !== cached) return;
-        const wasActive = active === pack;
-        cached = active = null;
-        status.textContent = error.message;
-        if (!status.textContent.includes("Z11")) status.textContent += " 온라인 Z11을 사용합니다.";
-        container.open = true;
-        display();
-        report?.(status.textContent, false);
-        if (wasActive) change?.(active);
-      });
-    },
     get available() { return cached ? "cached" : !direct.hidden ? "download" : "file"; },
     get busy() { return !!controller; },
     activate() {
