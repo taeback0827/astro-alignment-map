@@ -641,7 +641,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     vertical.setAttribute("aria-pressed",locked);
     angles.textContent = `가로 ${(2 * halfX).toFixed(2)}° · 세로 ${(2 * halfY).toFixed(2)}°`;
     frame.style.aspectRatio = `${width} / ${height}`;
-    frame.style.width = `min(100%, calc(min(52svh, max(224px, 100svh - 510px)) * ${width / height}))`;
+    document.querySelector("#sketchFigure").style.width = `min(100%, calc(min(52svh, max(224px, 100svh - 510px)) * ${width / height}))`;
 
     for (const button of form.querySelectorAll("[data-roll]")) {
       button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);

@@ -168,12 +168,13 @@ export function setupCamera(form, points, current) {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(render);
   }
-  site.onclick = () => {
-    if (frame.classList.contains("placing")) el("placeFront").click();
-    compare = true;
+  site.onclick = goal.onclick = event => {
+    if (event.currentTarget === site && frame.classList.contains("placing")) el("placeFront").click();
+    compare = event.currentTarget === site;
     render();
+    // 시점을 직접 바꾼 경우에만 가려진 그림을 탐색 막대 아래로 이동
+    if (event.isTrusted && !frame.hidden) frame.scrollIntoView({block:"nearest"});
   };
-  goal.onclick = () => { compare = false; render(); };
   orbit.ontoggle = showArrow;
   side.onchange = () => {
     view = side.value === "orbit" ? {...view,az:activeAngle} : {side:side.value};

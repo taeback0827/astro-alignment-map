@@ -294,15 +294,17 @@
           </select></label>
           <label>현지 날짜<input name="date" type="date" required value="2026-12-20"></label>
         </div>
-        <div id="frame" role="img" aria-label="예상 사진" aria-describedby="previewMode arrangement frameHint framePosition">
-          <canvas id="sceneSketch" aria-hidden="true"></canvas>
-          <span id="previewMode">배치 예시</span>
-          <div id="tolerance" class="tolerance"></div>
-          <div id="level"></div>
-          <div id="marker"></div>
-          <span class="frameTag" id="frontTag"></span>
-          <span class="frameTag" id="bodyTag"></span>
-        </div>
+        <figure id="sketchFigure">
+          <div id="frame" role="img" aria-label="예상 사진" aria-describedby="previewMode arrangement frameHint framePosition">
+            <canvas id="sceneSketch" aria-hidden="true"></canvas>
+            <div id="tolerance" class="tolerance"></div>
+            <div id="level"></div>
+            <div id="marker"></div>
+            <span class="frameTag" id="frontTag"></span>
+            <span class="frameTag" id="bodyTag"></span>
+          </div>
+          <figcaption id="previewMode">배치 예시</figcaption>
+        </figure>
         <div id="viewModes" hidden>
           <div class="viewSwitch" role="group" aria-label="구도 비교">
             <button id="showGoal" type="button" aria-pressed="true">내 구도</button>

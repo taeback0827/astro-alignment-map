@@ -78,6 +78,27 @@ class FujiDeskTests(BrowserCase):
         expect(mm).to_have_value("105",timeout=READY_MS)
         expect(q("#vertical")).to_have_attribute("aria-pressed","false")
 
+    def test_caption_clears_the_subject_and_enlarged_view(self):
+        self.settings()
+        q = self.q
+        expect(q("#previewMode")).to_be_visible(timeout=READY_MS)
+
+        def caption_below():
+            photo = q("#frame").bounding_box()
+            caption = q("#previewMode").bounding_box()
+            self.assertGreaterEqual(caption["y"],photo["y"] + photo["height"] - 1)
+            self.assertLessEqual(caption["x"] + caption["width"],self.page.viewport_size["width"] + 1)
+
+        q("[name=frameY]").fill("85")
+        caption_below()
+        q("[name=frameY]").fill("50")
+        self.page.set_viewport_size({"width":320,"height":568})
+        self.page.evaluate("document.documentElement.style.fontSize='200%'")
+        caption_below()
+        q("[name=focalLengthMm]").fill("")
+        expect(q("#frame")).to_be_hidden()
+        expect(q("#previewMode")).to_be_hidden()
+
     def test_view_direction_is_a_preview_until_applied(self):
         self.settings()
         q = self.q
@@ -166,7 +187,18 @@ class FujiDeskTests(BrowserCase):
         q("#showSite").click()
         expect(q("#previewMode")).to_contain_text("선택 촬영지")
         self.assertFalse(self.page.evaluate(same))
+        self.page.set_viewport_size({"width":320,"height":568})
+        self.page.evaluate("document.documentElement.style.fontSize='200%'")
+        self.assertTrue(self.page.evaluate("""() =>
+          document.querySelector('#previewMode').getBoundingClientRect().top >=
+          document.querySelector('#frame').getBoundingClientRect().bottom - 1"""))
+        expect(q("#frontKey")).to_be_visible()
+        expect(q("#bodyKey")).to_be_visible()
+        expect(q("#frameKey > span:last-child")).to_be_hidden()
         q("#showGoal").click()
+        self.assertTrue(self.page.evaluate("""() =>
+          document.querySelector('#frame').getBoundingClientRect().top >=
+          document.querySelector('#planNav').getBoundingClientRect().bottom - 1"""))
         self.assertTrue(self.page.evaluate(same))
         self.assertEqual(self.page.evaluate("localStorage.shootingPlan"),plan)
         expect(q("#viewLabel")).to_contain_text("90°")

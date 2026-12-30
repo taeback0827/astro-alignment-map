@@ -217,9 +217,15 @@ main:has(> #editor:not([hidden])) {
   width:100%;margin-top:4px;padding:7px 10px;color:var(--ink-text);font-size:1rem;
   font-weight:570;min-width:0;border-radius:8px;background:var(--panel);border:1px solid var(--edge);
 }
-#frameBlock #previewMode {
-  position:absolute;bottom:10px;left:10px;pointer-events:none;padding:3px 8px;max-width:calc(100% - 36px);
-  color:#fff;background:#11241fd1;font-size:.78rem;font-weight:600;border-radius:5px;
+#frameBlock #sketchFigure {position:relative;container-type:inline-size;margin:0 auto}
+#frameBlock #frame[hidden] + #previewMode {display:none}
+#frameBlock #previewMode {color:var(--muted);font-size:.82rem;font-weight:600;padding-top:5px;overflow-wrap:anywhere;text-wrap:balance}
+/* 작은 그림이나 아래쪽 피사체를 가리지 않도록 시점 설명을 그림 밖에 배치 */
+@container (min-width:17rem) {
+  #frameBlock #frame:not(.captionBelow) + #previewMode {
+    position:absolute;bottom:10px;left:10px;pointer-events:none;padding:3px 8px;max-width:calc(100% - 36px);
+    color:#fff;background:#11241fd1;font-size:.78rem;border-radius:5px;
+  }
 }
 #plan #frameBlock #arrangement {font-size:1rem;color:var(--ink-text);margin:10px 0 3px}
 #frameBlock #frame {container-type:inline-size;border-radius:9px}
@@ -427,7 +433,7 @@ main:has(> #editor:not([hidden])) {
 #frameBlock .viewSwitch button:is(:hover,[aria-pressed=true]) {background:var(--soft);color:var(--accent)}
 #frameBlock #shotOffset {font-size:.93em;line-height:1.55;text-wrap:pretty}
 #frameBlock #shotOffset span {white-space:nowrap}
-#frameBlock #frame.comparing ~ #frameKey span:last-child {display:none}
+#frameBlock #sketchFigure:has(.comparing) ~ #frameKey > span:last-child {display:none}
 #frameBlock #frame.comparing #tolerance {display:none}
 #frameBlock #lensMm:focus, #frameBlock #viewDegrees:focus {cursor:text}
 #frameBlock #frame.comparing {cursor:default;touch-action:pan-y}

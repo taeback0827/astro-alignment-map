@@ -97,6 +97,7 @@ export function drawSketch(plan, point, reference, terrain, shot, quality) {
 
   const tx = point ? 50 + point[0]/w*100 : -1, ty = point ? 50 + point[1]/h*100 : -1;
   const show = tx>=0 && tx<=100 && ty>=0 && ty<=100;
+  frame.classList.toggle("captionBelow",frameY >= 70 || show && ty >= 70);
   const dx = (tx-frameX)*canvas.width/100, dy = (ty-frameY)*canvas.height/100;
   const collision = Math.abs(ty-frameY)<14 && Math.abs(tx-frameX)<38;
   const moon = terrain && plan.target === "moon";
