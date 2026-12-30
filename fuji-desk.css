@@ -199,7 +199,7 @@ main:has(> #editor:not([hidden])) {
 #editor #fieldDesk [hidden] {display:none}
 #editor #plan #fieldDesk {margin-inline:calc(-1 * max(var(--gutter), (100cqi - 1260px)/2))}
 #editor #fieldDesk #frameBlock {
-  grid-column:1;grid-row:1;min-width:0;border-radius:0;
+  grid-column:1;grid-row:1;min-width:0;border-radius:0;container-type:inline-size;
   padding:clamp(14px,1.7vw,38px) var(--gutter);align-self:start;
 }
 #frameBlock .frameHead {display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
@@ -321,6 +321,15 @@ main:has(> #editor:not([hidden])) {
   #fieldDesk #frameKey {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   #fieldDesk #frameBlock #frameHint {margin-block:10px}
 }
+/* 확대 시 날짜가 잘리지 않도록 구도 패널의 실제 너비로 배치 */
+@container (max-width:26rem) {
+  #fieldDesk .fieldWhen {grid-template-columns:minmax(0,1fr) minmax(9.7rem,1.1fr)}
+  #fieldDesk .fieldWhen label {display:block;min-width:0}
+  #fieldDesk .fieldWhen label :is(input,select) {margin-top:4px}
+}
+@container (max-width:19rem) {
+  #fieldDesk .fieldWhen {display:grid;grid-template-columns:minmax(0,1fr)}
+}
 @media (min-width:901px) and (max-height:920px) {
   #editor .site-header {padding-block:6px}
   #editor #fieldDesk #frameBlock {padding-block:16px}
@@ -329,7 +338,7 @@ main:has(> #editor:not([hidden])) {
   #editor #plan #frameBlock .tools button {padding-inline:5px;min-height:42px}
   #fieldDesk #frameBlock #adjustFrame {min-height:37px}
   #fieldDesk #searchFuji {min-height:46px}
-  #editor #plan #fieldDesk #fieldCanvas {min-height:47svh}
+  #editor #plan #fieldDesk #fieldCanvas {min-height:max(315px,15rem,47svh)}
 }
 @media (min-width:901px) and (max-height:795px) {
   #editor #fieldDesk #frameBlock {padding-block:11px}

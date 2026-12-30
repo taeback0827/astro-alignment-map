@@ -263,6 +263,19 @@ class FujiDeskTests(BrowserCase):
         expect(q("#options")).to_be_focused()
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),320)
 
+    def test_large_text_keeps_map_target_and_date_clear(self):
+        self.page.set_viewport_size({"width":912,"height":720})
+        self.settings()
+        self.page.evaluate("document.documentElement.style.fontSize='200%'")
+        expect(self.q("#fieldMap .fieldTarget i")).to_be_visible(timeout=READY_MS)
+        self.page.wait_for_function("""() => {
+            const rect = s => document.querySelector(s).getBoundingClientRect();
+            const point = rect('#fieldMap .fieldTarget i'), date = rect('.fieldWhen input');
+            return point.bottom < rect('#pickHelp').top && point.top > rect('.fieldBar').bottom &&
+                date.width >= 8.5 * parseFloat(getComputedStyle(document.querySelector('.fieldWhen input')).fontSize);
+        }""", timeout=READY_MS)
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),912)
+
     def pages(self):
         archive = ZipFile(os.environ["FUJI_PACK_ZIP"])
         self.addCleanup(archive.close)
