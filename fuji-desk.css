@@ -22,6 +22,18 @@ main:has(> #editor:not([hidden])) {
   padding:8px 12px;min-height:42px;box-sizing:border-box;
 }
 #editor .site-header nav a:is([aria-current],:hover) {background:var(--soft)}
+#editor #planStartup {
+  display:grid;justify-items:start;gap:12px;padding-block:clamp(24px,8vh,88px);
+  color:var(--muted);line-height:1.55;word-break:keep-all;
+}
+#planStartup strong {font-size:1.22rem;color:var(--ink-text)}
+#editor #planStartup a {
+  display:inline-flex;align-items:center;min-height:44px;padding:0 16px;
+  color:var(--accent);background:var(--soft);border:1px solid var(--edge);
+  border-radius:8px;font-weight:650;text-decoration:none;
+}
+#editor #planStartup a:hover {text-decoration:underline}
+#editor #planStartup ~ * {display:none}
 #editor .sectionNav {padding-inline:var(--gutter);margin:0;gap:5px}
 #editor #goCalculate {font-size:.91rem}
 #editor #plan {padding-inline:var(--inner);gap:20px}

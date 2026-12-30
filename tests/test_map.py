@@ -3102,6 +3102,32 @@ class MapTests(BrowserCase):
         expect(self.q("#directionState")).to_contain_text("72° ±5°")
         expect(self.q("#bearing")).to_have_value("72")
 
+    def test_late_roof_restore_keeps_foreground_button_under_pointer(self):
+        self.settings()
+        self.q('[name="foreground"]').select_option("building")
+        self.q("#corners button").first.click()
+        self.q("#delftTime").click()
+        pending = []
+        self.page.route("**/roof-map.js", lambda route: pending.append(route))
+        with self.page.expect_request("**/roof-map.js"):
+            self.page.reload(wait_until="domcontentloaded")
+        # 브라우저가 스크롤 위치를 자동 보정하지 않는 경우도 재현한다.
+        self.page.add_style_tag(content="html, body { overflow-anchor: none }")
+        expect(self.q("#pointList button").first).to_contain_text("3DBAG")
+        edit = self.q("#editShape")
+        edit.scroll_into_view_if_needed()
+        before = edit.bounding_box()
+        self.page.mouse.move(before["x"] + before["width"] / 2, before["y"] + before["height"] / 2)
+        self.page.mouse.down()
+        try:
+            self.assertEqual(len(pending), 1)
+            pending[0].continue_()
+            expect(self.q("#precision")).to_contain_text("LoD2.2")
+            self.assertAlmostEqual(edit.bounding_box()["y"], before["y"], delta=1)
+        finally:
+            self.page.mouse.up()
+        expect(self.q("#directionState")).to_have_text("방향 제한 없음", timeout=READY_MS)
+
     def test_direction_saved_by_foreground_id(self):
         self.settings()
         self.q('[name="foreground"]').select_option("building")

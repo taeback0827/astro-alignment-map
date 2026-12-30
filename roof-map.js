@@ -461,4 +461,11 @@ function update() {
 }
 
 form.addEventListener("planchange", update);
+
+// 복원 중 상단에 지붕 지도가 늦게 생겨도 화면 아래에서 누르던 버튼을 유지한다.
+const formTop = form.getBoundingClientRect().top;
 update();
+if (!panel.hidden && formTop < 0) {
+  const shift = form.getBoundingClientRect().top - formTop;
+  if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: "instant" });
+}

@@ -12,6 +12,11 @@
   <script defer src="vendor/astronomy-engine/astronomy.browser.min.js"></script>
   <script defer src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="plan.js"></script>
+  <script type="module">
+    // 편집기 파일을 받지 못해도 복구 안내는 실행한다.
+    const status = document.querySelector("#planStartup strong");
+    if (status) status.textContent = "촬영 계획을 열지 못했습니다.";
+  </script>
   <script type="module" src="building-regions.js"></script>
   <link rel="stylesheet" href="dates.css">
   <link rel="stylesheet" href="theme.css">
@@ -35,6 +40,12 @@
       <a class="newField" href="plan.html?new">새 계획</a>
       <button type="button" class="night">야간 표시</button>
     </header>
+    <div id="planStartup">
+      <strong role="status">촬영 계획을 불러오는 중입니다.</strong>
+      <span>지도가 열리지 않으면 인터넷 연결을 확인하고 다시 시도하세요.</span>
+      <noscript>지도와 구도를 보려면 이 페이지에서 JavaScript를 켜세요.</noscript>
+      <a href="">다시 불러오기</a>
+    </div>
     <nav id="planNav" class="sectionNav" aria-label="촬영 계획 바로가기">
       <button type="button" data-jump="options">전경</button>
       <button type="button" data-jump="frameBlock">구도</button>
