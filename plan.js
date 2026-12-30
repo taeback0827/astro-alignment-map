@@ -653,9 +653,10 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     if (frame.classList.contains("placing")) place.click();
     update();
   };
+  let drag;
   function move(event) {
-    if (!currentPlan) return;
-    const rect = frame.getBoundingClientRect();
+    if (!currentPlan || event.pointerId !== drag?.id) return;
+    const {rect} = drag;
     const horizontal = (event.clientX - rect.left) / rect.width - 0.5;
     const vertical = 0.5 - (event.clientY - rect.top) / rect.height;
     if (frame.classList.contains("placing")) {
@@ -670,15 +671,20 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
       form.elements.offsetYDeg.value = offsets[1].toFixed(5);
     }
     update();
+    // 첫 입력으로 위쪽 촬영지 목록이 접혀도 손끝과 사진 위치 유지
+    const drift = frame.getBoundingClientRect().top - rect.top;
+    if (Math.abs(drift) > 1) window.scrollBy({top:drift, behavior:"instant"});
   }
 
   frame.addEventListener("pointerdown", event => {
-    if (event.button !== 0) return;
+    if (!currentPlan || event.button !== 0 || drag) return;
     frame.setPointerCapture(event.pointerId);
+    drag = {id:event.pointerId, rect:frame.getBoundingClientRect()};
     move(event);
   });
-  frame.addEventListener("pointermove", event => {
-    if (frame.hasPointerCapture(event.pointerId)) move(event);
+  frame.addEventListener("pointermove", move);
+  frame.addEventListener("lostpointercapture", event => {
+    if (event.pointerId === drag?.id) drag = null;
   });
   function center(y, x = 0) {
     form.elements.offsetXDeg.value = x;

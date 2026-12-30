@@ -169,7 +169,7 @@ main:has(> #editor:not([hidden])) {
 #editor #plan #fieldDesk {margin-inline:calc(-1 * max(var(--gutter), (100cqi - 1260px)/2))}
 #editor #fieldDesk #frameBlock {
   grid-column:1;grid-row:1;min-width:0;border-radius:0;
-  padding:clamp(14px,1.7vw,38px) var(--gutter);align-self:center;
+  padding:clamp(14px,1.7vw,38px) var(--gutter);align-self:start;
 }
 #frameBlock .frameHead {display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
 #plan #frameBlock h2 {font-size:1.32rem;font-weight:740;letter-spacing:-.04em}
@@ -190,7 +190,7 @@ main:has(> #editor:not([hidden])) {
   position:absolute;bottom:10px;left:10px;pointer-events:none;padding:3px 8px;
   color:#fff;background:#11241fd1;font-size:.78rem;font-weight:600;border-radius:5px;
 }
-#plan #frameBlock #arrangement {font-size:1rem;color:var(--ink-text);margin:3px 0 10px}
+#plan #frameBlock #arrangement {font-size:1rem;color:var(--ink-text);margin:10px 0 3px}
 #frameBlock #frame {border-radius:9px}
 #frameBlock #frameKey {font-size:.85rem;color:var(--muted);margin-top:9px;gap:2px 14px}
 #plan #frameBlock #frameHint {font-size:.89rem;color:var(--muted);margin:4px 0 9px}
@@ -292,7 +292,7 @@ main:has(> #editor:not([hidden])) {
   #editor .site-header {padding-block:6px}
   #editor #fieldDesk #frameBlock {padding-block:16px}
   #fieldDesk .fieldWhen {margin-block:10px}
-  #editor #plan #frameBlock #arrangement {margin-block:3px 8px}
+  #editor #plan #frameBlock #arrangement {margin-block:8px 3px}
   #editor #plan #frameBlock .tools button {padding-inline:5px;min-height:42px}
   #fieldDesk #frameBlock #adjustFrame {min-height:37px}
   #fieldDesk #searchFuji {min-height:46px}

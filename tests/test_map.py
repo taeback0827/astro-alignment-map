@@ -2440,6 +2440,23 @@ class MapTests(BrowserCase):
         expect(self.q("#marginCards article")).to_have_count(1)
         expect(self.q("#clearSite")).to_be_hidden()
 
+    def test_roof_flat_restore_defers_terrain_until_needed(self):
+        self.settings()
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        expect(self.q("#sightline")).to_contain_text("지면 NAP")
+        self.q("#delftTime").click()
+        requests = []
+        self.page.on("request", lambda req: requests.append(req.url)
+                     if req.url.endswith("/delft-dtm.bin") else None)
+        self.page.reload()
+        expect(self.q("#roofMode")).to_have_value("flat")
+        expect(self.q("#sightline")).to_contain_text("구도 일치")
+        self.assertEqual(requests, [])
+        self.q("#roofMode").select_option("ground")
+        expect(self.q("#sightline")).to_contain_text("지면 NAP")
+        self.assertEqual(len(requests), 1)
+
     def test_roof_ground_and_direct_height(self):
         self.settings()
         self.q("[name=foreground]").select_option("building")

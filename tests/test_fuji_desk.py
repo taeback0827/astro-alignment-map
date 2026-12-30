@@ -146,6 +146,31 @@ class FujiDeskTests(BrowserCase):
         expect(q("#fieldMap .fieldSite")).to_have_count(0)
 
     @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_drag_preserves_frame_after_results(self):
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.pages()
+        q = self.q
+        q("#searchFuji").click()
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        q("#toFrame").click()
+        expect(q("#frameBlock")).to_be_focused()
+        rect = q("#frame").bounding_box()
+        x = rect["x"] + rect["width"] * .576
+        y = rect["y"] + rect["height"] * .372
+        mouse = self.page.mouse
+        mouse.move(rect["x"] + rect["width"] * .5,rect["y"] + rect["height"] * .254)
+        mouse.down()
+        mouse.move(x,y,steps=6)
+        mouse.up()
+        expect(q("#fieldShots")).to_be_hidden()
+        self.assertAlmostEqual(q("#frame").bounding_box()["y"],rect["y"],delta=1.1)
+        marker = q("#marker").bounding_box()
+        self.assertAlmostEqual(marker["x"] + marker["width"] / 2,x,delta=1.5)
+        self.assertAlmostEqual(marker["y"] + marker["height"] / 2,y,delta=1.5)
+        mouse.click(rect["x"] + rect["width"] / 2,y)
+        expect(q("[name=offsetXDeg]")).to_have_value("0.00000")
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
     def test_fuji_pack_crater_opt_in_and_restore(self):
         self.page.set_viewport_size({"width":390,"height":844})
         self.pages()
