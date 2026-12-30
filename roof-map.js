@@ -14,7 +14,7 @@ const panel = $("#roofs");
 const slider = $("#roofMinute");
 const mode = $("#roofMode");
 const tripod = $("#tripod");
-let grid;
+let grid, loadingGrid = false;
 const corners = buildings[0].ring.slice(0, 3);
 const cameras = [[-118.39, -56.52], [-104, -73], [-117, -40],
   [-97, -90], [85, -25], [-20, 100]];
@@ -190,10 +190,6 @@ function setup() {
     saveRoofSettings(mode.value, tripod.valueAsNumber);
     update();
   };
-  loadDelftGrid().then(value => {
-    grid = value;
-    if (mode.value !== "flat") update();
-  });
   map = L.map("roofMap", { scrollWheelZoom: false, zoomAnimation: false, maxZoom: 21 });
   addTerrain(L, map);
   $("#zoomAll").onclick = () => map.fitBounds([...cameras, ...buildings.flatMap(b => b.ring)].map(latLon),
@@ -396,6 +392,14 @@ function update() {
     return;
   }
   if (!map) setup();
+  if (mode.value !== "flat" && grid === undefined && !loadingGrid) {
+    loadingGrid = true;
+    loadDelftGrid().then(value => {
+      grid = value;
+      loadingGrid = false;
+      if (mode.value !== "flat") update();
+    });
+  }
   $("#tripodLabel").hidden = mode.value !== "ground";
   if (opening) {
     map.invalidateSize();
@@ -457,7 +461,4 @@ function update() {
 }
 
 form.addEventListener("planchange", update);
-fields.foreground.addEventListener("change", () => {
-  if (!panel.hidden) panel.scrollIntoView();
-});
 update();

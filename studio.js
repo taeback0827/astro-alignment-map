@@ -189,7 +189,7 @@ function sync() {
   $(".map-key").innerHTML =
     ic("pin", 16) + `<strong>${count}</strong><span>${extra}</span><span>출입 미확인</span>`;
   all("[data-plan]").forEach(
-    (a) => (a.href = linkToPlan(S) + (a.classList.contains("date") ? "#settingsBlock" : "")),
+    (a) => (a.href = linkToPlan(S) + (a.classList.contains("date") ? "#frameBlock" : "#options")),
   );
   if (!edit()) {
     const obs = atMinute(),

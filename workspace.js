@@ -50,6 +50,15 @@ export function setupWorkspace() {
     }
   });
   el("goCalculate").onclick = () => {
+    if (el("goCalculate").dataset.fuji) {
+      const target = el("goCalculate").dataset.fuji;
+      const search = el("searchFuji");
+      const box = search.getBoundingClientRect();
+      if (target === "fieldActions" && !search.disabled && box.top >= planNav.getBoundingClientRect().bottom &&
+          box.bottom <= innerHeight) search.click();
+      else jumpTo(target);
+      return;
+    }
     el("calculate").click();
     if (editor.hidden) return;
     if (!el("conflict").hidden) el("conflict").scrollIntoView({block: "center"});

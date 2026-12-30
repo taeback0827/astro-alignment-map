@@ -80,6 +80,7 @@ async function openArchive(bytes) {
       if (tile && (tile.type !== "FeatureCollection" || !Array.isArray(tile.features))) throw invalid;
       return tile;
     },
+    terrainPaths: () => tiles.keys(),
     async readTerrain(x, y, signal) {
       signal?.throwIfAborted();
       if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
@@ -134,7 +135,7 @@ function cache(mode, action, signal) {
   });
 }
 
-async function load(file, restore, onProgress, signal) {
+export async function readFujiPack(file, onProgress, signal) {
   signal?.throwIfAborted();
   if (!(file instanceof Blob) || file.size !== fujiRelease.bytes) {
     throw new Error(`파일 크기가 맞지 않습니다. ${name} 원본을 선택하세요.`);
@@ -162,6 +163,11 @@ async function load(file, restore, onProgress, signal) {
   onProgress?.("구역과 지형·건물 색인 읽는 중", 65);
   const pack = await openArchive(bytes);
   signal?.throwIfAborted();
+  return pack;
+}
+
+async function load(file, restore, onProgress, signal) {
+  const pack = await readFujiPack(file, onProgress, signal);
   let warning = "";
   if (!restore) {
     onProgress?.("브라우저에 저장 중", 85);

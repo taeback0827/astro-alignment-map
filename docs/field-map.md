@@ -2,7 +2,7 @@
 
 ![구도 편집 화면과 촬영지 세 곳](studio-home.jpg)
 
-[구도 맞추기 열기](https://taeback0827.github.io/astro-alignment-map/) · [휴대폰에서 보는 화면](studio-mobile.jpg)
+[다누키호 예시 열기](https://taeback0827.github.io/astro-alignment-map/tanuki.html) · [후지산에서 전경 직접 지정](https://taeback0827.github.io/astro-alignment-map/) · [휴대폰에서 보는 화면](studio-mobile.jpg)
 
 ## 어느 능선에 맞출까
 
@@ -40,6 +40,21 @@
 - `examples/fuji/terrain/`은 일본 국토지리원의 [표고 타일](https://maps.gsi.go.jp/development/ichiran.html#dem)과 [실험 벡터 타일](https://maps.gsi.go.jp/development/vt_expt.html)을 가공한 지도입니다. DEM5A가 비는 곳은 DEM 자료와 주변 표고를 표시용으로 보충합니다. Z15 타일 4 × 4장씩 묶은 WebP를 화면 범위에 맞게 읽습니다. 건물 가림은 배경의 색이나 건물 기호로 판단하지 않고 배포 자료를 사용합니다. [표고 출처와 처리](terrain-sources.md)도 참고하세요.
 - 다누키호, 가와구치호·후지요시다, 야마나카호·고텐바, 후지노미야 일대의 자료가 있는 부분까지 등고선 지도를 표시합니다. 상세 촬영지 지도에서는 **지도 설정 → 도로 지도 켜기**로 OpenStreetMap을 겹쳐 볼 수 있습니다. 자료가 없는 지역에는 좌표 격자가 남습니다.
 - 글꼴은 [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/tree/v1.3.9)의 일부 글자를 모아 이름을 바꾼 ShotFont입니다. [SIL Open Font License](../vendor/shotfont/OFL.txt)를 따릅니다.
+
+## 네 구역에서 촬영 후보를 좁히는 기준
+
+[전경을 직접 지정하는 화면](https://taeback0827.github.io/astro-alignment-map/)은 위의 세 전경과 273개 촬영지 표본에 묶이지 않습니다. 해당 날짜 1분 간격으로 천체를 계산하고 여러 카메라 해발에서 구도를 역산합니다. 시선과 지면이 교차하는 구간을 좁혀 지면 해발에 삼각대 높이 1.6 m를 더하고, 화각과 방향, 전경과 천체의 지형·건물 가림을 다시 검사합니다. 중앙선에 후보가 없으면 허용 오차 안의 좌우 두 선도 검사합니다. 표고 간격과 1분 사이의 짧은 구간, 가는 장애물이나 허용 범위 안의 모든 위치를 보장하지 않습니다.
+
+- [국토지리원 실험 벡터 타일](https://maps.gsi.go.jp/development/vt_expt.html)의 Z15 타일 1,094개에서 물 영역과 도로선을 가공했습니다. `scripts/fuji-ground.py`에 `x_y.pbf` 폴더와 새 출력 경로를 넘기면 `examples/fuji/ground.bin`과 같은 형식으로 만듭니다. gzip JSON 안의 각 `x/y` 항목에 수면 다각형의 고리와 도로선의 교대 좌표를 타일 단위 4096으로 저장합니다.
+- 지도상 수면은 촬영지 추천에서 제외합니다. 경계 밖 자료나 누락은 미확인으로 남깁니다. 길까지 거리는 반경 250 m 안에서 인접 타일의 선분까지 포함해 구한 평면 직선거리입니다. 길의 유형이나 보행·주차·야간 출입 가능 여부를 보증하지 않습니다.
+- 125 m 안의 후보는 자료 완전성과 대상의 밝기 조건, 도로선과의 거리, 구도 오차를 고려해 대표 지점을 남깁니다. 선택한 촬영지의 일치 시간대는 그 좌표를 고정해 앞뒤로 다시 검사합니다. **시간별 상세 지도**는 이 자리를 중심으로 주변 표본을 별도로 검사합니다.
+
+## 후지산 네 구역의 경계 표고
+
+배포본 v1.0.0은 표고 칸 중심이 구역에 속하는 경우에만 값을 담았습니다. 지도 좌표는 경계에 포함되지만 해당 칸 중심은 밖에 있는 경우가 있습니다. 이때는 [일본 국토지리원 표고 타일](https://maps.gsi.go.jp/development/ichiran.html)의 **동일한 칸**에서 높이를 구합니다. Z15 DEM5A를 먼저 읽고 원본이 결측이면 Z14 DEM10B를 씁니다. 이웃 칸 표고나 임의의 고도로 대체하지 않습니다.
+
+- `examples/fuji/edge.js`에 원본 84개 타일에서 추린 경계 표고 20,454칸을 담았습니다. 표고 선택과 시선 계산은 같은 자료를 사용합니다. ZIP 본문과 검사용 해시는 그대로입니다.
+- 원본 자료 디렉터리의 `dem5a_png`와 `dem_png`에 `x_y.png` 파일을 두고 `FUJI_PACK_ZIP`을 지정합니다. `node scripts/fuji-edge.mjs <원본 자료 디렉터리> <새 JS 경로>`로 재생성할 수 있습니다. 네 구역 밖은 전경으로 선택할 수 없습니다.
 
 ## 회귀 검사
 

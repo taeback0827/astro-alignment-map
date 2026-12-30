@@ -1,8 +1,11 @@
+import { roadLabel } from "./fuji-ground.js";
 import { framing, targetLabel } from "./alignment.mjs";
-import { skyLimit } from "./alignment.js";
+import { skyLimit, pointGeometry, skyPosition } from "./alignment.js";
 import { paintBody, project, silhouette } from "./silhouette.js";
 import { accessAt } from "./access.js";
-import { tag, previewFor } from "./composition.js";
+import { tag } from "./composition.js";
+import { previewFor, landscape, scene as sketch } from "./fuji-scene.js";
+import { paintSky } from "./studio-photo.js";
 import { lightAt, rankShot, scanDay, shotOrder } from "./shot-search.js";
 
 const el = id => document.getElementById(id);
@@ -10,7 +13,7 @@ const coords = site => [site.lat, site.lon].map(n => n.toFixed(6)).join(", ");
 const sight = (what, terrain, building) =>
   `${what}  ·  지형 ${terrain?.state ?? "미검사"}  ·  건물 ${building?.state ?? "미검사"}`;
 
-function paintPhoto(plan, site, result, scene, minute) {
+function paintPhoto(plan, site, result, scene, minute, light) {
   const canvas = el("photoView");
   const lens = framing(plan);
   const scale = 480 / Math.max(plan.sensorWidthMm, plan.sensorHeightMm);
@@ -24,8 +27,8 @@ function paintPhoto(plan, site, result, scene, minute) {
   const inside = center && Math.abs(center[0]) <= w && Math.abs(center[1]) <= h;
   const cross = pixel({ az: site.az, alt: site.alt });
   const name = targetLabel(plan);
-  const terrain = minute >= 1050 && minute <= 1109 && previewFor(plan, site);
-  if (terrain) ctx.drawImage(terrain.photo.paintSky(),0,0,canvas.width,canvas.height);
+  const terrain = inside && site.height?.sourceAt && previewFor(plan, site);
+  if (terrain) ctx.drawImage(paintSky(1200,800,light),0,0,canvas.width,canvas.height);
   ctx.translate(w, h);
   const gold = "#ffcf71";
   if (inside && cross) {
@@ -51,20 +54,24 @@ function paintPhoto(plan, site, result, scene, minute) {
     ctx.fill();
   }
   if (scene?.site !== site || !scene.rays.length) {
-    scene = { site, ...silhouette(site, canvas.width, canvas.height, focal, lens, skyLimit(site)) };
+    scene = { site, ...silhouette(site, canvas.width, canvas.height, focal, lens, skyLimit(site), !!site.height?.sourceAt) };
   }
   // 가림 검사의 실제 윤곽으로 설면을 자른다. 결측 사선과 건물 윤곽은 그대로 둔다.
-  if (terrain && scene.rays.length && !scene.texture && !scene.rays.some(ray=>ray.missing)) {
-    const texture=document.createElement("canvas");
-    texture.width=canvas.width;
-    texture.height=canvas.height;
-    const brush=texture.getContext("2d");
-    brush.drawImage(scene.layer,0,0);
-    brush.globalCompositeOperation="source-atop";
-    brush.drawImage(terrain.photo.mountain(terrain.sample,plan.focalLengthMm,720),0,0,canvas.width,canvas.height);
-    scene.texture=texture;
+  ctx.drawImage(scene.layer, -w, -h);
+  if (terrain && scene.mask) {
+    if (!scene.texture || scene.textureLight !== light) {
+      const texture = document.createElement("canvas");
+      texture.width = canvas.width;
+      texture.height = canvas.height;
+      const brush = texture.getContext("2d");
+      brush.putImageData(scene.mask, 0, 0);
+      brush.globalCompositeOperation = "source-in";
+      landscape(brush, plan, {...terrain, light}, 720);
+      scene.texture = texture;
+      scene.textureLight = light;
+    }
+    ctx.drawImage(scene.texture, -w, -h);
   }
-  ctx.drawImage((terrain && scene.texture) || scene.layer, -w, -h);
   if (cross) {
     ctx.translate(...cross);
     ctx.beginPath();
@@ -150,17 +157,22 @@ export function shotFinder(choose, pause, verdict) {
       const scope = packed ? (shot.partial ? "원거리 미확인" : "지형·건물 통과") :
         (shot.partial ? "건물·원거리 미확인" : "건물 미확인");
       const summary = `${range} · ${shot.light} · ${scope} · ${shot.open ? "개방 근거 있음" : "접근 미확인"}\n${coords(site)}`;
-      const terrain = packed && time>=1050 && time<=1109 && previewFor(current.plan,site);
+      const terrain = packed && current.plan.target==="moon" && previewFor(current.plan,site);
       const key = summary + (terrain ? ":image" : "");
       if (button.dataset.summary !== key) {
         button.dataset.summary=key;
         button.replaceChildren();
         if (terrain) {
-          const [x,y,,,r]=terrain.sample.frames[time-1050];
+          const sky = skyPosition(current.plan, site, rows[time].time);
+          const { result } = pointGeometry(current.plan, site, sky);
+          const point = framing(current.plan).project(result.x,result.y);
           const photo=document.createElement("canvas");
-          photo.width=204; photo.height=136;
+          const scale=204/Math.max(current.plan.sensorWidthMm,current.plan.sensorHeightMm);
+          photo.width=Math.max(1,Math.round(scale*current.plan.sensorWidthMm));
+          photo.height=Math.max(1,Math.round(scale*current.plan.sensorHeightMm));
           photo.setAttribute("aria-hidden","true");
-          terrain.photo.paintScene(photo,terrain.sample,current.plan.focalLengthMm,x/1e5,y/1e5,r/1e5,300);
+          terrain.light = shot.light;
+          sketch(photo.getContext("2d"),current.plan,terrain,point,result.radiusDeg,300);
           button.append(photo);
         }
         const caption=document.createElement("span");
@@ -258,7 +270,7 @@ export function shotFinder(choose, pause, verdict) {
     const why = [
       counts.outside && `구도 밖 ${counts.outside}곳`, counts.blocked && `지형 가림 ${counts.blocked}곳`,
       counts.building && `건물 가림 ${counts.building}곳`, counts.missing && `자료 부족 ${counts.missing}곳${missingDetail}`,
-      counts.unchecked && `미검사 ${counts.unchecked}곳`, excluded && `접근 제한 ${excluded}곳`,
+      counts.unchecked && `미검사 ${counts.unchecked}곳`, excluded && `수면·접근 제한 ${excluded}곳`,
     ].filter(Boolean);
     const help = matches ? "" : shots.length ? (shots.length > 3 ? "상위 3곳 표시" : "") :
       frontAdvice(sites) || "하루 탐색으로 위치와 시간을 함께 찾으세요.";
@@ -280,8 +292,9 @@ export function shotFinder(choose, pause, verdict) {
     const check = checks[sites.indexOf(fixed)];
     const state = check.style === "passed" ? "구도 일치" : check.state;
     const access = accessAt(evidence, [fixed.lat, fixed.lon], time);
-    el("photoTitle").textContent = `${label} · ${coords(fixed)} · ${state} · ${access.label ?? access.text}`;
-    scene = paintPhoto(plan, fixed, result, scene, minute);
+    const road = fixed.mapGround ? " · " + roadLabel(fixed.mapGround) : "";
+    el("photoTitle").textContent = `${label} · ${coords(fixed)} · ${state} · ${access.label ?? access.text}${road}`;
+    scene = paintPhoto(plan, fixed, result, scene, minute, light);
   }
   return { reset, show, findDay };
 }

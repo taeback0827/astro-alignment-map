@@ -84,3 +84,16 @@ body.studio-home main {width:100%;max-width:none;margin:0}
   #editor .site-header .night {margin:0}
   #editor #frameBlock {padding:16px;background:var(--panel);border-radius:12px}
 }
+
+:root.night-mode {
+  --panel:#172820; --ink-text:#f2f5e9; --muted:#bfd1c5;
+  --accent:#9edab7; --soft:#294b39; --edge:#88a999;
+}
+.night-mode body {background:#101e17}
+.night-mode main {--page:#101e17;--rule:#3c5748}
+:root #editor, :root #forecast, :root #plan, :root #options, :root #savedBoard,
+:root #survey, :root .site-header {font-family:ShotFont,"Malgun Gothic",system-ui,sans-serif}
+.night-mode :is(#fieldMap,#geo.in-fuji,#placeMap.in-fuji,#shapeMap.in-fuji) .leaflet-map-pane {filter:none}
+.night-mode .in-fuji .leaflet-contours-pane {filter:brightness(.67) saturate(.9)}
+.night-mode #geo.in-fuji .surveyRelief {filter:none}
+.night-mode #grid.has-terrain {background-blend-mode:multiply;background-color:#a6aca6}

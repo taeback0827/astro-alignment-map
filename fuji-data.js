@@ -78,7 +78,7 @@ export function setupFujiData(container, change, move) {
     status.textContent = text + " " + value + "%";
     report?.(status.textContent, true);
   }
-  async function run(action, initial = false) {
+  async function run(action, initial = false, chosenFile) {
     if (controller) return;
     controller = new AbortController();
     const { signal } = controller;
@@ -98,7 +98,7 @@ export function setupFujiData(container, change, move) {
         active = preferenceValue === "online" ? null : cached;
         if (!cached && preferenceValue !== "online") throw new Error("저장본이 없습니다. 온라인 Z11을 사용합니다. ZIP을 다시 선택하세요.");
       } else {
-        let file = input.files[0];
+        let file = chosenFile ?? input.files[0];
         if (action === "download") {
           progress("내려받는 중", 0);
           try {
@@ -150,6 +150,7 @@ export function setupFujiData(container, change, move) {
     ready, get pack() { return active; }, cancel: () => controller?.abort(),
     get available() { return cached ? "cached" : !direct.hidden ? "download" : "file"; },
     get busy() { return !!controller; },
+    importFile: file => run("file", false, file),
     activate() {
       if (active || controller) return;
       if (cached) return run("toggle");

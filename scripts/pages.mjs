@@ -1,30 +1,41 @@
 import { copyFile, cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { fujiRelease } from "../fuji-pack.js";
+import { fujiRelease, readFujiPack } from "../fuji-pack.js";
 
 // 검증한 배포본과 실행 파일만 빈 폴더에 복사
 const zip = await readFile(process.env.FUJI_PACK_ZIP);
-if (zip.length !== fujiRelease.bytes || createHash("sha256").update(zip).digest("hex") !== fujiRelease.sha256) {
-  throw new Error("후지산 배포본이 일치하지 않습니다.");
-}
+const pack = await readFujiPack(new Blob([zip]));
 await mkdir("dist");
 await writeFile("dist/" + fujiRelease.name, zip);
+// 전경 지정은 선택한 한 타일만 읽는다. 건물·시선 검사용 원본 ZIP은 별도 유지.
+const tiles = "fuji-v" + fujiRelease.version;
+const paths = [...pack.terrainPaths()];
+for (let i = 0; i < paths.length; i += 12) {
+  await Promise.all(paths.slice(i, i + 12).map(async path => {
+    const [, , x, y] = path.split("/");
+    const dir = "dist/" + tiles + "/" + x;
+    await mkdir(dir, {recursive: true});
+    await writeFile(dir + "/" + y, await pack.readTerrain(+x, parseInt(y, 10)));
+  }));
+}
 for (const name of await readdir(".")) {
   if (/\.(css|m?js)$/.test(name) || name === "LICENSE" || name === "icon.svg") await copyFile(name, "dist/" + name);
 }
 for (const dir of ["examples", "vendor"]) await cp(dir, "dist/" + dir, { recursive: true });
 
-// 로컬과 공개 사이트에서 같은 시작 화면을 사용하고 기존 호숫가 링크도 유지
+// 후지산 작업 화면에서 연습용 다누키호와 호숫가 링크를 분리
 for (const name of ["index.html", "plan.html", "fuji.html"]) {
   const destination = name === "index.html" ? "lake.html" : name;
   const html = (await readFile(name, "utf8"))
+    .replace('class="tryLake" href="index.html"', 'class="tryLake" href="tanuki.html"')
     .replaceAll('href="./"', 'href="lake.html"')
-    .replace("</head>", `  <meta name="fuji-pack" content="${fujiRelease.name}">\n</head>`);
+    .replace("</head>", `  <meta name="fuji-pack" content="${fujiRelease.name}">\n  <meta name="fuji-height" content="${tiles}">\n</head>`);
   await writeFile("dist/" + destination, html);
 }
-const home = (await readFile("dist/lake.html", "utf8"))
+const tanuki = (await readFile("dist/lake.html", "utf8"))
   .replace("</head>", '  <link rel="preload" as="image" href="examples/fuji/terrain/overview.webp">\n  <link rel="modulepreload" href="studio.js">\n</head>')
   .replace("<body>", "<body data-home>")
   .replace('href="?example=lake"', 'href="lake.html"')
   .replace('href="lake.html" aria-current="page"', 'href="lake.html"');
+await writeFile("dist/tanuki.html", tanuki);
+const home = await readFile("dist/plan.html", "utf8");
 await writeFile("dist/index.html", home);

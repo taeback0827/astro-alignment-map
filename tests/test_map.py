@@ -1011,6 +1011,7 @@ class MapTests(BrowserCase):
         }
         self.page.evaluate("p => localStorage.setItem('shootingPlan', JSON.stringify(p))", original)
         self.page.reload()
+        expect(self.q("#pointList button").first).to_contain_text("선 · 출처 미확인")
         self.q("#library summary").click()
         name = self.q("#planName")
         plans = self.q("#savedPlans")
@@ -1035,8 +1036,12 @@ class MapTests(BrowserCase):
         expect(self.q("#precision")).to_contain_text("LoD2.2")
 
         self.page.reload()
+        # 복원한 지붕 지도가 나타나면 보관함 위치가 확정된다.
+        expect(self.q("#precision")).to_contain_text("LoD2.2")
         for index, expected in enumerate([original, dict(original, focalLengthMm=400), roof]):
-            self.q("#library summary").click()
+            if not plans.is_visible():
+                self.q("#library summary").click()
+            expect(plans).to_be_visible()
             plans.select_option(index=index)
             self.page.once("dialog", lambda d: d.accept())
             with self.page.expect_navigation():
@@ -2439,6 +2444,29 @@ class MapTests(BrowserCase):
         self.q("#runSurvey").click()
         expect(self.q("#marginCards article")).to_have_count(1)
         expect(self.q("#clearSite")).to_be_hidden()
+
+    def test_roof_flat_restore_defers_terrain_until_needed(self):
+        modules = []
+        self.page.on("request", lambda req: modules.append(req.url)
+                     if req.url.endswith("/roof-map.js") else None)
+        self.settings()
+        expect(self.q("#fieldMap .fieldTarget")).to_be_visible(timeout=READY_MS)
+        self.assertEqual(modules, [])
+        self.q("[name=foreground]").select_option("building")
+        self.q("#corners button").first.click()
+        expect(self.q("#sightline")).to_contain_text("지면 NAP")
+        self.assertEqual(len(modules), 1)
+        self.q("#delftTime").click()
+        requests = []
+        self.page.on("request", lambda req: requests.append(req.url)
+                     if req.url.endswith("/delft-dtm.bin") else None)
+        self.page.reload()
+        expect(self.q("#roofMode")).to_have_value("flat")
+        expect(self.q("#sightline")).to_contain_text("구도 일치")
+        self.assertEqual(requests, [])
+        self.q("#roofMode").select_option("ground")
+        expect(self.q("#sightline")).to_contain_text("지면 NAP")
+        self.assertEqual(len(requests), 1)
 
     def test_roof_ground_and_direct_height(self):
         self.settings()

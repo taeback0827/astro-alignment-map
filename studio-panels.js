@@ -41,7 +41,7 @@ export function shell() {
         <div id="map" role="group" tabindex="0" aria-label="다누키호 등고선 지도. 방향키로 이동, 더하기와 빼기로 확대와 축소">
           <canvas id="terrain" aria-hidden="true"></canvas><div id="pins"></div>
         </div>
-        <button type="button" class="map-title avoid" data-do="about" aria-label="다누키호 지도와 계산 기준">${ic("map", 18)}다누키호 <span></span></button>
+        <button type="button" class="map-title avoid" data-do="about" aria-label="다누키호 지도와 계산 기준">${ic("map", 18)}다누키호 예시 <span></span></button>
         <div class="map-btns avoid">
           ${btn("expand", "expand", "지도 크게 보기", "icon", "", active(false))}
           <div class="north">N${ic("compass", 22)}</div>
@@ -136,7 +136,7 @@ export function editor() {
       ${n ? `<span>${ic("lens", 18)}가로 화각 ${fov(S.lens).toFixed(1)}°</span>` : `<span class="empty">일치 없음<br>${S.near ? shiftText(S.near.x, S.near.y) : "조건을 바꿔 보세요"}</span>`}
       ${next}
     </div>
-    <a class="advanced" data-plan href="plan.html">전경 직접 지정 · 날짜와 장비 변경 ${ic("next", 15)}</a>
+    <a class="advanced" data-plan href="plan.html">후지산 지도에서 전경 찍기 · 날짜 변경 ${ic("next", 15)}</a>
   </div>`;
 }
 

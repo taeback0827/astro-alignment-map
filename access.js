@@ -34,6 +34,7 @@ export function evidenceInput(update) {
   const status = document.getElementById("accessStatus");
   file.value = "";
   status.textContent = "";
+  let applied = 0;
   file.onchange = async () => {
     const selected = file.files[0];
     let records = [];
@@ -43,13 +44,41 @@ export function evidenceInput(update) {
       status.textContent = selected ? `근거 ${records.length}건 · 지형과 별도 판정` : "";
     } catch {
       if (file.files[0] !== selected) return;
+      file.value = "";
+      if (applied) {
+        status.textContent = "근거 파일 형식 오류 · 이전 근거 " + applied + "건 유지";
+        return;
+      }
       status.textContent = "근거 파일 형식 오류 · 접근 미확인";
     }
+    applied = records.length;
     update(records);
   };
   document.getElementById("clearAccess").onclick = () => {
     file.value = "";
     file.onchange();
+  };
+}
+
+// 파일과 현장 근거는 현재 문서에서만 공유하고 계획·방문 기록에 넣지 않는다.
+export function planEvidence(form) {
+  const controls = document.getElementById("accessControls");
+  let records = [], redraw;
+  evidenceInput(next => {
+    records = next;
+    form.dispatchEvent(new Event("planchange"));
+    redraw?.(records);
+  });
+  return {
+    get records() { return records; },
+    showMap(update) {
+      document.getElementById("forecastAccess").append(controls);
+      redraw = update;
+    },
+    showEditor() {
+      redraw = null;
+      document.getElementById("planAccess").append(controls);
+    },
   };
 }
 
@@ -64,7 +93,7 @@ function onLine(a,b,p) {
     p.every((x,i) => x >= Math.min(a[i],b[i])-1e-10 && x <= Math.max(a[i],b[i])+1e-10);
 }
 
-function inside(ring,p) {
+export function inside(ring,p) {
   let hit = false;
   let a = ring.at(-1);
   for (const b of ring) {
