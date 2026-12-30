@@ -214,6 +214,18 @@
             </div>
             <div id="fieldFeedback" role="status"></div>
             <div id="fieldIntro">촬영할 날짜를 고르고 사진에서 천체의 위치를 맞추세요.</div>
+            <div id="emptyShots" hidden>
+              <details id="exclusions">
+                <summary id="exclusionTitle">검사 내역</summary>
+                <div id="exclusionReasons"></div>
+                <div id="sightExample" hidden></div>
+              </details>
+              <div class="daySearch">
+                <button type="button" id="otherDay">이 전경으로 다음 7일 찾기</button>
+                <span id="dayStatus" role="status"></span>
+              </div>
+            </div>
+            <button type="button" id="restoreDay" hidden></button>
             <div id="ridgeSuggestion" hidden>
               <span id="ridgeReason"></span>
               <button type="button" id="tryRidge">앞 능선으로 다시 찾기</button>

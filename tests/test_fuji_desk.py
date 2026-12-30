@@ -191,6 +191,63 @@ class FujiDeskTests(BrowserCase):
         expect(q("[name=offsetXDeg]")).to_have_value("0.00000")
 
     @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_next_day_respects_selected_point_and_original_plan(self):
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.pages()
+        q = self.q
+        self.choose("35.32125,138.64375")
+        expect(q("#fieldInput")).to_be_hidden()
+        original = self.coordinates()
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        q("#searchFuji").click()
+        expect(q("#otherDay")).to_be_visible(timeout=60000)
+        expect(q("#fieldFeedback")).to_contain_text("2027-02-20 · 촬영지 0곳")
+        q("#exclusionTitle").click()
+        expect(q("#exclusionReasons")).to_contain_text("건물 높이 누락")
+        expect(q("#fieldMap .sightBlock")).to_be_visible()
+        expect(q("#fieldMap .sightCamera")).to_be_visible()
+        expect(q("#fieldMap .fieldSite")).to_have_count(0)
+        expect(q("#goCalculate")).to_have_text("검사 결과")
+        self.page.set_viewport_size({"width":944,"height":650})
+        self.page.wait_for_function("""() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const map = rect('#fieldMap'), keys = rect('#fieldCanvas .mapKeys');
+            return innerWidth === 944 && map.left > 0 && ['.fieldTarget','.sightCamera','.sightBlock'].every(selector => {
+                const r = rect(selector);
+                return r.left >= map.left && r.right <= map.right && r.top >= map.top && r.bottom <= map.bottom &&
+                    (r.right <= keys.left || r.top >= keys.bottom);
+            });
+        }""")
+        self.page.set_viewport_size({"width":390,"height":844})
+        q("#exclusionTitle").click()
+        expect(q("#fieldMap .sightBlock")).to_have_count(0)
+        q("#otherDay").click()
+        expect(q("#otherDay")).to_contain_text("취소")
+        q("#otherDay").click()
+        expect(q("#dayStatus")).to_contain_text("취소")
+        q("#otherDay").click()
+        expect(q("#otherDay")).to_contain_text("2027-02-21",timeout=60000)
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"),saved)
+        self.assertEqual(self.coordinates(),original)
+        expect(q("[name=date]")).to_have_value("2027-02-20")
+        q("#otherDay").click()
+        expect(q("#shotTime")).to_contain_text("18:41",timeout=60000)
+        expect(q("#shotList button")).to_have_count(2)
+        expect(q("[name=date]")).to_have_value("2027-02-21")
+        self.assertEqual(self.coordinates(),original)
+        expect(q("#emptyShots")).to_be_hidden()
+        q("#restoreDay").click()
+        expect(q("[name=date]")).to_have_value("2027-02-20")
+        expect(q("#otherDay")).to_be_visible(timeout=60000)
+        expect(q("#restoreDay")).to_be_hidden()
+        q("#otherDay").click()
+        q("[name=date]").fill("2027-02-23")
+        expect(q("#otherDay")).to_be_hidden()
+        expect(q("#fieldShots")).to_be_hidden()
+        expect(q("#searchFuji")).to_be_enabled()
+        self.assertEqual(len(self.downloads),1)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
     def test_fuji_pack_crater_opt_in_and_restore(self):
         self.page.set_viewport_size({"width":390,"height":844})
         self.pages()

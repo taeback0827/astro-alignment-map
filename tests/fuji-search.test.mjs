@@ -9,7 +9,7 @@ import { displacement } from "../alignment.mjs";
 import { importFujiPack } from "../fuji-pack.js";
 import { fujiVerdict } from "../fuji-data.js";
 import { readFujiPoint } from "../fuji-point.js";
-import { demPoint, findFujiShots, fujiBounds, inFuji, separateShots, shotWindow } from "../fuji-search.js";
+import { demPoint, findFujiShots, fujiBounds, inFuji, nextFujiDay, separateShots, shotWindow } from "../fuji-search.js";
 import { fujiPlan } from "../studio-plan.js";
 
 globalThis.Astronomy = Astronomy;
@@ -123,6 +123,40 @@ test("실제 ZIP에서 예시에 없는 좌표의 전경, 촬영지와 분 단�
     assert.ok(stats.water > 0);
     assert.ok(matches.length > 0);
     assert.ok(matches.every(p => !groundAt(ground,p.ll)?.water));
+  });
+  await t.test("전경을 그대로 두고 결과가 있는 첫 현지 날짜만 제안한다", async () => {
+    const point = await readFujiPoint(35.32125,138.64375,pack,signal);
+    const plan = Object.freeze({...base,...point});
+    const {matches,stats,reasons,example} = await findFujiShots({plan,pack,signal,ground});
+    assert.equal(matches.length,0);
+    assert.equal(stats.blocked,reasons.foreground+reasons.sky+reasons.building);
+    assert.equal(stats.missing,reasons.heights+reasons.coverage+reasons.unknown);
+    assert.ok(reasons.heights > 0 && example.distance > 0);
+    assert.ok(inFuji(...example.at));
+    assert.equal(groundAt(ground,example.from).water,false);
+    const searched = [];
+    const next = await nextFujiDay({plan,pack,signal,ground,progress:d => searched.push(d)});
+    assert.deepEqual(searched,["2027-02-21"]);
+    assert.equal(next.date,searched[0]);
+    assert.equal(next.count,2);
+    assert.equal(next.label,"18:41");
+    assert.equal(plan.date,"2027-02-20");
+    assert.equal(point.latitude,plan.latitude);
+    const abort = new AbortController();
+    await assert.rejects(nextFujiDay({plan:{...plan,date:"2028-02-28"},pack,signal:abort.signal,
+      progress(day) { assert.equal(day,"2028-02-29"); abort.abort(); }}), {name:"AbortError"});
+  });
+  await t.test("후보가 없는 주는 날짜를 바꾸지 않고 7일에서 멈춘다", async () => {
+    const point = await readFujiPoint(35.17000212,138.68250132,pack,signal);
+    const plan = {...base,...point,date:"2027-12-29"};
+    const days = [];
+    const result = await nextFujiDay({plan,pack,signal,ground,progress:d => days.push(d)});
+    assert.equal(days.length,7);
+    assert.deepEqual(result,{date:"2028-01-05",count:0});
+    await assert.rejects(nextFujiDay({plan,pack,signal,after:"2027-12-11"}),/날짜/);
+    const stop = new AbortController();
+    await assert.rejects(nextFujiDay({plan,pack,signal:stop.signal,after:result.date,
+      progress(day) {assert.equal(day,"2028-01-06");stop.abort();}}),{name:"AbortError"});
   });
   await t.test("분화구 안쪽을 몰래 옮기지 않고 별도 능선을 제안한다", async () => {
     const point = await readFujiPoint(35.363,138.731,pack,signal);

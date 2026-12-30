@@ -1,7 +1,7 @@
 import { accessAt } from "./access.js";
 import { groundAt } from "./fuji-ground.js";
 import { alignment, blockingCell, moonTarget, terrain, viewpoint } from "./alignment.js";
-import { centerLimits, createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
+import { centerLimits, createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, targetError } from "./alignment.mjs";
 import { fujiVerdict } from "./fuji-data.js";
 import { rankShot, shotOrder } from "./shot-search.js";
 
@@ -98,7 +98,7 @@ export function separateShots(matches, gap = 125) {
 // 원안의 좌표나 일치 판정을 바꾸지 않는다. 사용자가 고르면 처음부터 재검색한다.
 async function visibleRidge(plan, blocked, height, signal) {
   const possible = new Map();
-  for (const site of blocked) {
+  for (const { site } of blocked) {
     const cell = blockingCell(site);
     if (!cell) continue;
     const {latitude, longitude} = cell;
@@ -116,7 +116,27 @@ async function visibleRidge(plan, blocked, height, signal) {
   }
 }
 
-export async function findFujiShots({ plan, pack, signal, progress = () => {}, evidence = [], ground }) {
+// 제외된 한 시선만 설명에 사용한다. 촬영지와 전경에서 구별되는 중간 가림을 우선한다.
+function exampleBlock(blocked, plan, ground, evidence) {
+  let best, score = 0;
+  for (const { site, time, label } of blocked) {
+    const from = [site.lat,site.lon];
+    const ratio = site.trace.blocker / site.distance;
+    const margin = Math.min(ratio, 1-ratio);
+    if (!(margin > Math.max(.1, score)) || site.distance < 150 ||
+        accessAt(evidence,from,time).excluded || groundAt(ground,from)?.water) continue;
+    const cell = blockingCell(site);
+    if (!cell || !inFuji(cell.latitude,cell.longitude)) continue;
+    const at = [cell.latitude,cell.longitude];
+    const elevationM = site.height(...at);
+    if (!Number.isFinite(elevationM)) continue;
+    score = margin;
+    best = { from, at, elevationM, label, distance:displacement(at,[plan.latitude,plan.longitude]).metres };
+  }
+  return best;
+}
+
+export async function findFujiShots({ plan, pack, signal, progress = () => {}, evidence = [], ground, explain = true }) {
   signal.throwIfAborted();
   if (!pack) throw new Error("후지산 지형과 건물 자료를 준비하세요.");
   if (!inFuji(plan.latitude, plan.longitude) || plan.foreground !== "mountain" || plan.shape)
@@ -137,6 +157,7 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
   const tolerance = Math.tan(Math.min(tol.y, 5) * Math.PI / 180);
   const stats = { rays: 0, tested: 0, blocked: 0, missing: 0, outside: 0, excluded: 0, water: 0 };
   const matches = [], blocked = [];
+  const reasons = { foreground:0, sky:0, building:0, heights:0, coverage:0, unknown:0 };
   let last = performance.now();
   const step = async (phase, done, total) => {
     signal.throwIfAborted();
@@ -187,7 +208,7 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
         const answer = alignment(scope, site, time);
         return { site, answer };
       }, signal);
-      const [, state] = fujiVerdict(site, answer);
+      const [, state, why] = fujiVerdict(site, answer);
       stats.tested++;
       const shot = rankShot(scope, site, time, evidence, state, answer.error);
       if (shot) {
@@ -195,11 +216,18 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
         if (guide?.water) stats.water++;
         else matches.push({ ...shot, guide, ll, best: minute, label, time, site, answer, index });
       } else if (state === "blocked" || state === "building") {
-        if (site.trace?.state === "가림") blocked.push(site);
+        if (site.trace?.state === "가림") {
+          if (explain) blocked.push({site,time,label});
+          reasons.foreground++;
+        } else if (state === "building") reasons.building++;
+        else reasons.sky++;
         stats.blocked++;
-      }
-      else if (state === "missing") stats.missing++;
-      else if (["partial","passed"].includes(state)) stats.excluded++;
+      } else if (state === "missing") {
+        stats.missing++;
+        if (why.endsWith("높이 누락")) reasons.heights++;
+        else if (why.endsWith("건물 구역 밖")) reasons.coverage++;
+        else reasons.unknown++;
+      } else if (["partial","passed"].includes(state)) stats.excluded++;
       else stats.outside++;
       await step("지형과 건물 가림 확인", index+1, candidates.length);
     }
@@ -210,8 +238,31 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
     await sample(-fringe);
     await sample(fringe);
   }
-  const alternative = matches.length ? undefined : await visibleRidge(scope,blocked,height,signal);
-  return { matches: separateShots(matches), stats, alternative, rows };
+  const empty = explain && !matches.length;
+  const example = empty ? exampleBlock(blocked,scope,ground,evidence) : undefined;
+  const alternative = empty ? await visibleRidge(scope,blocked,height,signal) : undefined;
+  return { matches: separateShots(matches), stats, reasons, example, alternative, rows };
+}
+
+// 현지 달력의 다음 날부터 최대 일주일. 한 번에 하루만 계산하고 계획 변경은 호출자가 결정한다.
+export async function nextFujiDay({ plan, after = plan.date, signal, progress = () => {}, ...options }) {
+  const start = Date.parse(after+"T00:00:00Z");
+  if (!Number.isFinite(start) || new Date(start).toISOString().slice(0,10) !== after || after < plan.date)
+    throw new Error("검색할 날짜를 확인하세요.");
+  let date;
+  for (let day=1; day<=7; day++) {
+    signal.throwIfAborted();
+    date = new Date(start+day*86400000).toISOString().split("T")[0];
+    if (date.length !== 10) throw new Error("검색 가능한 마지막 날짜입니다.");
+    const next = { ...plan, date, startOccurrence:"" };
+    const problem = targetError(next);
+    if (problem) throw new Error(problem);
+    progress(date,day);
+    const {matches} = await findFujiShots({ ...options, plan:next, signal, explain:false });
+    signal.throwIfAborted();
+    if (matches.length) return { date, count:matches.length, label:matches[0].label };
+  }
+  return { date, count:0 };
 }
 
 // 같은 지점의 앞뒤 분을 별도로 재검사한다. 다른 촬영지의 시각을 이어 붙이지 않는다.
