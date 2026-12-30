@@ -61,6 +61,22 @@ export function linkToPlan(s, check = false) {
   return "plan.html?" + params;
 }
 
+export function fujiPlan({target, lens, x, y, minute = 1079} = defaultShot) {
+  const basic = fujiExample("moon");
+  const point = { ...basic.options.points[0], ...targets[target] };
+  return {
+    ...basic,
+    ...point,
+    options: { mode: "single", editing: 1, nextId: 2, points: [point] },
+    focalLengthMm: lens,
+    frameY: upper * 100,
+    frameX: 50,
+    startTime: time(minute),
+    offsetXDeg: x,
+    offsetYDeg: y,
+  };
+}
+
 // 현장 좌표나 저장된 계획을 URL로 전송하지 않고 공개 예시의 격자 번호만 허용
 export function studioTransfer(query) {
   if (
@@ -87,19 +103,7 @@ export function studioTransfer(query) {
     !fitAngle(x, y, lens)
   )
     return;
-  const basic = fujiExample("moon");
-  const point = { ...basic.options.points[0], ...targets[target] };
-  const plan = {
-    ...basic,
-    ...point,
-    options: { mode: "single", editing: 1, nextId: 2, points: [point] },
-    focalLengthMm: lens,
-    frameY: upper * 100,
-    frameX: 50,
-    startTime: time(minute),
-    offsetXDeg: x,
-    offsetYDeg: y,
-  };
+  const plan = fujiPlan({target,lens,x,y,minute});
   let center = exampleCenter("moon");
   if (Number.isInteger(site) && site >= 0 && site < 273) {
     const offsets = surveyGrid((east, south) => [east, south], 250);

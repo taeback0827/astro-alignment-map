@@ -438,5 +438,5 @@ export function createSearch(plan) {
     return p && {...p,matched:inDirection(p.bearing,plan.direction,plan.dateDirection) && Boolean(accepted(s,p))};
   }
   const sunAltitude = time => sky(time,A.Body.Sun).altitude;
-  return {sky, candidate, region, matches, inspect, sunAltitude};
+  return {sky, solve, candidate, region, matches, inspect, sunAltitude};
 }

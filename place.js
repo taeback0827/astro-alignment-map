@@ -1,3 +1,5 @@
+import { hasPointTiles, readFujiPoint } from "./fuji-point.js";
+import { inFuji } from "./fuji-search.js";
 import { addTerrain } from "./topography.js";
 const el = id => document.getElementById(id);
 const valid = ([lat, lon]) => Number.isFinite(lat) && Math.abs(lat) <= 90
@@ -27,14 +29,15 @@ async function searchPlaces(text, signal) {
   });
 }
 
-export function placePicker(current, apply) {
+export function placePicker(current, apply, getPack) {
   const dialog = el("placeDialog");
   const query = el("placeQuery");
   const results = el("placeResults");
   const status = el("placeStatus");
   const height = el("placeHeight");
   const confirm = el("applyPlace");
-  let map, pins, request, picked, marker;
+  let map, pins, request, picked, marker, elevation;
+  const kind = el("placeKind");
 
   function clear() {
     request?.abort();
@@ -54,17 +57,40 @@ export function placePicker(current, apply) {
     marker = L.circleMarker(pair, { color: "#00645e", fillOpacity: 1, radius: 7,
       interactive: false }).addTo(pins);
     picked = pair;
+    elevation = null;
     height.value = "";
     confirm.disabled = false;
     status.textContent = "지도를 눌러 위치를 조정한 뒤 해발을 입력하세요.";
-    height.oninput();
+    showHeight();
+    const pack = getPack?.();
+    if (kind.value === "mountain" && inFuji(...pair) && (pack || hasPointTiles())) {
+      const req = request = new AbortController();
+      status.textContent = "후지산 표고를 확인하고 있습니다.";
+      readFujiPoint(...pair,pack,req.signal).then(point => {
+        if (req.signal.aborted) return;
+        elevation = point;
+        height.value = point.elevationM;
+        showHeight();
+        status.textContent = point.source + " 표고를 채웠습니다. 필요한 경우 직접 수정하세요.";
+      }).catch(error => {
+        if (!req.signal.aborted) status.textContent = error.message + " 해발을 직접 입력할 수 있습니다.";
+      });
+    }
   }
 
+  kind.onchange = () => { if (picked) pick(picked); };
   height.oninput = () => {
+    request?.abort();
+    elevation = null;
+    if (picked) status.textContent = "직접 입력한 해발을 사용합니다.";
+    showHeight();
+  };
+
+  function showHeight() {
     el("placePicked").textContent = picked
       ? `선택 지점 · ${coordinates(picked)} · 해발 ${height.validity.valid ? `${height.value} m` : "미확인"}`
       : "";
-  };
+  }
 
   function preview(pair, label) {
     pins.clearLayers();
@@ -124,7 +150,7 @@ export function placePicker(current, apply) {
   confirm.onclick = () => {
     if (!picked || !height.reportValidity()) return;
     const [latitude, longitude] = picked;
-    apply({ latitude, longitude, elevationM: height.valueAsNumber, foreground: el("placeKind").value });
+    apply(elevation ?? { latitude, longitude, elevationM: height.valueAsNumber, foreground: kind.value });
     dialog.close();
   };
   query.oninput = clear;

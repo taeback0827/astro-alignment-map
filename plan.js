@@ -1,6 +1,8 @@
-import { studioTransfer } from "./studio-plan.js";
+import { hasPointTiles } from "./fuji-point.js";
+import { fujiPlan, studioTransfer } from "./studio-plan.js";
 import { planetFor } from "./planets.mjs";
-import { prepareSketch, drawSketch } from "./composition.js";
+import { drawSketch } from "./composition.js";
+import { setupDesk } from "./fuji-desk.js";
 import { showForecast } from "./forecast.js";
 import { setupWorkspace, jumpTo } from "./workspace.js";
 import { fujiExample } from "./shot-search.js";
@@ -212,7 +214,11 @@ function setupLibrary() {
 }
 
 const form = document.querySelector("#plan");
-if (form) {
+const query = new URLSearchParams(location.search);
+if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("scene")) &&
+    !location.pathname.endsWith("/plan.html")) {
+  location.replace("lake.html" + location.search + location.hash);
+} else if (form) {
   setupWorkspace();
   const library = setupLibrary();
   lastCard(readPlan);
@@ -229,12 +235,13 @@ if (form) {
   const problem = document.querySelector("#problem");
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
-  const query = new URLSearchParams(location.search);
   const previous = readStored();
   const transfer = studioTransfer(query);
-  const saved = transfer ? structuredClone(transfer.plan) : query.has("new") ? null : structuredClone(previous);
+  const fresh = query.has("new") || !previous;
+  const saved = transfer ? structuredClone(transfer.plan) :
+    fresh ? (hasPointTiles() ? fujiPlan() : null) : structuredClone(previous);
   const example = !query.has("new") && !query.has("import") && ["fuji-m31","fuji-moon"].includes(query.get("example"));
-  let preview = !!transfer || example || !saved && !!previous;
+  let preview = !!transfer || example || fresh && !!previous;
   let importError;
   if (query.get("import") === "lake") {
     try {
@@ -357,7 +364,7 @@ if (form) {
   const readStars = starEditor(form, saved, update);
   const equipment = setupEquipment(form, saved, update);
   const tolerances = toleranceEditor(form, saved);
-  const points = editPoints(form, saved, update);
+  const points = editPoints(form, saved, update, () => fujiData?.pack);
   // 정상부 선택기와 시간별 촬영지에서 같은 ZIP과 불러오기 상태를 공유
   let fujiData;
   function useFujiData(change, move) {
@@ -587,7 +594,7 @@ if (form) {
     vertical.setAttribute("aria-pressed", x === 0 && y > 0);
     angles.textContent = `가로 ${(2 * halfX).toFixed(2)}° · 세로 ${(2 * halfY).toFixed(2)}°`;
     frame.style.aspectRatio = `${width} / ${height}`;
-    frame.style.width = `min(100%, ${52 * width / height}vh)`;
+    frame.style.width = `min(100%, calc(min(52svh, max(224px, 100svh - 510px)) * ${width / height}))`;
 
     for (const button of form.querySelectorAll("[data-roll]")) {
       button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);
@@ -631,12 +638,14 @@ if (form) {
   const place = document.querySelector("#placeFront");
   const hint = document.querySelector("#frameHint");
   const originalHint = hint.textContent;
+  const editHint = () => document.querySelector("#fieldShots").hidden ? originalHint :
+    "선택한 시각의 구도입니다. 천체를 끌면 새 구도로 바뀝니다.";
   place.onclick = () => {
     const placing = frame.classList.toggle("placing");
     place.setAttribute("aria-pressed", placing);
     hint.textContent = placing
       ? "십자를 놓을 곳을 누르세요. 천체와의 간격은 유지됩니다. 전경 옮기기를 다시 누르면 천체를 옮깁니다."
-      : originalHint;
+      : editHint();
   };
   document.querySelector("#resetFront").onclick = () => {
     form.elements.frameX.value = form.elements.frameY.value = 50;
@@ -732,19 +741,48 @@ if (form) {
       problem.textContent = error.message || "지도와 계산 설정을 확인하세요.";
     }
   }
-  form.addEventListener("input", update);
+  form.addEventListener("input", event => {
+    if (!event.target.closest("#options,#quickPack,.pointOptions,#mockSide")) update(event);
+  });
   window.addEventListener("pageshow", event => {
     if (event.persisted && currentPlan && stored && !same(readStored(), expected)) location.reload();
   });
   update();
   if (importError) problem.textContent = importError;
   preview = false;
-  if (transfer) prepareSketch(transfer, () => {
-    // 자료 수신 시 뒤늦게 저장하거나 변경 전 값을 복원하지 않는다.
-    if (!currentPlan || frame.hidden) return;
-    const point = framing(currentPlan).project(currentPlan.offsetXDeg,currentPlan.offsetYDeg);
-    drawSketch(currentPlan, point, points.current);
-  });
+  try {
+    setupDesk({
+      points, transfer, useFujiData, current: () => currentPlan,
+      draw(shot) {
+        if (!frame.classList.contains("placing")) hint.textContent = shot ? editHint() : originalHint;
+        if (!currentPlan || frame.hidden) return;
+        const x = shot?.answer.x ?? currentPlan.offsetXDeg;
+        const y = shot?.answer.y ?? currentPlan.offsetYDeg;
+        const point = framing(currentPlan).project(x,y);
+        if (point && !marker.hidden) {
+          marker.style.left = 50 + 100 * point[0] / currentPlan.sensorWidthMm + "%";
+          marker.style.top = 50 + 100 * point[1] / currentPlan.sensorHeightMm + "%";
+        }
+        drawSketch({ ...currentPlan, offsetXDeg:x, offsetYDeg:y }, point, points.current, shot);
+      },
+      open(shot) {
+        const point = points.current;
+        const plan = { ...currentPlan, ...point, options: { ...points.state, points:[point] },
+          startTime: shot.label.slice(0,5), startOccurrence: shot.label.includes("두 번째") ? "2" : "",
+          cameraM:shot.site.eye };
+        const view = { fieldShot:true, minute:shot.best, point:point.id, pin:shot.ll, center:shot.ll,
+          zoom:14, follow:false };
+        try {
+          showForecast(plan, useFujiData, view, expected);
+        } catch (error) {
+          document.querySelector("#fieldFeedback").textContent = error.message;
+        }
+      },
+    });
+  } catch (error) {
+    document.querySelector("#fieldFeedback").textContent = error.message || "지도 파일을 확인하세요.";
+    document.querySelector("#fieldActions").hidden = true;
+  }
   const view = history.state?.forecast;
   if (view) {
     const navigation = performance.getEntriesByType("navigation")[0];
@@ -764,6 +802,6 @@ if (form) {
   }
   document.querySelector("#openFujiExample").onclick = () => openExample("M31");
   document.querySelector("#openMoonExample").onclick = () => openExample("moon");
-  if (!view && !example && ["settingsBlock","options"].includes(transferredSection)) requestAnimationFrame(() => jumpTo(transferredSection));
+  if (!view && !example && ["settingsBlock","options","frameBlock"].includes(transferredSection)) requestAnimationFrame(() => jumpTo(transferredSection));
   if (!view && example) openExample(query.get("example") === "fuji-m31" ? "M31" : "moon", transfer);
 }

@@ -118,7 +118,7 @@ export function centerSight(site, result, contact) {
 
 // 기울어진 사진에서는 같은 방위도 행마다 x가 다르다. 각 화소를 역투영해
 // 그 방향의 가장 가까운 가시 면만 칠하고, 자료 공백을 가로질러 잇지 않는다.
-export function silhouette(site, width, height, focal, lens, limitM) {
+export function silhouette(site, width, height, focal, lens, limitM, maskTerrain = false) {
   const layer = document.createElement("canvas");
   layer.width = width;
   layer.height = height;
@@ -141,6 +141,8 @@ export function silhouette(site, width, height, focal, lens, limitM) {
     const ray = origin ? roofEdges(origin, site.eye, az, site.scene?.blocks, site.scene?.limit) : ridge(site, az, limitM);
     return { az, ...ray };
   });
+  // 표고를 아는 시선만 모의 설면으로 채울 수 있게 한다.
+  const mask = maskTerrain && !origin ? ctx.createImageData(width, height) : null;
   const line = [159, 224, 213, 255], face = [39, 93, 99, 255], rear = [65, 119, 123, 255];
   const unknown = [231, 202, 153, 145];
   for (let row = 0; row < height; row++) {
@@ -158,6 +160,7 @@ export function silhouette(site, width, height, focal, lens, limitM) {
       if (index >= 0) {
         const edge = (!ray.missing || origin) && (ray.edges[index] - alt) * rad * focal < 3;
         image.data.set(edge ? line : index ? rear : face, offset);
+        if (mask && !ray.missing) mask.data[offset + 3] = 255;
       } else if (ray.missing && alt <= ray.blockedBelow) {
         image.data.set((col + row) % 18 < 3 ? line : face, offset);
       } else if (ray.missing && (col + row) % 18 < 3) {
@@ -172,5 +175,5 @@ export function silhouette(site, width, height, focal, lens, limitM) {
   const caption = !known && !missing ? `${source} · 화각 내 표본 없음` :
     source + (missing ? ` · ${known ? "일부" : "전체"} 높이 미확인(사선)` : "") +
     (rays.some(ray => ray.far) ? " · 원거리 능선 일부 미확인" : "");
-  return { layer, caption, rays };
+  return { layer, caption, rays, mask };
 }

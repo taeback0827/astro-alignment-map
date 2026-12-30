@@ -29,7 +29,7 @@ export function lightAt(site, time) {
 export function rankShot(plan, site, time, evidence, style, error) {
   if (!Number.isFinite(error) || !["passed", "partial"].includes(style)) return;
   const access = accessAt(evidence, [site.lat, site.lon], time);
-  if (access.excluded) return;
+  if (access.excluded || site.mapGround?.water) return;
   const light = lightAt(site, time);
   const daylight = ["M31", "custom"].includes(plan.target) && light !== "밤";
   const rank = (style === "partial" ? 4 : 0) + (daylight ? 2 : 0) + (access.open ? 0 : 1);

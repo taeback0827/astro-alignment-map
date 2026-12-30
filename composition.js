@@ -1,3 +1,4 @@
+import { previewFor, scene } from "./fuji-scene.js";
 import { targetEllipse } from "./alignment.js";
 import { targetLabel } from "./alignment.mjs";
 
@@ -47,34 +48,7 @@ export function tag(node, text, x, y, hide, gap = 16) {
   node.style.transform = `translate(${distance}, -50%)`;
 }
 
-let preview;
-
-export async function prepareSketch(transfer, refresh) {
-  try {
-    const [model, photo] = await Promise.all([import("./studio-model.js"), import("./studio-photo.js")]);
-    await model.initData(AbortSignal.timeout(20000));
-    const sample = model.db.targets[transfer.target].points.find(p => p.i === transfer.site);
-    if (!sample || sample.lake) return;
-    preview = {plan:transfer.plan, sample, photo, data:model.db.targets[transfer.target]};
-  } catch {
-    // 자료가 없는 환경에서는 일반 구도 그림을 사용한다.
-    return;
-  }
-  refresh();
-}
-
-export function previewFor(plan, site) {
-  if (!preview || plan.target!=="moon" || plan.date!==preview.plan.date ||
-      plan.sensorWidthMm!==36 || plan.sensorHeightMm!==24 || plan.rollDeg ||
-      plan.frameX!==50 || plan.frameY!==59 || ![105,200,300].includes(plan.focalLengthMm) ||
-      plan.foreground!=="mountain" || plan.latitude!==preview.plan.latitude ||
-      plan.longitude!==preview.plan.longitude || plan.elevationM!==preview.plan.elevationM) return;
-  const sample=site ? preview.data.points.find(p=>Math.abs(site.lat-p.lat)<.000001 && Math.abs(site.lon-p.lon)<.000001) : preview.sample;
-  if (!sample || (site && (site.tripodM!==1.6 || Math.abs(site.ground-sample.ground)>.1))) return;
-  return { sample, photo:preview.photo };
-}
-
-export function drawSketch(plan, point, reference) {
+export function drawSketch(plan, point, reference, shot) {
   const canvas = el("sceneSketch");
   const { sensorWidthMm:w, sensorHeightMm:h, focalLengthMm:f, frameX, frameY, rollDeg, offsetXDeg:x, offsetYDeg:y } = plan;
   const scale = 1000 / Math.max(w,h);
@@ -86,17 +60,32 @@ export function drawSketch(plan, point, reference) {
   const front = !reference ? "전경 미선택" : reference.name || (building ? "건물 기준점" : reference.source?.startsWith("후지산") ? "후지산 기준점" : "산 기준점");
   const body = targetLabel(plan);
   const target = body === "M31" ? "M31 안드로메다은하" : body;
-  const rel = [x && (x>0 ? "오른쪽 " : "왼쪽 ")+angle(Math.abs(x)),y && (y>0 ? "위 " : "아래 ")+angle(Math.abs(y))].filter(Boolean);
+  const rel = [Math.abs(x) >= .0005 && (x>0 ? "오른쪽 " : "왼쪽 ")+angle(Math.abs(x)),Math.abs(y) >= .0005 && (y>0 ? "위 " : "아래 ")+angle(Math.abs(y))].filter(Boolean);
   el("arrangement").textContent = reference
     ? `${front}${rel.length ? "에서 " + rel.join(" / ") : "과 겹침"} · ${body} 중심`
     : "전경을 추가하면 선택한 기준점에 맞춰 구도를 설정할 수 있습니다.";
   el("frontKey").textContent = front;
   el("bodyKey").textContent = target+" 중심";
   const rot = -(rollDeg || 0)*rad;
-  const terrain = reference && previewFor(plan);
-  el("previewMode").textContent = terrain ? "다누키호 · 모의 구도" : "배치 예시";
+  const terrain = reference && previewFor({...plan, shape:reference.shape,viewSide:el("viewSide").value}, shot?.site);
+  el("mockSide").hidden = !!shot || (!terrain && !el("viewSide").value) || building;
+  el("previewMode").textContent = terrain ? (shot ? shot.label + " · " : "") + terrain.name + " · 모의 구도" : "배치 예시";
+  const frame = el("frame");
+  frame.classList.toggle("moonPhoto", !!terrain && plan.target === "moon");
   if (terrain) {
-    terrain.photo.paintScene(canvas,terrain.sample,f,x,y,.276,960,true);
+    terrain.light = shot?.light || (plan.target === "M31" ? "밤" : "박명");
+    const radius = shot?.answer.radiusDeg ?? .26;
+    frame.style.setProperty("--moon-size", (200 * f * Math.tan(radius*rad) / w) + "%");
+    scene(ctx, plan, terrain, point, radius);
+    ctx.save();
+    ctx.strokeStyle = "rgba(250,251,255,.35)";
+    ctx.beginPath();
+    for (const f of [1/3,2/3]) {
+      ctx.moveTo(canvas.width*f,0); ctx.lineTo(canvas.width*f,canvas.height);
+      ctx.moveTo(0,canvas.height*f); ctx.lineTo(canvas.width,canvas.height*f);
+    }
+    ctx.stroke();
+    ctx.restore();
   } else {
     ctx.save();
     ctx.translate(px,py);
@@ -112,7 +101,7 @@ export function drawSketch(plan, point, reference) {
   const collision = Math.abs(ty-frameY)<14 && Math.abs(tx-frameX)<38;
   tag(el("frontTag"),building ? "건물" : "전경",frameX,frameY,frameY<9 || frameY>91);
   tag(el("bodyTag"),body,tx,ty,!show || collision || ty<9 || ty>91 || body.length>8, plan.target==="M31" ? 48 : 20);
-  if (!show || terrain) return;
+  if (!show || (terrain && plan.target === "moon")) return;
   ctx.strokeStyle = "#fff9";
   ctx.setLineDash([7,7]);
   ctx.lineWidth = 2;

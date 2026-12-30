@@ -97,14 +97,14 @@ function tintRock(px, k, G, w, x, y, z, d) {
   px[k + 3] = 255;
 }
 export function mountain(p, l = 200, W = 1212) {
-  const key = [p.lat, p.lon, p.az, p.alt, l, W].join("/");
+  const key = [p.lat, p.lon, p.az, p.alt, p.ground, p.tripodM, p.patch?.x, p.patch?.y, p.patch?.w, l, W].join("/");
   if (peaks.has(key)) return peaks.get(key);
   const H = round((W * 2) / 3),
     c = surface(W, H),
     ctx = c.getContext("2d"),
     image = ctx.createImageData(W, H);
   const px = image.data,
-    { arr: G, w, h, x: x0, y: y0 } = dem,
+    { arr: G, w, h, x: x0, y: y0 } = p.patch ?? dem,
     R = 6371000;
   const a = p.az * rad,
     pitch = p.alt * rad + axis(l).b,
@@ -112,13 +112,13 @@ export function mountain(p, l = 200, W = 1212) {
     sf = sin(pitch),
     sa = sin(a),
     ca = cos(a),
-    eye = p.ground + 1.6;
+    eye = p.ground + (p.tripodM ?? 1.6);
   const unit = 1 / ((cos(p.lat * rad) * TAU * R) / 2 ** 23),
     cur = tan(p.lat * rad) / R;
   const baseX = p.pos[0] - x0,
     baseY = p.pos[1] - y0;
-  const start = max(5700, p.distance - 8700),
-    end = p.distance + 1410;
+  const start = p.patch ? max(2, p.distance - 5100) : max(5700, p.distance - 8700),
+    end = p.distance + (p.patch ? 4800 : 1410);
   const fx = (W * l) / 36,
     perStep = max(2.8, (2.7 * 1500) / W);
   const ridge = new Float32Array(W);
@@ -139,8 +139,21 @@ export function mountain(p, l = 200, W = 1212) {
         v = baseY - unit * (north + (north * north - east * east) * cur * 0.5);
       if (u < 10 || v < 10 || u >= w - 10 || v >= h - 10) continue;
       const z = bilinear(G, w, u, v);
+      if (!Number.isFinite(z)) continue;
       delta = z - eye - (d * d + lateral * lateral) / (2 * R);
       const line = H / 2 - (fx * (delta * cf - d * sf)) / (d * cf + delta * sf);
+      // 첫 유효 표고가 프레임 안에서 시작하면 앞쪽 자료가 없는 영역을 같은 색으로 늘리지 않는다.
+      if (!oldD && p.patch && line < previous - 1) {
+        while (previous > line && previous >= 0) {
+          const k = (i + previous * W) * 4;
+          const tone = 1 - previous/H;
+          px[k] = 29 + 28*tone;
+          px[k+1] = 42 + 40*tone;
+          px[k+2] = 61 + 50*tone;
+          px[k+3] = 255;
+          previous--;
+        }
+      }
       if (line <= previous + 0.5) {
         while (previous + 0.5 >= line && previous >= 0) {
           const f = oldD && memo > line ? clamp((previous + 0.5 - line) / (memo - line), 0, 1) : 0;
@@ -172,15 +185,19 @@ export function mountain(p, l = 200, W = 1212) {
   return c;
 }
 const skies = new Map();
-export function paintSky(W = 1200, H = 800) {
-  const id = W + "." + H;
+export function paintSky(W = 1200, H = 800, light = "박명") {
+  const id = W + "." + H + light;
   if (skies.has(id)) return skies.get(id);
   const c = surface(W, H),
     g = c.getContext("2d"),
     a = g.createImageData(W, H),
     px = a.data,
     rng = random(812);
-  const tones = [
+  const tones = light === "밤" ? [
+    [0, 9, 18, 40], [.4, 19, 42, 71], [.67, 53, 76, 105], [1, 88, 93, 119],
+  ] : light === "낮" ? [
+    [0, 42, 106, 165], [.52, 123, 180, 220], [1, 219, 230, 230],
+  ] : [
     [0, 35, 70, 117],
     [0.21, 89, 125, 168],
     [0.42, 182, 175, 200],
@@ -209,7 +226,7 @@ export function paintSky(W = 1200, H = 800) {
       const cloud = clamp(cover - 0.04, 0, 0.52) * (1 - abs(0.45 - v) * 2);
       const grit = (rng() - 0.5) * 4.8;
       for (let l = 0; l < 3; l++)
-        px[k + l] = A[l + 1] * (1 - f) + B[l + 1] * f + grit + cloud * [112, 65, 41][l];
+        px[k + l] = A[l + 1] * (1 - f) + B[l + 1] * f + grit + cloud * (light === "밤" ? 13 : [112, 65, 41][l]);
       px[k + 3] = 255;
     }
   }
@@ -217,7 +234,7 @@ export function paintSky(W = 1200, H = 800) {
   skies.set(id, c);
   return c;
 }
-function disk(g, x, y, r) {
+export function disk(g, x, y, r) {
   g.save();
   const glow = g.createRadialGradient(x, y, r * 0.7, x, y, r * 2.6);
   glow.addColorStop(0, "rgba(255,247,222,.32)");

@@ -3,6 +3,7 @@ import { planetFor } from "./planets.mjs";
 import { buildingRay } from "./roof.js";
 import { decodeGsiTerrain, decodeTerrain } from "./terrain-png.js";
 import { fujiBuildings } from "./fuji-buildings.js";
+import boundaryCells from "./examples/fuji/edge.js";
 import { compatible, completeSource, covers, rankProviders, spacingText, summary, terrainProviders, verticalProvider, metres } from "./terrain-sources.js";
 
 const rad = Math.PI / 180;
@@ -53,11 +54,41 @@ export function pixel(lat, lon, zoom = 11) {
   ];
 }
 
+export function cellCenter(x, y, zoom) {
+  const width = 256 * 2 ** zoom;
+  const latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + .5) / width))) / rad;
+  const longitude = (x + .5) * 360 / width - 180;
+  return { latitude: +latitude.toFixed(7), longitude: +longitude.toFixed(7) };
+}
+
+// 앞 능선을 다시 고를 때 가림이 가장 컸던 칸을 후보로만 사용
+export function blockingCell(site) {
+  if (!(site.trace?.blocker > 0) || site.trace.state !== "가림") return;
+  const {lat,lon} = rayPosition(site,site.terrainAz * rad,site.trace.blocker / earth);
+  return cellCenter(...pixel(lat,lon,site.height.zoom), site.height.zoom);
+}
+
 const tileCache = new Map();
 const sources = { 5: "DEM5A", 10: "DEM10B" };
 const meters = word => word & 255 ? (word >> 8) / 10 : undefined;
 
 // ZIP별 캐시. 일반 조회와 시선 검사가 같은 RGB 바이트를 사용한다.
+// 영역과 일부만 겹쳐 배포 ZIP에서 제외된 칸. v1 원본의 유효한 표고는 덮지 않는다.
+export async function decodeFujiTile(bytes, col, row, signal) {
+  const rgb = await decodeTerrain(bytes, signal);
+  for (const run of boundaryCells[col + "/" + row] ?? []) {
+    let i = run[0] * 3;
+    for (let j=2; j<run.length; j++, i+=run[1]*3) {
+      if (rgb[i+2] !== 0) continue;
+      const dm = run[j] % 50000;
+      rgb[i] = dm >> 8;
+      rgb[i+1] = dm & 255;
+      rgb[i+2] = run[j] < 50000 ? 5 : 10;
+    }
+  }
+  return rgb;
+}
+
 async function packedTerrain(lat, lon, pack, signal) {
   const { zoom, tile_size: size } = pack.manifest.terrain;
   if (zoom !== 15 || size !== 256) throw new Error("Z15 표고 격자 형식 오류");
@@ -113,7 +144,9 @@ async function packedTerrain(lat, lon, pack, signal) {
       try {
         const bytes = await pack.readTerrain(key % 32768, Math.floor(key / 32768), signal);
         signal?.throwIfAborted();
-        if (bytes) rgb = await decodeTerrain(bytes, signal);
+        if (bytes) rgb = pack.manifest.version === "1.0.0"
+          ? await decodeFujiTile(bytes, key % 32768, Math.floor(key / 32768), signal)
+          : await decodeTerrain(bytes, signal);
         else issues.add("자료 구역 밖");
       } catch (error) {
         signal?.throwIfAborted();

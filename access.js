@@ -64,7 +64,7 @@ function onLine(a,b,p) {
     p.every((x,i) => x >= Math.min(a[i],b[i])-1e-10 && x <= Math.max(a[i],b[i])+1e-10);
 }
 
-function inside(ring,p) {
+export function inside(ring,p) {
   let hit = false;
   let a = ring.at(-1);
   for (const b of ring) {

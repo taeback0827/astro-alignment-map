@@ -106,7 +106,7 @@ export function atMinute() {
   return { x: x / 1e5, y: y / 1e5, az: az / 1e4, alt: alt / 1e4, r: r / 1e5, k };
 }
 
-async function expand(name, signal) {
+export async function expand(name, signal) {
   const response = await fetch("examples/fuji/" + name + ".bin", { signal });
   if (!response.ok) throw Error("지형 자료를 읽지 못했습니다.");
   const stream = response.body.pipeThrough(new DecompressionStream("gzip"));

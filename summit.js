@@ -1,7 +1,7 @@
-import { pixel, terrain } from "./alignment.js";
+import { cellCenter, pixel, terrain } from "./alignment.js";
 import { pointLabel } from "./points.js";
 
-const zoom = 15, width = 256 * 2 ** zoom;
+const zoom = 15;
 const size = 320;
 const [cx, cy] = pixel(35.3628, 138.7309, zoom);
 const left = cx - size / 2, top = cy - size / 2;
@@ -19,9 +19,7 @@ function locate(point) {
 // Z15 셀 중앙으로 역투영. 검봉 기준점과 직접 입력한 좌표는 그대로 사용
 export function summitPoint(x, y) {
   if (!Number.isInteger(x) || !Number.isInteger(y) || !inside(x, y)) return null;
-  const latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * (top + y + .5) / width))) * 180 / Math.PI;
-  const longitude = (left + x + .5) * 360 / width - 180;
-  return { latitude: +latitude.toFixed(7), longitude: +longitude.toFixed(7) };
+  return cellCenter(left+x,top+y,zoom);
 }
 
 export async function summitGrid(pack, signal) {

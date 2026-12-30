@@ -1,8 +1,10 @@
+import { loadGround, groundAt } from "./fuji-ground.js";
 import { addTerrain } from "./topography.js";
 import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, shootingTime, targetLabel } from "./alignment.mjs";
 import { planetDateError, planetDirection, planetFor } from "./planets.mjs";
 import { pointLabel } from "./points.js";
 import { shootingRecords } from "./shooting-records.js";
+import { inFuji } from "./fuji-search.js";
 import { accessAt, evidenceInput, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
@@ -80,6 +82,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
   disposeField?.();
   disposeField = null;
+  const fieldShot = viewState?.fieldShot === true;
   const selected = settings.options ? settings.options.points.filter(p => p.active) : [{ number: 1 }];
   if (!selected.length) throw new Error("계산할 전경을 체크하세요.");
   const minutes = localMinutes(settings.date,settings.timeZone);
@@ -99,7 +102,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     const label = pointLabel(point);
     try {
       const delft = inDelft(plan);
-      const model = createSearch(delft ? { ...plan, mode: "center" } : plan);
+      const model = createSearch(delft || fieldShot ? { ...plan, mode: "center" } : plan);
       return { plan, label, model, days:[forecastDay(model, plan, minutes)], delft,
         visible:true, style:styles[point.number-1] };
     } catch (error) {
@@ -916,6 +919,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
           : await terrain(lat,lon,{signal, pack:fujiData?.pack});
         if (signal.aborted) return;
         pending.tripod = delft && roof.mode === "ground" ? roof.tripod : 1.6;
+        const guide = fieldShot ? await loadGround(signal) : null;
         const sites = [];
         for (let i = 0; i < points.length; i += 11) {
           const row = points.slice(i,i+11);
@@ -927,6 +931,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
             if (height.sourceAt) for (const site of batch) alignment(terrainPlan,site,rows[index()].time);
           } while (await height.load?.());
           if (signal.aborted) return;
+          if (guide) for (const site of batch) site.mapGround = groundAt(guide,[site.lat,site.lon]);
           sites.push(...batch);
           progress(sites.length);
           if (sites.length < points.length) {
@@ -952,7 +957,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
         try { survey.relief = surveyRelief(L, map, survey.sites, survey.dem); }
         catch { surveyProgress.textContent += " · 등고선 배경을 그릴 수 없습니다."; }
       }
-      if (demo && !pin && survey.sites && survey.dem?.sourceAt) {
+      if ((demo || fieldShot) && !pin && survey.sites && survey.dem?.sourceAt) {
         const center = survey.sites[Math.floor(survey.sites.length / 2)];
         pick([center.lat, center.lon]);
       } else if (pin) pick(pin);
@@ -1015,8 +1020,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     const surfaceRule = el("surfaceRule");
     let pendingCheck = false;
     function showGuide() {
-      const nearFuji = plan.foreground === "mountain" && Math.abs(plan.latitude - 35.36) < .09 &&
-        Math.abs(plan.longitude - 138.73) < .11;
+      const nearFuji = plan.foreground === "mountain" && inFuji(plan.latitude,plan.longitude);
       el("fujiGuide").hidden = !nearFuji || !detail.visible;
       if (!nearFuji || !detail.visible) return;
       const checked = survey?.sites && !form.hidden;
@@ -1100,14 +1104,14 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
           if (delft || survey === null) return;
           surveyRule();
           clearSurvey();
-          if ((pendingCheck || demo) && fujiData.pack && !form.hidden) checkSelectedArea();
+          if ((pendingCheck || demo || fieldShot) && fujiData.pack && !form.hidden) checkSelectedArea();
           pendingCheck = false;
         }, ({lat, lon}) => useCenter([lat, lon]));
         fujiData.watch(dataProgress);
         fujiData.ready.then(() => {
           if (survey === null) return;
           surveyRule();
-          if (demo && fujiData.pack && !survey && !form.hidden) checkSelectedArea();
+          if ((demo || fieldShot) && fujiData.pack && !survey && !form.hidden) checkSelectedArea();
         });
       }
       if (!delft && !form.hidden && !areaSelected) return demo ? useCenter(demoCenter) : useView();
@@ -1406,7 +1410,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       plan = days.find(day => day.plan.date === plan.date).plan;
       fixed = undefined;
       pendingCheck = false;
-      surfaceRule.checked = demo;
+      surfaceRule.checked = demo || fieldShot;
       terrainPlan = { ...plan, ...terrainRule, dateDirection:direction, demSurface:false };
       estimate.setAttribute("aria-pressed",true);
       toggle.setAttribute("aria-expanded",false);
@@ -1484,7 +1488,10 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       map.setView(viewState.center, viewState.zoom, {animate:false});
       follow(viewState.follow);
     }
-    if (demo) {
+    if (fieldShot) {
+      toggle.click();
+      useCenter(viewState.pin);
+    } else if (demo) {
       toggle.click();
       map.setView(demoCenter, 14, {animate:false});
     }

@@ -1,0 +1,271 @@
+"""후지산에서 임의 전경을 찍고 같은 구도와 시간으로 이어가는 흐름."""
+import os
+import unittest
+from zipfile import ZipFile
+
+from playwright.sync_api import expect
+
+from tests.test_map import BrowserCase, READY_MS, ROOT
+
+
+class FujiDeskTests(BrowserCase):
+    def coordinates(self):
+        return self.page.evaluate("""() => ['latitude','longitude','elevationM'].map(
+          key => document.querySelector('#plan').elements[key].valueAsNumber)""")
+
+    def choose(self, pair):
+        if self.q("#fieldInput").is_hidden():
+            self.q("#fieldCoord").click()
+        self.q("#fieldPair").fill(pair)
+        self.q("#fieldPair").press("Enter")
+
+    def test_no_tiles_and_invalid_pick_keep_previous_point(self):
+        self.settings()
+        q = self.q
+        previous = self.coordinates()
+        self.choose("35,invalid")
+        expect(q("#fieldFeedback")).to_contain_text("위도")
+        self.choose("35.50,138.55")
+        expect(q("#fieldFeedback")).to_contain_text("범위 밖")
+        expect(q("#searchFuji")).to_be_disabled()
+        q("#cancelPoint").click()
+        self.choose("35.363,138.731")
+        expect(q("#fieldFeedback")).to_contain_text("ZIP")
+        self.assertEqual(self.coordinates(),previous)
+        expect(q("#forecast")).to_be_hidden()
+        q("#cancelPoint").click()
+        expect(q("#searchFuji")).to_be_enabled()
+        self.assertEqual(self.coordinates(),previous)
+
+    def test_frame_and_desk_navigation_at_large_text(self):
+        self.page.set_viewport_size({"width":320,"height":568})
+        self.settings()
+        q = self.q
+        self.page.evaluate("document.documentElement.style.fontSize='200%'")
+        q("#editor .night").click()
+        expect(q("#fieldMap .leaflet-map-pane")).to_have_css("filter","none")
+        expect(q("#fieldMap .fuji-terrain").first).to_be_attached(timeout=READY_MS)
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),320)
+        q("#toFrame").click()
+        expect(q("#frameBlock")).to_be_focused()
+        q("[data-mm='105']").click()
+        expect(q("[name=focalLengthMm]")).to_have_value("105")
+        q("#editor [data-jump='options']").click()
+        expect(q("#options")).to_be_focused()
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),320)
+
+    def pages(self):
+        archive = ZipFile(os.environ["FUJI_PACK_ZIP"])
+        self.addCleanup(archive.close)
+        self.downloads = []
+        html = (ROOT/"plan.html").read_text(encoding="utf-8").replace("</head>",
+            '<meta name="fuji-height" content="fuji-v1.0.0">'
+            '<meta name="fuji-pack" content="fuji-abcd-v1.0.0.zip"></head>')
+
+        def tile(route):
+            name = route.request.url.split("/fuji-v1.0.0/")[1]
+            route.fulfill(body=archive.read("terrain/15/"+name),content_type="image/png")
+
+        def download(route):
+            self.downloads.append(route.request.url)
+            route.fulfill(path=os.environ["FUJI_PACK_ZIP"],content_type="application/zip")
+
+        self.page.route("**/plan.html", lambda route: route.fulfill(body=html,content_type="text/html; charset=utf-8"))
+        self.page.route("**/fuji-v1.0.0/*/*.png",tile)
+        self.page.route("**/fuji-abcd-v1.0.0.zip",download)
+        self.settings()
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_arbitrary_desk_click_and_forecast(self):
+        self.pages()
+        q = self.q
+        standard = self.coordinates()
+        q("#fieldMap").click(position={"x":411,"y":294})
+        expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=READY_MS)
+        self.assertNotEqual(self.coordinates(),standard)
+        self.choose("35.375, 138.750")
+        expect(q("#fieldInput")).to_be_hidden()
+        self.assertEqual(self.coordinates(),[35.375,138.75,2717.6])
+        expect(q("#fieldSubject")).to_contain_text("DEM5A")
+        self.assertEqual(self.downloads,[])
+        q("#searchFuji").click()
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        self.assertEqual(len(self.downloads),1)
+        expect(q("#fieldMap .fieldSite.focus")).to_be_visible()
+        expect(q("#fieldMap .fieldSite")).to_have_count(q("#shotList button").count())
+        self.assertTrue(q("#fieldMap").evaluate("""el => {
+            const map = el.getBoundingClientRect();
+            return [...el.querySelectorAll(".fieldSite")].every(pin => {
+                const box = pin.getBoundingClientRect();
+                return box.left >= map.left && box.right <= map.right &&
+                    box.top >= map.top && box.bottom <= map.bottom;
+            });
+        }"""))
+        times = [s.split()[-1] for s in q("#shotList button").all_text_contents()]
+        self.assertEqual(sorted(times),times)
+        candidate = q("#shotList button").nth(2)
+        candidate.click()
+        expect(q("#shotTime")).to_contain_text("촬영지 3")
+        q("#shotForward").click()
+        expect(q("#shotTime")).to_contain_text("촬영지 4")
+        q("#shotBack").click()
+        expect(candidate).to_have_attribute("aria-pressed","true")
+        q("#fieldRay").click()
+        expect(q("#fieldMap .fieldTarget")).to_be_in_viewport()
+        chosen = candidate.inner_text().split()[-1]
+        expect(q("#previewMode")).to_contain_text(chosen)
+        expect(q("#shotDetail")).to_contain_text("출입 미확인")
+        expect(q("#shotDetail")).not_to_contain_text("수면·길 미확인")
+        self.page.set_viewport_size({"width":390,"height":844})
+        q("#toFrame").click()
+        expect(q("#frameSteps")).to_be_in_viewport()
+        q("#frameForward").click()
+        expect(q("#frameSite")).to_contain_text("촬영지 4 /")
+        expect(q("#previewMode")).to_contain_text(times[3])
+        q("#frameBack").click()
+        expect(candidate).to_have_attribute("aria-pressed","true")
+        q("#goCalculate").click()
+        expect(q("#fieldMap")).to_be_in_viewport()
+        self.page.set_viewport_size({"width":1440,"height":920})
+        previous = self.page.evaluate("localStorage.shootingPlan")
+        q("#openShot").click()
+        expect(q("#when")).to_have_text(chosen,timeout=READY_MS)
+        expect(q("#pinText")).to_contain_text("천체 건물 통과",timeout=45000)
+        q("#edit").click()
+        expect(candidate).to_have_attribute("aria-pressed","true")
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"),previous)
+        q("#fieldMap").click(position={"x":290,"y":211})
+        expect(q("#fieldApply")).to_have_text("새 전경으로 선택")
+        expect(q("#fieldPair")).not_to_have_value("35.375, 138.75")
+        q("#dismissPair").click()
+        expect(candidate).to_have_attribute("aria-pressed","true")
+        self.assertEqual(self.coordinates(),[35.375,138.75,2717.6])
+        q("[name=date]").fill("2027-02-21")
+        expect(q("#fieldShots")).to_be_hidden()
+        expect(q("#fieldMap .fieldSite")).to_have_count(0)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_crater_opt_in_and_restore(self):
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.pages()
+        q = self.q
+        self.choose("35.363,138.731")
+        expect(q("#fieldInput")).to_be_hidden()
+        original = self.coordinates()
+        self.assertEqual(original,[35.363,138.731,3537.4])
+        q("#toFrame").click()
+        q("#searchFuji").click()
+        expect(q("#tryRidge")).to_be_visible(timeout=60000)
+        expect(q("#fieldFeedback")).to_contain_text("가림")
+        self.assertEqual(self.coordinates(),original)
+        expect(q("#fieldShots")).to_be_hidden()
+        q("#tryRidge").click()
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        self.assertNotEqual(self.coordinates(),original)
+        q("#restoreRidge").click()
+        self.assertEqual(self.coordinates(),original)
+        expect(q("#fieldShots")).to_be_hidden()
+        expect(q("#fieldFeedback")).not_to_contain_text("가림")
+        self.assertEqual(len(self.downloads),1)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_late_response_and_manual_elevation(self):
+        self.pages()
+        q = self.q
+        pending = []
+        self.page.route("**/fuji-v1.0.0/*/*.png",lambda route: pending.append(route),times=1)
+        self.choose("35.35,138.72")
+        expect(q("#fieldFeedback")).to_contain_text("확인 중")
+        self.choose("35.375,138.75")
+        expect(q("#fieldInput")).to_be_hidden()
+        self.assertEqual(len(pending),1)
+        pending[0].fallback()
+        expect(q("#fieldLocation")).to_contain_text("2717.6")
+        q("[name=latitude]").fill("35.345")
+        q("[name=longitude]").fill("138.85")
+        q("[name=longitude]").press("Tab")
+        expect(q("[name=elevationM]")).to_have_value("880",timeout=READY_MS)
+        q("[name=elevationM]").fill("904")
+        expect(q("#fieldSubject")).to_contain_text("직접 입력")
+        self.assertEqual(self.coordinates(),[35.345,138.85,904])
+        self.assertEqual(self.downloads,[])
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_tile_error_retries_exact_point_from_archive(self):
+        self.pages()
+        q = self.q
+        original = self.coordinates()
+        self.page.route("**/fuji-v1.0.0/*/*.png",lambda route: route.abort())
+        self.choose("35.375,138.75")
+        expect(q("#fieldFeedback")).to_contain_text("표고를 읽지 못했습니다")
+        self.assertEqual(self.coordinates(),original)
+        expect(q("#searchFuji")).to_be_disabled()
+        q("#retryWithPack").click()
+        expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=45000)
+        self.assertEqual(self.coordinates(),[35.375,138.75,2717.6])
+        self.assertEqual(len(self.downloads),1)
+        expect(q("#pendingChoice")).to_be_hidden()
+        expect(q("#searchFuji")).to_be_enabled()
+        q("#searchFuji").click()
+        q("#stopFuji").click()
+        expect(q("#fieldFeedback")).to_contain_text("취소")
+        expect(q("#fieldShots")).to_be_hidden()
+        self.assertEqual(self.coordinates(),[35.375,138.75,2717.6])
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_network_error_offers_manual_file_without_stale_result(self):
+        self.pages()
+        q = self.q
+        original = self.coordinates()
+        self.page.route("**/fuji-abcd-v1.0.0.zip",lambda route: route.abort())
+        q("#searchFuji").click()
+        expect(q("#fieldFeedback")).to_contain_text("내려받지 못했습니다")
+        expect(q("#fieldBrowse")).to_be_visible()
+        expect(q("#fieldShots")).to_be_hidden()
+        self.assertEqual(self.coordinates(),original)
+        q("#fieldZip").set_input_files(os.environ["FUJI_PACK_ZIP"])
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        expect(q("#quickPack")).to_be_hidden()
+        self.assertEqual(self.coordinates(),original)
+
+    @unittest.skipUnless(os.getenv("FUJI_PAGES_DIST"), "정적 배포 파일 필요")
+    def test_fuji_pack_published_routes_and_height_tiles(self):
+        folder = os.environ["FUJI_PAGES_DIST"]
+        dist = ROOT / folder
+        self.assertEqual((dist/"index.html").read_bytes(),(dist/"plan.html").read_bytes())
+        with ZipFile(os.environ["FUJI_PACK_ZIP"]) as archive:
+            paths = [s.removeprefix("terrain/15/") for s in archive.namelist()
+                     if s.startswith("terrain/15/") and s.endswith(".png")]
+            self.assertGreater(len(paths),1000)
+            for name in paths:
+                self.assertEqual((dist/"fuji-v1.0.0"/name).stat().st_size,
+                                 archive.getinfo("terrain/15/"+name).file_size)
+        url = self.root + folder + "/"
+        q = self.q
+        downloads = []
+        self.page.on("request", lambda r: downloads.append(r.url) if r.url.endswith(".zip") else None)
+        self.page.goto(url)
+        expect(q("#fieldMap")).to_be_visible(timeout=READY_MS)
+        self.choose("35.4, 138.55")
+        expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=READY_MS)
+        self.assertEqual(self.coordinates(),[35.4,138.55,923.7])
+        self.choose("35.368984, 138.743182")
+        expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=READY_MS)
+        expect(q("#previewMode")).to_contain_text("모의 구도",timeout=READY_MS)
+        self.assertEqual(self.coordinates()[:2],[35.368984,138.743182])
+        self.assertEqual(downloads,[])
+        self.page.set_viewport_size({"width":390,"height":844})
+        q("#goCalculate").click()
+        expect(q("#fieldActions")).to_be_in_viewport()
+        expect(q("#forecast")).to_be_hidden()
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        q(".tryLake").click()
+        expect(self.page).to_have_url(url+"tanuki.html")
+        expect(q(".map-dot").first).to_be_visible(timeout=READY_MS)
+        self.page.goto(url+"?example=lake")
+        expect(self.page).to_have_url(url+"lake.html?example=lake")
+        self.map_ready()
+        self.page.goto(url+"plan.html")
+        expect(q("#fieldMap")).to_be_visible()
+        self.assertEqual(self.coordinates()[:2],[35.368984,138.743182])
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"),saved)

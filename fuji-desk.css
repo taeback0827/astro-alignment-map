@@ -1,0 +1,341 @@
+/* 전경과 구도가 같은 작업 공간을 공유한다. */
+main:has(> #editor:not([hidden])) {
+  width:100%;margin:0 auto 3rem;max-width:none;
+  --gutter:clamp(16px,2vw,48px);
+  --inner:max(var(--gutter), (100% - 1260px)/2);
+}
+#editor > :not(.site-header,.sectionNav,#plan) {margin-inline:var(--inner)}
+#editor .site-header {
+  padding:10px var(--gutter);display:flex;align-items:center;gap:8px 24px;
+  background:var(--panel);border-bottom:1px solid var(--rule);flex-wrap:wrap;
+}
+#editor .site-header h1 {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#editor .wordmark {
+  display:flex;align-items:center;gap:9px;margin-right:auto;text-decoration:none;
+  color:var(--accent);font-size:1.55rem;font-weight:810;letter-spacing:-.07em;
+}
+#editor .site-header nav {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:0}
+#editor .site-header nav a, #editor .site-header .night {
+  font-size:.94rem;font-weight:650;text-decoration:none;border-radius:8px;
+  padding:8px 12px;min-height:42px;box-sizing:border-box;
+}
+#editor .site-header nav a:is([aria-current],:hover) {background:var(--soft)}
+#editor .sectionNav {padding-inline:var(--gutter);margin:0;gap:5px}
+#editor #goCalculate {font-size:.91rem}
+#editor #plan {padding-inline:var(--inner);gap:20px}
+#plan #fieldDesk {
+  display:grid;grid-template-columns:clamp(420px,38%,740px) minmax(0,1fr);
+  grid-column:1/-1;margin-inline:calc(-1 * var(--inner));max-width:none;
+  width:100cqi;align-items:stretch;background:var(--panel);border-bottom:1px solid var(--rule);
+}
+#editor #fieldDesk #options {
+  display:flex;flex-direction:column;background:var(--panel);min-width:0;margin:0;
+  padding:0;border-radius:0;border-left:1px solid var(--rule);
+}
+#fieldDesk #fieldCanvas {
+  position:relative;isolation:isolate;flex:1 1 auto;min-height:max(400px,50svh);
+  background:#d6dece;color:#123a2a;font-size:1rem;
+}
+#fieldMap {
+  position:absolute;inset:0;font-family:inherit;background-color:#d6dece;
+  background-image:repeating-linear-gradient(-45deg,transparent 0 8px,rgba(55,96,68,.13) 8px 9px);
+}
+.night-mode #fieldMap {
+  background-color:#43564d;
+  background-image:repeating-linear-gradient(-45deg,transparent 0 8px,rgba(220,240,222,.1) 8px 9px);
+}
+#fieldMap:focus-visible {outline-offset:-3px}
+#fieldDesk #fieldMap .leaflet-control-attribution a {display:inline;min-height:auto;line-height:1.5}
+#fieldMap :is(.leaflet-control-scale-line,.leaflet-control-attribution) {font-size:.73rem}
+#fieldMap .leaflet-control-scale-line {white-space:nowrap}
+#fieldMap .leaflet-bottom {max-width:70%}
+#fieldMap .leaflet-left {max-width:28%}
+#fieldCanvas :is(.fieldBar,.mapKeys,.fieldTools) {
+  position:absolute;z-index:600;display:flex;align-items:center;
+}
+#fieldCanvas :is(.fieldBar,.mapKeys,.fieldTools > *) {
+  box-shadow:0 2px 12px #142d2424;border-radius:10px;background:#fbfcf7;
+}
+#fieldCanvas .fieldBar {top:18px;left:18px;flex-wrap:wrap;max-width:calc(100% - 112px)}
+#fieldCanvas #optionsTitle {font-size:1rem;letter-spacing:-.025em;padding:8px 14px;margin:0;color:#173728}
+#fieldCanvas .mapKeys {top:18px;right:18px;flex-direction:column;width:44px}
+#fieldDesk #fieldCanvas button:not(.leaflet-marker-icon) {
+  min-width:44px;font-size:.89rem;font-weight:680;padding:7px 12px;margin:0;
+  border:0;color:#12583e;background:#fbfcf7;border-radius:9px;
+}
+#fieldDesk #fieldCanvas button:enabled:hover {background:#e0ede1}
+#fieldDesk #fieldCanvas .mapKeys button {font-size:min(1.35rem,34px);padding:0;line-height:1;width:100%}
+#fieldDesk #fieldCanvas .mapKeys button + button {border-top:1px solid #c8d4c8}
+#fieldDesk #fieldCanvas .fieldBar button {border-left:1px solid #c8d4c8;border-radius:0}
+#fieldDesk #fieldCanvas .fieldBar button:last-child {border-radius:0 10px 10px 0}
+#fieldCanvas .fieldTools {inset:auto 18px max(36px,1.8rem);gap:10px;pointer-events:none}
+#fieldCanvas .fieldTools button {pointer-events:auto}
+#fieldCanvas #fieldRay {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#fieldCanvas #fieldRay svg {flex:none}
+#fieldCanvas #pickHelp {box-sizing:border-box;padding:10px 14px;font-weight:620;font-size:.92rem;text-wrap:pretty}
+#fieldDesk #fieldCanvas #fieldCoord {margin-left:auto;flex:none}
+#fieldInfo #fieldInput {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-block:4px 10px}
+#fieldInfo #fieldInput label {font-size:.9rem;color:var(--muted);margin:0}
+#fieldInfo #fieldPair {
+  box-sizing:border-box;flex:1 1 15rem;font:550 .98rem/1.4 ShotFont,sans-serif;
+  min-width:0;min-height:44px;max-width:100%;field-sizing:content;resize:vertical;
+  margin:0;padding:10px;color:var(--ink-text);background:var(--panel);border:1px solid var(--edge);border-radius:8px;
+}
+#fieldDesk #fieldInfo #fieldApply {margin-left:auto}
+#fieldMap :is(.regionName,.peakName) {
+  color:#152e20;font-size:.92rem;text-align:center;font-weight:760;line-height:1.5;pointer-events:none;
+  text-shadow:-1px 1px 1px #fffaee,1px -1px 1px #fffaee,1px 1px 1px #fffaee,-1px -1px 1px #fffaee;
+  border:none;background:transparent;box-shadow:none;
+}
+#fieldMap .peakName::before {display:none}
+#fieldMap .fieldTarget {display:grid;place-items:center;pointer-events:none}
+.fieldTarget i {width:16px;height:16px;transform:rotate(45deg);background:#07533a;border:3px solid white;box-shadow:0 2px 10px #18261fb3}
+.fieldTarget.pending i {background:#9b3f10}
+.fieldTarget span, .fieldSite span {
+  position:absolute;white-space:nowrap;border-radius:7px;padding:6px 10px;
+  background:#123526;color:white;font-size:.9rem;font-weight:700;line-height:1.2;
+}
+.fieldTarget span {left:34px}
+.fieldTarget.edge {visibility:hidden}
+.fieldTarget.flip span {left:auto;right:34px}
+.fieldSite {display:grid;place-items:center}
+.fieldSite b {
+  display:grid;place-items:center;box-sizing:border-box;
+  width:24px;height:24px;border-radius:50%;border:2px solid #115639;
+  background:#fcfff7;color:#115639;font-size:.9rem;font-weight:750;box-shadow:0 2px 6px #172f204d;
+}
+.fieldSite.compact b {width:16px;height:16px;font-size:0}
+.fieldSite span {bottom:31px;color:#123526;background:#fbfcf7;box-shadow:0 2px 10px #0003}
+.fieldSite.focus span, .fieldSite.focus b {background:#085539;color:white;border-color:white}
+.fieldSite.focus b {outline:6px solid #13493555}
+#fieldInfo {padding:12px var(--gutter) 15px;font-variant-numeric:tabular-nums;line-height:1.55}
+#fieldInfo .locationReadout, #fieldDesk .fieldMeta {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 10px}
+#fieldSubject {display:block;font-weight:690;letter-spacing:-.02em}
+#fieldLocation {display:block;font-size:.94rem;color:var(--muted)}
+#fieldIntro, #ridgeReason {font-size:.88rem;color:var(--muted)}
+#fieldFeedback:not(:empty) + #fieldIntro, #fieldDesk #toFrame {display:none}
+#fieldDesk #fieldInfo .locateActions {display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+#fieldDesk #fieldInfo #toFrame {font-size:.9rem;padding:6px 10px}
+#fieldInfo #ridgeSuggestion {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+#fieldInfo #tryRidge {font-size:.9rem;padding:6px 10px}
+#fieldFeedback:not(:empty),#fieldIntro {margin-top:5px}
+#editor .site-header :is(.newField,.tryLake) {font-size:.9rem;font-weight:660;text-underline-offset:4px}
+#editor .site-header .newField {padding:9px 13px;background:var(--soft);text-decoration:none}
+#fieldDesk #fieldShots {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.shotStrip,#shotTime,#shotDetail {width:100%;min-width:0}
+#fieldShots .shotStrip {display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:5px}
+#fieldInfo #fieldShots .shotStrip :is(#shotBack,#shotForward) {font-size:1.5rem;line-height:1;padding:4px}
+#fieldInfo #fieldShots .shotStrip button:disabled {opacity:.42}
+#fieldDesk #fieldInfo #pointList input {background:transparent;border:none;padding:0}
+#shotTime {font-size:1.04rem;color:var(--accent);font-weight:700}
+#editor #plan #fieldShots #openShot {background:var(--accent);color:var(--panel);border-color:var(--accent)}
+#fieldFeedback, #shotDetail {font-size:.9rem;color:var(--muted)}
+#fieldFeedback.error {color:var(--error)}
+#fieldInfo #pointList {gap:8px;margin-bottom:5px}
+#fieldInfo:has(#fieldShots:not([hidden])) #pointList, #fieldInfo:has(#fieldShots[hidden]) :is(#fieldSubject,#fieldLocation span) {display:none}
+#fieldInfo #pointList input {width:44px;height:44px;flex-shrink:0;accent-color:var(--accent);appearance:none;display:grid;place-items:center}
+#fieldInfo #pointList input::before {content:"";border:1.5px solid var(--muted);width:23px;height:23px;border-radius:6px;display:grid;place-content:center}
+#fieldInfo #pointList input:checked::before {content:"✓";font-weight:bold;background:var(--accent);border-color:var(--accent);color:var(--panel)}
+@media (forced-colors:active) {
+  #fieldInfo #pointList input {appearance:auto}
+  #fieldInfo #pointList input::before {display:none}
+}
+#fieldInfo #pointList label {display:flex;align-items:center;justify-content:center;min-width:40px;min-height:44px}
+#fieldInfo #pointList button {font-size:.95rem;padding:7px 12px;border-radius:8px}
+#fieldInfo #pointList small {margin:0}
+#fieldInfo #pointList > :only-child small {display:inline-block;margin-left:.65em}
+#fieldDesk #frame.moonPhoto #marker {
+  box-sizing:border-box;background:transparent;border:1.5px solid #fff;
+  width:clamp(16px,calc(var(--moon-size) + 6px),100%);height:auto;aspect-ratio:1;
+  box-shadow:0 0 3px #14251999;
+}
+#fieldInfo #pointList button[aria-pressed=false] {color:var(--ink-text)}
+#fieldInfo :is(#pendingChoice,#fieldShots) button {font-size:.935rem;padding:8px 12px}
+#shotList {min-width:0;display:flex;position:relative;gap:6px;overflow:auto;scrollbar-width:thin;padding-block:7px}
+#fieldInfo #fieldShots #shotList button {
+  font-size:inherit;flex:0 0 var(--shot-width,7rem);box-sizing:border-box;padding:6px 2px;
+  font-variant-numeric:tabular-nums;scroll-snap-align:start;overflow-wrap:anywhere;
+}
+#shotList {scroll-snap-type:x proximity}
+#fieldDesk #fieldActions {scroll-margin-block:35vh}
+#editor #plan #fieldInfo #pointList button[aria-pressed]::before {content:none}
+#fieldShots #shotDetail {margin-bottom:7px}
+#fieldShots #openShot {color:var(--panel);background:var(--accent);border:1px solid var(--accent)}
+#editor #fieldDesk [hidden] {display:none}
+#editor #plan #fieldDesk {margin-inline:calc(-1 * max(var(--gutter), (100cqi - 1260px)/2))}
+#editor #fieldDesk #frameBlock {
+  grid-column:1;grid-row:1;min-width:0;border-radius:0;
+  padding:clamp(14px,1.7vw,38px) var(--gutter);align-self:center;
+}
+#frameBlock .frameHead {display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
+#plan #frameBlock h2 {font-size:1.32rem;font-weight:740;letter-spacing:-.04em}
+#frameBlock .fieldLenses {display:flex;padding:3px;gap:2px;border-radius:9px;background:var(--page);flex-wrap:wrap}
+#fieldDesk #frameBlock .fieldLenses button {
+  font-size:.94rem;line-height:1.3;min-height:37px;padding:6px 10px;
+  border:none;background:transparent;color:var(--muted);border-radius:7px;
+}
+#fieldDesk #frameBlock .fieldLenses button:is(:hover,[aria-pressed=true]) {background:var(--soft);color:var(--accent)}
+#fieldDesk #frameBlock .fieldLenses small {font-size:.74em;white-space:nowrap}
+#fieldDesk .fieldWhen {display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,1fr);gap:12px;margin:12px 0 16px}
+#plan #fieldDesk .fieldWhen label {font-size:.9rem;color:var(--muted)}
+#fieldDesk .fieldWhen label :is(input,select) {
+  width:100%;margin-top:4px;padding:7px 10px;color:var(--ink-text);font-size:1rem;
+  font-weight:570;min-width:0;border-radius:8px;background:var(--panel);border:1px solid var(--edge);
+}
+#frameBlock #previewMode {
+  position:absolute;bottom:10px;left:10px;pointer-events:none;padding:3px 8px;
+  color:#fff;background:#11241fd1;font-size:.78rem;font-weight:600;border-radius:5px;
+}
+#plan #frameBlock #arrangement {font-size:1rem;color:var(--ink-text);margin:3px 0 10px}
+#frameBlock #frame {border-radius:9px}
+#frameBlock #frameKey {font-size:.85rem;color:var(--muted);margin-top:9px;gap:2px 14px}
+#plan #frameBlock #frameHint {font-size:.89rem;color:var(--muted);margin:4px 0 9px}
+#plan #frameBlock .tools {display:flex;align-items:stretch;flex-wrap:wrap;gap:6px;margin:9px 0 0}
+#plan #frameBlock .tools button {
+  flex:1 1 auto;font-weight:650;padding:6px 8px;border-radius:8px;
+  font-size:.9rem;line-height:1.35;color:var(--ink-text);border:1px solid var(--rule);
+  background:color-mix(in srgb,var(--soft) 45%,var(--panel));text-wrap:balance;
+}
+#editor #plan #frameBlock .tools button:is(:hover,[aria-pressed=true]),
+#fieldInfo :is(#shotList,#pointList) button[aria-pressed=true] {
+  font-weight:690;background:var(--soft);color:var(--accent);border:1px solid var(--edge);
+}
+#fieldDesk .fieldMeta {font-size:.86rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#fieldDesk #frameBlock #adjustFrame, #fieldDesk #fieldInfo #fieldLocate {
+  font-size:.9rem;color:var(--accent);background:none;border:none;
+  padding:6px 0;text-decoration:underline;text-underline-offset:4px;
+}
+#fieldDesk #fieldActions {display:flex;flex-wrap:wrap;gap:6px}
+#fieldDesk #searchFuji {flex:auto;min-height:51px;border-radius:9px;font-weight:720;letter-spacing:-.015em}
+#plan #fieldActions #searchHelp {margin:0;font-size:.85rem;width:100%;color:var(--muted)}
+#fieldDesk #quickPack {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+#fieldDesk #quickPack :is(a,button) {display:flex;align-items:center;font-size:.9rem}
+#plan > .pointOptions {grid-column:1/-1}
+#plan .pointOptions .tools {margin:0}
+#plan .pointOptions p {font-size:.92rem;margin:6px 0;color:var(--muted)}
+#plan .pointOptions h2 {font-size:1.125rem;margin:0 auto 0 0}
+#editor #plan :is(#settingsBlock,#precisionBlock) {min-width:0}
+#editor #tryFuji {margin:30px var(--inner)}
+@media (max-width:900px) {
+  #editor #plan #fieldDesk {grid-template-columns:minmax(0,1fr)}
+  #editor #fieldDesk #options {border:0}
+  #editor #fieldDesk #frameBlock {grid-row:2;grid-column:1;padding-top:18px;border-top:1px solid var(--rule)}
+  #fieldDesk #fieldCanvas {min-height:max(315px,16rem,min(44svh,520px))}
+  #fieldDesk #fieldInfo {padding-block:6px 12px}
+  #editor .site-header {gap:4px 10px}
+  #fieldDesk #fieldInfo #toFrame {display:inline-flex;align-items:center}
+  #fieldInfo #fieldIntro {display:none}
+  #fieldDesk #fieldInfo {padding-bottom:5px}
+  #fieldInfo .locateActions {margin-left:auto}
+  #editor .site-header .tryLake {order:3}
+  #editor .site-header nav {flex:1 0 auto;max-width:100%}
+  #editor .site-header nav {gap:4px;order:2;width:auto;justify-content:flex-start;border:0;margin:0}
+  #editor .site-header nav a {padding:5px 5px;min-height:37px;font-size:.88rem}
+  #editor .wordmark {font-size:1.35rem}
+  #editor .wordmark svg {width:28px;height:28px}
+}
+@media (max-width:600px) {
+  #editor .sectionNav {padding-inline:6px;gap:0}
+  #editor #goCalculate {font-size:.83rem;padding:5px 8px}
+  #editor #planNav span {display:none}
+  #fieldCanvas .mapKeys {top:10px;right:10px}
+  #fieldCanvas .fieldBar {top:10px;left:10px;max-width:calc(100% - 78px)}
+  #fieldCanvas #optionsTitle {font-size:.92rem;padding:6px 10px}
+  #fieldDesk #fieldCanvas button:not(.leaflet-marker-icon) {padding-inline:9px}
+  #fieldCanvas .fieldTools {inset:auto 10px max(40px,2rem)}
+  #fieldCanvas #pickHelp {font-size:.82rem;padding:8px}
+  #fieldInfo #fieldInput label {width:100%}
+  #fieldLocation {font-size:.89rem}
+  #editor .site-header .tryLake {font-size:.81rem}
+  #editor .site-header nav a {font-size:.82rem}
+  #fieldInfo #pointList button {padding:6px 10px}
+  #fieldInfo #pointList small {font-size:.84rem}
+  #fieldDesk .fieldWhen {grid-template-columns:minmax(0,1fr) minmax(153px,1.1fr);gap:8px}
+  #fieldDesk .fieldWhen label :is(input,select) {padding:6px;font-size:.96rem}
+  #plan #frameBlock h2 {font-size:1.14rem}
+  #fieldDesk #frameBlock .fieldLenses button {padding-inline:7px;font-size:.86rem}
+}
+@media (max-width:380px) {
+  #fieldDesk .fieldWhen {display:flex;flex-wrap:wrap}
+  #fieldDesk .fieldWhen label {flex:1 1 130px}
+  #fieldDesk .fieldWhen label:last-child {flex-basis:151px}
+  #editor .site-header nav a {padding-inline:4px}
+  #editor .site-header nav {gap:0}
+  #editor .site-header .tryLake {font-size:.79rem}
+  #editor .site-header :is(.newField,.night) {padding-inline:8px}
+}
+@media (max-width:25rem) {
+  #fieldDesk #fieldCanvas {min-height:max(340px,16rem)}
+}
+@media (min-width:901px) {
+  #fieldDesk .fieldWhen label {
+    display:flex;align-items:center;gap:9px;
+  }
+  #fieldDesk .fieldWhen label :is(input,select) {flex:1;margin:0;padding-inline:8px}
+  #fieldDesk .fieldWhen {grid-template-columns:minmax(0,1fr) minmax(204px,1.06fr)}
+  #fieldDesk #frameKey {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #fieldDesk #frameBlock #frameHint {margin-block:10px}
+}
+@media (min-width:901px) and (max-height:920px) {
+  #editor .site-header {padding-block:6px}
+  #editor #fieldDesk #frameBlock {padding-block:16px}
+  #fieldDesk .fieldWhen {margin-block:10px}
+  #editor #plan #frameBlock #arrangement {margin-block:3px 8px}
+  #editor #plan #frameBlock .tools button {padding-inline:5px;min-height:42px}
+  #fieldDesk #frameBlock #adjustFrame {min-height:37px}
+  #fieldDesk #searchFuji {min-height:46px}
+  #editor #plan #fieldDesk #fieldCanvas {min-height:47svh}
+}
+@media (min-width:901px) and (max-height:795px) {
+  #editor #fieldDesk #frameBlock {padding-block:11px}
+  #plan #frameBlock .frameHead h2 {font-size:1.17rem}
+  #fieldDesk .fieldWhen {margin-block:6px}
+  #fieldDesk #frameBlock #frameHint {margin-block:5px 0;font-size:.86rem}
+  #plan #frameBlock .tools {margin-top:6px}
+  #fieldDesk #frameBlock .fieldWhen :is(input,select) {min-height:38px}
+}
+@media (max-width:600px) {
+  #fieldDesk #fieldInfo .locateActions {width:100%;justify-content:space-between;margin:4px 0}
+  #fieldDesk #fieldInfo #toFrame {margin-left:auto}
+  #fieldInfo #fieldShots button {flex:1 1 auto}
+  #fieldInfo #shotList {font-size:.88rem}
+  #fieldDesk #fieldInfo:has(#fieldShots:not([hidden])) #fieldLocate {display:none}
+  #fieldDesk #fieldInfo:has(#fieldShots:not([hidden])) .locateActions {width:auto}
+  #fieldDesk #fieldInfo #fieldFeedback {font-size:.86rem}
+}
+#fieldDesk .frameGuide {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 8px;margin:4px 0}
+#editor #plan #frameBlock .frameGuide #frameHint {margin:3px 0;line-height:1.4}
+#fieldDesk #mockSide {display:flex;font-size:.85rem;color:var(--muted);align-items:center;gap:3px}
+#plan #fieldDesk #viewSide {width:auto;min-height:39px;max-width:100%;padding:4px 0;border:0;color:var(--accent);background:var(--panel);font:650 .88rem/1.4 ShotFont,sans-serif;margin:0}
+#editor #plan #frameBlock .tools {margin-top:3px}
+#editor .site-header .newField {border-radius:8px}
+#editor #fieldDesk #restoreRidge {font-size:.85rem;padding:4px 8px;margin:5px 0}
+@media (min-width:901px) {
+  #plan #fieldDesk {min-height:calc(100svh - 115px)}
+  #editor #fieldInfo:has(#fieldShots:not([hidden])) #restoreRidge {margin-right:6px}
+}
+@media (max-width:465px) {
+  #fieldDesk .frameGuide {gap:3px}
+  #plan #fieldDesk .frameGuide #mockSide {margin-left:auto}
+}
+
+#editor #plan #calculate.secondary, #editor #fieldDesk.fileOnly #searchFuji:not(:disabled) {
+  color:var(--accent);background:var(--soft);border:1px solid var(--edge);
+}
+.night-mode #fieldDesk #fieldCanvas :is(.fieldBar,.mapKeys),
+.night-mode #fieldDesk #fieldCanvas button:not(.leaflet-marker-icon) {
+  color:var(--ink-text);background:var(--panel);border-color:var(--rule)
+}
+.night-mode #fieldDesk #fieldCanvas button:not(.leaflet-marker-icon):hover {background:var(--soft)}
+.night-mode #fieldDesk #optionsTitle {color:var(--ink-text)}
+#shotDetail,#shotTime,#fieldLocation {text-wrap:pretty}
+#frameSteps {display:none}
+@media (max-width:900px) {
+  #fieldDesk:has(#fieldShots:not([hidden])) #frameSteps {
+    display:flex;align-items:center;justify-content:space-between;gap:5px;width:100%;margin-block:4px;
+  }
+  #frameSteps output {text-align:center;font-size:.92rem;font-weight:700;color:var(--accent)}
+  #editor #frameBlock #frameSteps button {min-width:44px;padding:6px;font-size:1.4rem;line-height:1}
+}

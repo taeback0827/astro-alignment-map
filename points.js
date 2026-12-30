@@ -1,3 +1,4 @@
+import { targets } from "./studio-plan.js";
 import { placePicker } from "./place.js";
 
 const el = id => document.getElementById(id);
@@ -8,7 +9,16 @@ export function pointLabel(point) {
   return `${numbers[point.number - 1]} ${point.name || "전경"}`;
 }
 
-export function editPoints(form, saved, update) {
+function updateName(point, next) {
+  if (next.foreground !== "mountain" || next.shape || !point) return;
+  const known = p => targets.find(t => t.latitude === p.latitude && t.longitude === p.longitude);
+  if (point.name && point.name !== known(point)?.name &&
+      !["후지산 남동 능선","후지산 선택점","후지산 검봉"].includes(point.name)) return;
+  if (next.source?.startsWith("후지산 DEM")) point.name = known(next)?.name ?? "후지산 선택점";
+  else if (point.latitude !== next.latitude || point.longitude !== next.longitude) point.name = "";
+}
+
+export function editPoints(form, saved, update, getPack) {
   const fields = form.elements;
   const values = () => Object.fromEntries(keys.map(key =>
     [key, key === "foreground" ? fields[key].value : fields[key].valueAsNumber]));
@@ -103,13 +113,20 @@ export function editPoints(form, saved, update) {
   el("options").hidden = false;
   function setPoint(values) {
     remember();
-    const point = current();
+    let point = current();
+    if (!point) {
+      if (state.points.length || state.nextId === Number.MAX_SAFE_INTEGER) return;
+      point = {id:state.nextId++, number:1, active:true, name:""};
+      state.points.push(point);
+      state.editing = point.id;
+    }
     delete point.roof;
     delete point.shape;
+    updateName(point, values);
     Object.assign(point, values, { manual: true });
     refresh();
   }
-  placePicker(current, values => setPoint({ ...values, source: "지도에서 지정" }));
+  placePicker(current, values => setPoint({ source: "지도에서 지정", ...values }), getPack);
   el("searchMode").onchange = event => {
     if (!validPoint()) {
       event.target.value = state.mode;
@@ -179,6 +196,7 @@ export function editPoints(form, saved, update) {
       if (roof) point.roof = roof;
       else delete point.roof;
       point.source = roof ? `3DBAG ${roof.id} ${roof.kind}` : "직접 입력";
+      updateName(point, next);
       Object.assign(point, next, { manual: true });
       render();
     },
