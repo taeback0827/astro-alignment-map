@@ -220,7 +220,6 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     !location.pathname.endsWith("/plan.html")) {
   location.replace("lake.html" + location.search + location.hash);
 } else if (form) {
-  setupWorkspace();
   const library = setupLibrary();
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));
@@ -367,6 +366,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   const equipment = setupEquipment(form, saved, update);
   const tolerances = toleranceEditor(form, saved);
   const points = editPoints(form, saved, update, () => fujiData?.pack);
+  setupWorkspace();
   // 정상부 선택기와 시간별 촬영지에서 같은 ZIP과 불러오기 상태를 공유
   let fujiData;
   function useFujiData(change, move) {

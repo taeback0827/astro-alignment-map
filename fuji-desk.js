@@ -271,6 +271,9 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       file.click();
       return;
     }
+    // 자료를 받는 사이 보관함이나 장비로 이동했다면 결과가 초점을 빼앗지 않는다.
+    const trigger = document.activeElement;
+    const follow = () => document.activeElement === document.body || document.activeElement === trigger;
     clearShots();
     const request = task = new AbortController();
     const { signal } = request;
@@ -308,11 +311,11 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       signal.throwIfAborted();
       showResult(answer);
       const area = el("options").getBoundingClientRect();
-      if (area.top < -100 || area.top >= innerHeight) jumpTo("options");
+      if (follow() && (area.top < -100 || area.top >= innerHeight)) jumpTo("options");
     } catch (error) {
       if (!signal.aborted) {
         indicate(error.message || "계산하지 못했습니다. 자료와 조건을 확인하세요.", true);
-        if (el("options").getBoundingClientRect().bottom < 110) jumpTo("options");
+        if (follow() && el("options").getBoundingClientRect().bottom < 110) jumpTo("options");
       }
     } finally {
       if (task === request) {

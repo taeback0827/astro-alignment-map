@@ -42,6 +42,7 @@ class FujiDeskTests(BrowserCase):
         self.page.set_viewport_size({"width":320,"height":568})
         self.settings()
         q = self.q
+        expect(q('#planNav [data-jump="options"]')).to_have_attribute("aria-current","location")
         self.page.evaluate("document.documentElement.style.fontSize='200%'")
         q("#editor .night").click()
         expect(q("#fieldMap .leaflet-map-pane")).to_have_css("filter","none")
@@ -144,6 +145,25 @@ class FujiDeskTests(BrowserCase):
         q("[name=date]").fill("2027-02-21")
         expect(q("#fieldShots")).to_be_hidden()
         expect(q("#fieldMap .fieldSite")).to_have_count(0)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_search_preserves_library_focus(self):
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.pages()
+        q = self.q
+        pending = []
+        self.page.route("**/fuji-abcd-v1.0.0.zip",lambda route: pending.append(route))
+        with self.page.expect_request("**/fuji-abcd-v1.0.0.zip"):
+            q("#searchFuji").click()
+        q('#planNav [data-jump="savedBoard"]').click()
+        expect(q("#savedBoard")).to_be_focused()
+        pending[0].fulfill(path=os.environ["FUJI_PACK_ZIP"],content_type="application/zip")
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        expect(q("#savedBoard")).to_be_focused()
+        expect(q("#savedBoard")).to_be_in_viewport()
+        q("#goCalculate").click()
+        expect(q("#options")).to_be_focused()
+        expect(q("#fieldMap")).to_be_in_viewport()
 
     @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
     def test_fuji_pack_drag_preserves_frame_after_results(self):
