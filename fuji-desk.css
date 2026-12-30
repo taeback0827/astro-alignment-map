@@ -121,7 +121,26 @@ main:has(> #editor:not([hidden])) {
 #fieldDesk #fieldInfo .locateActions {display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 #fieldDesk #fieldInfo #toFrame {font-size:.9rem;padding:6px 10px}
 #fieldInfo #ridgeSuggestion {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-#fieldInfo #tryRidge {font-size:.9rem;padding:6px 10px}
+#fieldInfo #tryRidge, #fieldInfo #otherDay, #fieldInfo #restoreDay {font-size:.9rem;padding:6px 10px}
+#fieldInfo #exclusions {margin:3px 0 0;padding:0;border:0;background:transparent;font-size:.88rem;color:var(--muted)}
+#fieldInfo #exclusions summary {
+  min-height:44px;line-height:1.5;cursor:pointer;color:var(--accent);font-weight:640;padding:11px 0;
+}
+#fieldInfo #exclusionReasons, #fieldInfo #sightExample {margin-bottom:6px;text-wrap:pretty}
+#fieldInfo .daySearch {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:5px}
+#dayStatus {color:var(--muted);font-size:.88rem}
+#editor #plan #emptyShots #otherDay {background:var(--accent);border-color:var(--accent);color:var(--panel)}
+#fieldMap.explaining ~ .fieldTools #pickHelp {display:flex;gap:4px 12px;flex-wrap:wrap}
+#pickHelp span {display:flex;align-items:center;gap:6px;white-space:nowrap}
+#pickHelp span::before {content:"";width:10px;height:10px;border-radius:50%;background:#48260f;outline:1px solid white}
+#pickHelp span+span::before {border-radius:1px;background:#ffb449;transform:rotate(45deg);outline:1px solid #512508}
+#fieldInfo #restoreDay {margin-block:5px}
+#fieldMap .sightBlock, #fieldMap .sightCamera {background:transparent;border:none;pointer-events:none}
+#fieldMap .sightCamera::after, #fieldMap .sightBlock::after {
+  content:"";display:block;width:14px;height:14px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #512508;
+  background:#48260f;box-sizing:border-box;
+}
+#fieldMap .sightBlock::after {background:#ffb449;border-radius:2px;transform:rotate(45deg)}
 #fieldFeedback:not(:empty),#fieldIntro {margin-top:5px}
 #editor .site-header :is(.newField,.tryLake) {font-size:.9rem;font-weight:660;text-underline-offset:4px}
 #editor .site-header .newField {padding:9px 13px;background:var(--soft);text-decoration:none}

@@ -2,7 +2,7 @@ import { accessAt } from "./access.js";
 import { loadGround, roadLabel } from "./fuji-ground.js";
 import { framing } from "./alignment.mjs";
 import { readFujiPoint, hasPointTiles } from "./fuji-point.js";
-import { findFujiShots, inFuji, shotWindow } from "./fuji-search.js";
+import { findFujiShots, inFuji, nextFujiDay, shotWindow } from "./fuji-search.js";
 import { fujiRelease } from "./fuji-pack.js";
 import { deskMap } from "./fuji-desk-map.js";
 import { prepareSketch } from "./fuji-scene.js";
@@ -19,15 +19,23 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
   const info = el("fieldLocation"), panel = el("fieldShots");
   const data = useFujiData();
   let pointRequest, task, waiting, lastPoint, matches = [], chosen, currentKey, alternative, original;
-  let rows, rangeRequest;
+  const empty = el("emptyShots"), exclusions = el("exclusions");
+  const otherDay = el("otherDay"), dayStatus = el("dayStatus"), restoreDay = el("restoreDay");
+  let rows, rangeRequest, example, suggestion, afterDate, previousDay;
   const map = deskMap(pickPoint, chooseShot);
   function clearShots() {
     rangeRequest?.abort();
     rows = null;
+    if (example) map.showBlock(null);
+    example = suggestion = afterDate = null;
+    exclusions.open = false;
+    empty.hidden = true;
+    dayStatus.textContent = "";
     if (matches.length) {
       map.showShots([],0);
       map.center();
       el("shotList").replaceChildren();
+      el("shotTime").textContent = el("shotDetail").textContent = el("frameSite").textContent = "";
       matches = [];
       chosen = undefined;
       draw();
@@ -48,8 +56,9 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     const available = !fileOnly && isFuji && !advanced;
     el("fieldDesk").classList.toggle("fileOnly", !available);
     el("calculate").classList.toggle("secondary", !!available);
-    quick.dataset.fuji = available ? (panel.hidden && !waiting ? "fieldActions" : "options") : "";
-    quick.textContent = available ? (waiting ? "전경 확인" : panel.hidden ? "촬영지 찾기" : "후보 보기") : "추정 지도";
+    quick.dataset.fuji = available ? (empty.hidden && panel.hidden && !waiting ? "fieldActions" : "options") : "";
+    quick.textContent = available ? (waiting ? "전경 확인" : !empty.hidden ? "검사 결과" :
+      panel.hidden ? "촬영지 찾기" : "후보 보기") : "추정 지도";
     el("calculate").textContent = available ? "카메라 해발을 고정한 추정 지도" : "시간별 촬영지 계산";
     const needs = !ready && !local && data.available !== "cached";
     const preview = plan && framing(plan).project(plan.offsetXDeg,plan.offsetYDeg);
@@ -69,6 +78,13 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     el("fieldBrowse").disabled = !!((failed && !inRange) || pointRequest || task || data.busy);
     search.disabled = !!(failed || waiting || pointRequest || task || data.busy);
     stop.hidden = !task;
+    otherDay.disabled = !task && search.disabled;
+    el("tryRidge").disabled = search.disabled;
+    restoreDay.hidden = !previousDay || !!task || !!waiting;
+    if (previousDay) restoreDay.textContent = "원래 날짜로 복귀 · " + previousDay.date;
+    if (!empty.hidden) otherDay.textContent = task ? "날짜 검색 취소" :
+      suggestion ? suggestion.date + " 촬영지 " + suggestion.count + "곳 보기" :
+      afterDate ? "다음 7일 더 찾기" : "이 전경으로 다음 7일 찾기";
     el("fieldDesk").setAttribute("aria-busy", !!(task || pointRequest));
     search.textContent = task ? "검사 중…" : fileOnly ? "ZIP 불러와 촬영지 찾기" :
       needs ? "촬영지 찾기 · 62.3 MB 받기" : "후지산 촬영지 찾기";
@@ -114,10 +130,11 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     clearShots();
     const point = points.current;
     const plan = current();
+    if (previousDay && previousDay.applied !== fields.date.value) previousDay = null;
     const key = point && [point.latitude, point.longitude, point.elevationM, point.foreground, point.id, !!plan].join("/");
     if (key !== currentKey) {
       abort();
-      waiting = original = null;
+      waiting = original = previousDay = null;
       currentKey = key;
       map.showTarget(point?.foreground === "mountain" ? point : null, true);
       lastPoint = point && { ...point };
@@ -237,13 +254,28 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     rows = result.rows;
     matches = result.matches;
     if (!matches.length) {
-      const why = stats.tested === 0 ? "자료 안에서 구도와 지면이 만나는 표본이 없습니다." :
-        "검사 " + stats.tested + "곳 중 가림 " + stats.blocked + "곳 · 자료 부족 " + stats.missing +
-        "곳 · 조건 밖 " + stats.outside + "곳" + (excluded ? " · " + excluded : "") + ".";
-      indicate("일치한 표본 없음 · " + why + " 전경이나 날짜, 천체 간격을 바꿔 보세요.", true);
+      const {foreground, sky, building, heights, coverage, unknown} = result.reasons;
+      const causes = [
+        [foreground,"지형에 의한 전경 가림"], [sky,"지형에 의한 천체 가림"], [building,"건물 가림"],
+        [heights,"건물 높이 누락"], [coverage,"건물 자료 구역 밖"], [unknown,"자료 부족"],
+        [stats.outside,"구도·조건 밖"], [stats.water,"지도상 수면"], [stats.excluded,"출입 제한"],
+      ].filter(([count]) => count).sort((a,b) => b[0]-a[0]);
+      const why = causes.length ? causes[0][1] + " " + causes[0][0] + "건" :
+        "자료 범위에서 이 구도와 만나는 지점을 찾지 못했습니다.";
+      const restricted = stats.excluded && causes[0]?.[1] !== "출입 제한";
+      indicate(fields.date.value + " · 촬영지 0곳 · " + why + (restricted ? " · 출입 제한 " + stats.excluded + "건 제외" : ""));
+      empty.hidden = false;
+      exclusions.hidden = !stats.tested;
+      example = result.example;
+      el("exclusionTitle").textContent = "검사 " + stats.tested + "건의 제외 사유" + (example ? "와 가림 지도" : "");
+      el("exclusionReasons").textContent = causes.map(([n,text]) => text + " " + n + "건").join(" · ");
+      el("sightExample").hidden = !example;
+      if (example) el("sightExample").textContent = example.label + "에 갈색 검사점에서 바라보면 " +
+        "전경 앞 " + metric(example.distance) + " 지점의 지형(해발 " + example.elevationM + " m)이 시야를 가립니다.";
+
       if (result.alternative) {
         alternative = result.alternative.point;
-        el("ridgeReason").textContent = "같은 시선에서 보이는 앞 능선이 있습니다. 전경에서 " +
+        el("ridgeReason").textContent = "전경을 바꾸려면 앞 능선을 선택하세요. 현재 전경에서 " +
           metric(result.alternative.distance) + " · 해발 " + alternative.elevationM + " m";
         el("ridgeSuggestion").hidden = false;
       }
@@ -260,7 +292,8 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       button.onclick = () => chooseShot(i);
       return button;
     }));
-    indicate("시각을 눌러 구도를 보세요. 125 m 안의 후보는 묶었습니다." + (excluded ? " " + excluded : ""));
+    indicate((previousDay ? fields.date.value + " · " : "") + "시각을 눌러 구도를 보세요. 125 m 안의 후보는 묶었습니다." +
+      (excluded ? " " + excluded : ""));
     chooseShot(matches.indexOf(first),true);
   }
 
@@ -326,6 +359,60 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     }
   }
 
+  exclusions.ontoggle = () => {
+    if (!example) return;
+    map.showBlock(exclusions.open ? example : null);
+    if (exclusions.open && el("fieldMap").getBoundingClientRect().top < 0) jumpTo("options");
+  };
+
+  function applyDay(date, occurrence = "") {
+    fields.date.value = date;
+    fields.startOccurrence.value = occurrence;
+    form.dispatchEvent(new Event("input",{ bubbles:true }));
+    if (!search.disabled) run();
+  }
+
+  restoreDay.onclick = () => {
+    if (!task && previousDay) applyDay(previousDay.date,previousDay.occurrence);
+  };
+  otherDay.onclick = async () => {
+    if (empty.hidden) return;
+    if (task) return stop.click();
+    if (search.disabled || !data.pack) return;
+    if (suggestion) {
+      previousDay = { date:fields.date.value, occurrence:fields.startOccurrence.value, applied:suggestion.date };
+      applyDay(suggestion.date);
+      return;
+    }
+    const plan = { ...current(), ...points.current };
+    const request = task = new AbortController();
+    const {signal} = request;
+    controls();
+    dayStatus.textContent = "전경과 구도를 유지하고 다음 날짜를 확인합니다.";
+    try {
+      const ground = await loadGround(signal);
+      const result = await nextFujiDay({
+        plan, after:afterDate || plan.date, pack:data.pack, signal, ground, evidence:evidence.records,
+        progress(date,day) { dayStatus.textContent = date + " 검사 중 · " + day + "/7일"; },
+      });
+      signal.throwIfAborted();
+      if (result.count) {
+        suggestion = result;
+        dayStatus.textContent = "추천 시각 " + result.label + " · 눌러서 날짜를 바꾸세요.";
+      } else {
+        afterDate = result.date;
+        dayStatus.textContent = result.date + "까지 일치한 표본이 없습니다.";
+      }
+    } catch (error) {
+      if (!signal.aborted) dayStatus.textContent = error.message || "다른 날짜를 검사하지 못했습니다.";
+    } finally {
+      if (task === request) {
+        task = null;
+        controls();
+      }
+    }
+  };
+
   for (const button of form.querySelectorAll("[data-mm]")) {
     button.onclick = () => {
       fields.focalLengthMm.value = button.dataset.mm;
@@ -338,7 +425,7 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
   el("adjustFrame").onclick = () => jumpTo("precisionBlock");
   el("tryRidge").onclick = () => {
     if (!alternative || pointLocked()) return;
-    const before = {...points.current};
+    const before = original ?? {...points.current};
     points.setPoint(alternative);
     original = before;
     controls();
@@ -435,7 +522,8 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
   };
   stop.onclick = () => {
     abort();
-    indicate("검색을 취소했습니다. 선택한 전경과 구도는 유지됩니다.");
+    if (!empty.hidden) dayStatus.textContent = "날짜 검색을 취소했습니다. 처음 계획을 유지합니다.";
+    else indicate("검색을 취소했습니다. 선택한 전경과 구도는 유지됩니다.");
     controls();
   };
   window.addEventListener("pagehide", () => { abort(); rangeRequest?.abort(); });

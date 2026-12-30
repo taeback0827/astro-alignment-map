@@ -23,6 +23,8 @@ export function deskMap(select, selectShot) {
   const labels = L.layerGroup().addTo(map);
   const points = L.layerGroup().addTo(map);
   const results = L.layerGroup().addTo(map);
+  const sight = L.layerGroup().addTo(map);
+  let beforeSight;
   let origin, target, shots = [], active;
   const ray = el("fieldRay");
   function targetLabel() {
@@ -87,6 +89,43 @@ export function deskMap(select, selectShot) {
   function center() {
     if (origin) map.setView(origin, map.getSize().x < 500 ? 15 : 16, { animate: false });
     else map.setView(summit, 15, { animate: false });
+  }
+  function fitBlock() {
+    const bar = el("fieldAll").parentElement, tools = el("fieldCoord").parentElement;
+    const h = map.getSize().y;
+    const inset = map.getSize().x - el("fieldIn").parentElement.offsetLeft + 22;
+    map.fitBounds([origin,beforeSight.from], {
+      paddingTopLeft:[inset, Math.min(h*.38, bar.offsetTop+bar.offsetHeight+24)],
+      paddingBottomRight:[inset, Math.min(h*.38,h-tools.offsetTop+20)],
+      maxZoom:16, animate:false,
+    });
+  }
+  // 가림 설명은 후보와 다른 레이어에 그려 번호·시각 선택과 분리한다.
+  function showBlock(example) {
+    sight.clearLayers();
+    if (!example || !origin) {
+      if (!beforeSight) return;
+      canvas.classList.remove("explaining");
+      el("fieldPeak").hidden = false;
+      el("optionsTitle").textContent = "전경 찍기";
+      el("pickHelp").textContent = "능선이나 사면을 누르세요";
+      map.setView(beforeSight.center,beforeSight.zoom,{animate:false});
+      beforeSight = undefined;
+      return;
+    }
+    canvas.classList.add("explaining");
+    el("fieldPeak").hidden = true;
+    el("optionsTitle").textContent = "가림 예시";
+    el("pickHelp").innerHTML = "<span>검사점</span> <span>가린 곳</span>";
+    beforeSight = {center:map.getCenter(),zoom:map.getZoom(),from:example.from};
+    fitBlock();
+    const line = [example.from,example.at,origin];
+    L.polyline(line,{color:"#fff8e9",weight:5,interactive:false}).addTo(sight);
+    L.polyline(line,{color:"#612e0b",weight:2.5,dashArray:"6 5",interactive:false}).addTo(sight);
+    for (const [ll,className] of [[example.from,"sightCamera"],[example.at,"sightBlock"]]) {
+      L.marker(ll,{interactive:false,keyboard:false,zIndexOffset:800,
+        icon:L.divIcon({className,iconSize:[14,14]})}).addTo(sight);
+    }
   }
   function showTarget(p, move = false, pending = false) {
     points.clearLayers();
@@ -189,8 +228,9 @@ export function deskMap(select, selectShot) {
     const next = shots[active]?.ll ?? origin;
     const keep = next && map.getBounds().contains(next);
     map.invalidateSize({animate:false, pan:true});
+    if (beforeSight) return fitBlock();
     if (keep && !map.getBounds().pad(shots.length ? -.04 : -.25).contains(next)) map.panTo(next,{animate:false});
   }).observe(canvas);
   drawLabels();
-  return { showTarget, showShots, center };
+  return { showTarget, showShots, showBlock, center };
 }
