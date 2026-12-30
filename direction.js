@@ -7,9 +7,13 @@ const rad = Math.PI / 180;
 const compass = ["북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽"];
 const $ = id => document.getElementById(id);
 
-function describe({ az: bearing, width: tolerance }) {
+export function lookDirection(bearing) {
   const i = Math.round(bearing / 45);
-  return `${compass[(i + 4) % 8]}에서 ${compass[i % 8]}으로 촬영 · ${bearing}° ±${tolerance}°`;
+  return `${compass[(i + 4) % 8]}에서 ${compass[i % 8]}으로`;
+}
+
+function describe({ az: bearing, width: tolerance }) {
+  return `${lookDirection(bearing)} 촬영 · ${bearing}° ±${tolerance}°`;
 }
 
 // 위에서 본 외곽선의 감김 순서로 외벽 안쪽을 향하는 법선을 구한다.

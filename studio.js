@@ -24,7 +24,9 @@ import {
   unproject,
   fitAngle,
   upper,
-  lenses,
+  validLens,
+  fitBody,
+  fujiPlan,
 } from "./studio-plan.js";
 import { $, all, root, places, ic, btn, active } from "./studio-ui.js";
 import {
@@ -118,7 +120,7 @@ function showDialog(key) {
   const box = $("#popover");
   const dialogs = {
     foreground: ["전경 기준점", ridgeDialog],
-    precision: ["달의 위치", precisionDialog],
+    precision: ["달의 위치와 초점거리", precisionDialog],
     about: ["지도와 계산 기준", aboutDialog],
     details: ["촬영지 정보", detailsDialog],
     menu: ["촬영 계획과 도구", () => ""],
@@ -151,7 +153,7 @@ function restore() {
     !shot ||
     !db.targets[shot.target] ||
     !Number.isInteger(shot.target) ||
-    !lenses.includes(shot.lens) ||
+    !validLens(shot.lens) ||
     !Number.isFinite(shot.x) ||
     !Number.isFinite(shot.y) ||
     !fitAngle(shot.x, shot.y, shot.lens)
@@ -303,12 +305,26 @@ async function copyCoordinates() {
   }
 }
 
+function fitted(x,y,lens) {
+  const plan = fujiPlan({target:S.target,lens,x,y});
+  const { offsets } = fitBody(plan);
+  return offsets ? offsets.map(value => fixed(value)) : [x,y];
+}
+
 function command(key) {
   if (key === "menu") return showDialog(key);
   if (key === "close") return $("#popover").close();
   if (key === "reload") return load();
   if (!db) return;
   if (["foreground", "precision", "about", "details"].includes(key)) return showDialog(key);
+  if (key === "fitBody") {
+    const form = $("#precise");
+    if (!form.reportValidity()) return;
+    const {x,y,mm} = form.elements;
+    [x.value,y.value] = fitted(x.valueAsNumber,y.valueAsNumber,mm.valueAsNumber);
+    form.requestSubmit();
+    return;
+  }
   if (key === "copy") return copyCoordinates();
   if (key === "retry") return retryMap();
   if (key === "grid") {
@@ -376,13 +392,15 @@ function command(key) {
     $("#popover").close();
     S.target = n;
   } else if (action === "lens") {
+    if (!validLens(n)) return;
     S.lens = n;
-    const outside = !fitAngle(S.x, S.y, n);
-    setDesired(S.x, S.y);
-    if (outside) notify("달 중심을 새 화각의 가장자리로 옮겼습니다.");
   } else if (action === "preset") {
     [S.x, S.y] = formats[n];
   } else return;
+  if (!fitAngle(S.x,S.y,S.lens)) {
+    [S.x,S.y] = fitted(S.x,S.y,S.lens);
+    notify("화각에 맞춰 달과 전경의 간격을 줄였습니다.");
+  }
   applyEdit();
 }
 
@@ -397,11 +415,14 @@ function bind() {
   root.addEventListener("submit", (e) => {
     if (e.target.id !== "precise") return;
     e.preventDefault();
-    const { x, y } = e.target.elements;
-    if (!fitAngle(x.valueAsNumber, y.valueAsNumber, S.lens)) {
+    const { x, y, mm } = e.target.elements;
+    if (!validLens(mm.valueAsNumber)) return;
+    if (!fitAngle(x.valueAsNumber, y.valueAsNumber, mm.valueAsNumber)) {
+      $('#precise [data-do="fitBody"]').hidden = Math.abs(x.valueAsNumber)>=90 || Math.abs(y.valueAsNumber)>=90;
       $(".failure").textContent = "달 중심이 화각 밖입니다. 각도를 줄이거나 더 넓은 렌즈를 선택하세요.";
       return;
     }
+    S.lens = mm.valueAsNumber;
     S.x = x.valueAsNumber;
     S.y = y.valueAsNumber;
     $("#popover").close();

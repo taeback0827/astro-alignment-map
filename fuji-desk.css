@@ -218,11 +218,13 @@ main:has(> #editor:not([hidden])) {
   font-weight:570;min-width:0;border-radius:8px;background:var(--panel);border:1px solid var(--edge);
 }
 #frameBlock #previewMode {
-  position:absolute;bottom:10px;left:10px;pointer-events:none;padding:3px 8px;
+  position:absolute;bottom:10px;left:10px;pointer-events:none;padding:3px 8px;max-width:calc(100% - 36px);
   color:#fff;background:#11241fd1;font-size:.78rem;font-weight:600;border-radius:5px;
 }
 #plan #frameBlock #arrangement {font-size:1rem;color:var(--ink-text);margin:10px 0 3px}
-#frameBlock #frame {border-radius:9px}
+#frameBlock #frame {container-type:inline-size;border-radius:9px}
+#frameBlock #frame.tight #level::before {width:15px}
+#frameBlock #frame.tight #level::after {height:10px}
 #frameBlock #frameKey {font-size:.85rem;color:var(--muted);margin-top:9px;gap:2px 14px}
 #plan #frameBlock #frameHint {font-size:.89rem;color:var(--muted);margin:4px 0 9px}
 #plan #frameBlock .tools {display:flex;align-items:stretch;flex-wrap:wrap;gap:6px;margin:9px 0 0}
@@ -348,18 +350,114 @@ main:has(> #editor:not([hidden])) {
 }
 #fieldDesk .frameGuide {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 8px;margin:4px 0}
 #editor #plan #frameBlock .frameGuide #frameHint {margin:3px 0;line-height:1.4}
-#fieldDesk #mockSide {display:flex;font-size:.85rem;color:var(--muted);align-items:center;gap:3px}
-#plan #fieldDesk #viewSide {width:auto;min-height:39px;max-width:100%;padding:4px 0;border:0;color:var(--accent);background:var(--panel);font:650 .88rem/1.4 ShotFont,sans-serif;margin:0}
+/* 초점거리와 촬영 방향 */
+#frameBlock .zoomControl, #frameBlock .orbitTools, #frameBlock #viewModes, #frameBlock #directionLimit {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;
+  font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums;
+}
+#frameBlock .zoomControl {margin:8px 0 0}
+#frameBlock .zoomScale {
+  display:flex;min-width:0;flex:1 1 8rem;align-items:center;gap:7px;color:var(--muted);font-size:.82rem;
+}
+#frameBlock .zoomScale span, #frameBlock .unitPair {white-space:nowrap;flex:none}
+#frameBlock .unitPair {display:inline-flex;gap:4px;align-items:center;max-width:100%}
+#frameBlock :is(.orbitTools label,.lensValue) {display:flex;align-items:center;gap:6px;max-width:100%}
+#plan #frameBlock :is(#viewSide,#viewWidth,#viewDegrees,#lensMm) {
+  font:620 1rem/1.4 ShotFont,sans-serif;font-variant-numeric:tabular-nums;
+  min-width:0;width:auto;max-width:100%;margin:0;min-height:40px;padding:6px 9px;
+  border:1px solid var(--edge);border-radius:8px;color:var(--ink-text);background:var(--panel);
+}
+#plan #frameBlock :is(#viewDegrees,#lensMm) {width:5.45em;cursor:text;text-align:center;padding-inline:4px}
+#plan #frameBlock :is(#viewDegrees,#lensMm)[aria-invalid] {border-color:var(--error)}
+#frameBlock #lensHelp {flex-basis:100%;color:var(--error)}
+#plan #frameBlock :is(#viewAz,#zoomLens) {
+  min-width:0;min-height:38px;border:none;margin:0;padding:0;cursor:pointer;
+  background:none;accent-color:var(--accent);direction:ltr;
+}
+#frameBlock #mockSide {
+  padding:0;margin:4px 0 10px;font-size:.92rem;
+  border-block:1px solid var(--rule);background:none;
+}
+#frameBlock #mockSide summary {
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;cursor:pointer;
+  min-height:45px;color:var(--accent);font-weight:690;list-style:none;
+}
+#mockSide summary::-webkit-details-marker {display:none}
+#mockSide summary svg {flex:none}
+#mockSide[open] summary svg:last-child {transform:rotate(180deg)}
+#mockSide #viewLabel {
+  margin-left:auto;max-width:100%;font-size:.93em;color:var(--ink-text);
+  font-variant-numeric:tabular-nums;font-weight:580;
+}
+#mockSide .orbitTools {padding-block:7px 12px}
+#frameBlock .orbitDial {padding-inline:12px}
+#frameBlock .orbitDial div {display:flex;justify-content:space-between;gap:2px;margin:-7px -12px 0}
+#plan #frameBlock .orbitDial button {
+  color:var(--accent);padding:3px;min-width:0;width:40px;min-height:38px;
+  background:transparent;font-size:.88rem;border:none;
+}
+#plan #frameBlock .orbitDial button:hover {background:var(--soft)}
+#plan #frameBlock #ridgeWarning {margin:0 0 5px;font-size:.9rem;color:var(--ink-text);font-weight:700}
+#plan #frameBlock #orbitHelp {margin:0 0 3px;font-size:.85rem;color:var(--muted);line-height:1.5}
+#mockSide:has([aria-invalid]) #orbitHelp {color:var(--error)}
+#frameBlock :is(#useDirection,#fitBody,#clearDirection) {
+  font-size:.88rem;color:var(--accent);background:var(--soft);
+  border:1px solid var(--rule);border-radius:8px;padding:7px 11px;
+}
+#plan #frameBlock #fitBody {margin-block:5px}
+#frameBlock #directionLimit {font-weight:650;color:var(--accent);margin-bottom:8px}
+#frameBlock #viewModes {margin-top:10px}
+#frameBlock .viewSwitch {
+  display:flex;align-items:stretch;flex-wrap:wrap;gap:3px;padding:3px;border-radius:9px;background:var(--page);
+}
+#frameBlock .viewSwitch button {
+  padding:6px 10px;min-height:38px;flex:auto;color:var(--muted);
+  border:0;background:transparent;border-radius:7px;font-size:.9rem;
+}
+#frameBlock .viewSwitch button::before {content:none}
+#frameBlock .viewSwitch button:is(:hover,[aria-pressed=true]) {background:var(--soft);color:var(--accent)}
+#frameBlock #shotOffset {font-size:.93em;line-height:1.55;text-wrap:pretty}
+#frameBlock #shotOffset span {white-space:nowrap}
+#frameBlock #frame.comparing ~ #frameKey span:last-child {display:none}
+#frameBlock #frame.comparing #tolerance {display:none}
+#frameBlock #lensMm:focus, #frameBlock #viewDegrees:focus {cursor:text}
+#frameBlock #frame.comparing {cursor:default;touch-action:pan-y}
+#frameBlock .zoomControl #zoomLens {flex:1}
+#frameBlock .zoomControl .zoomScale {align-self:center}
+#frameBlock .zoomControl {gap:3px 10px}
+#frameBlock .zoomControl .lensValue {white-space:nowrap}
+#frameBlock .zoomControl #lensMm {width:5em}
+#fieldMap.showLook .fieldTarget:not(.pending)::before {
+  content:"";position:absolute;top:14px;left:calc(50% - 10px);width:20px;height:115px;
+  transform:rotate(var(--look-angle));transform-origin:50% 0;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 115'%3E%3Cpath d='M3 31 10 22 17 31M10 24V107' fill='none' stroke='%23fff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M3 31 10 22 17 31M10 24V42M10 50V62M10 70V82M10 90V107' fill='none' stroke='%23034430' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center;
+}
+#fieldMap.showLook .fieldTarget:not(.pending) span {left:auto;right:auto;top:-37px}
+#fieldMap.showLook.lookSouth .fieldTarget:not(.pending) span {top:34px}
+#fieldMap.showLook .fieldTarget.edge {visibility:hidden}
+@media (max-width:21rem) {
+  #frameBlock .zoomControl {gap:2px 6px}
+  #frameBlock .zoomScale {flex-basis:100%;order:1}
+  #frameBlock #viewLabel {order:1;flex-basis:100%;margin:0}
+  #frameBlock #mockSide summary {padding-block:7px}
+  #mockSide summary svg:last-child {margin-left:auto}
+  #frameBlock .orbitTools label {flex-wrap:wrap}
+}
 #editor #plan #frameBlock .tools {margin-top:3px}
 #editor .site-header .newField {border-radius:8px}
 #editor #fieldDesk #restoreRidge {font-size:.85rem;padding:4px 8px;margin:5px 0}
 @media (min-width:901px) {
   #plan #fieldDesk {min-height:calc(100svh - 115px)}
+  /* 방향 조절을 펼쳐도 지도와 검색 결과의 높이 유지 */
+  #editor #fieldDesk #options:not([hidden]) {
+    align-self:start;position:sticky;top:var(--nav-height,52px);
+    min-height:calc(100svh - var(--nav-height,52px) - 66px);
+  }
+  #fieldDesk #options:has(#fieldShots:not([hidden])) #fieldCanvas {min-height:max(315px,42svh)}
   #editor #fieldInfo:has(#fieldShots:not([hidden])) #restoreRidge {margin-right:6px}
 }
 @media (max-width:465px) {
   #fieldDesk .frameGuide {gap:3px}
-  #plan #fieldDesk .frameGuide #mockSide {margin-left:auto}
 }
 
 #editor #plan #calculate.secondary, #editor #fieldDesk.fileOnly #searchFuji:not(:disabled) {

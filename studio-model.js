@@ -16,7 +16,7 @@ export const S = {
   water: 0,
 };
 export let db;
-export let dem;
+export let dem, surroundings;
 export const focus = () => db.targets[S.target];
 export const selected = () => S.list.find((r) => r.site.i === S.sel) ?? S.list[0] ?? null;
 export const site = () => selected()?.site ?? S.near?.p ?? focus().points.find((p) => !p.lake);
@@ -113,10 +113,24 @@ export async function expand(name, signal) {
   return new Response(stream);
 }
 
+// 광각 배경은 지도 배포 때 축소한 네 구역 표고다. 후보 판정에는 쓰지 않는다.
+async function readSurroundings() {
+  const width = 2 ** 23;
+  if (typeof document === "undefined" || !document.querySelector('meta[name="fuji-surroundings"][content="1"]')) return;
+  const response = await expand("surroundings",AbortSignal.timeout(4500));
+  const data = await response.arrayBuffer();
+  const [x,y,w,h,step] = new Int32Array(data,0,5);
+  if (x<0 || y<0 || w<1 || h<1 || step!==16 || x+w*step > width || y+h*step > width ||
+      20 + w*h*2 !== data.byteLength) throw Error("미리보기 표고 형식 오류");
+  const arr = Float32Array.from(new Int16Array(data,20), n => n===-32768 ? NaN : n);
+  return {x:x+step/2,y:y+step/2,w,h,step,arr};
+}
+
 export async function initData(signal) {
-  const [samples, packed] = await Promise.all([
+  const [samples, packed, area] = await Promise.all([
     expand("angles", signal).then((r) => r.json()),
     expand("summit", signal).then((r) => r.arrayBuffer()),
+    readSurroundings().catch(() => undefined),
   ]);
   const [x, y, w, h] = new Int32Array(packed, 0, 4),
     arr = new Int16Array(packed, 16);
@@ -143,6 +157,8 @@ export async function initData(signal) {
       arr[k] += arr[k - 1];
     }
   db = samples;
+  surroundings = area;
   dem = { x: (x - db.map.origin[0]) * 256 + 0.5, y: (y - db.map.origin[1]) * 256 + 0.5, w, h, arr };
+  if (area) dem.surroundings = { ...area, x:area.x-db.map.origin[0]*256, y:area.y-db.map.origin[1]*256 };
   refresh();
 }

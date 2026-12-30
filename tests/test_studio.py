@@ -16,6 +16,24 @@ class StudioTests(BrowserCase):
     def act(self, key):
         self.q(f'#studio [data-do="{key}"]:visible').first.click()
 
+    def test_demo_custom_lens_and_transfer(self):
+        self.start()
+        q = self.q
+        for mm in ("18","137.5","600"):
+            self.act("precision")
+            q("#precise [name=mm]").fill(mm)
+            q("#precise [type=submit]").click()
+            if mm == "600":
+                expect(q("#precise [role=alert]")).to_contain_text("화각 밖")
+                self.act("fitBody")
+            expect(q("#popover")).to_be_hidden()
+            self.assertIn("lens="+mm, q("#panel .advanced").get_attribute("href"))
+        self.act("preset-0")
+        q("#panel .advanced").click()
+        expect(q("#lensMm")).to_have_value("600",timeout=READY_MS)
+        expect(q("#marker")).to_be_visible()
+        expect(q("[name=offsetXDeg]")).to_have_value("0")
+
     def test_drag_lens_precision_and_clear(self):
         self.start()
         q = self.q

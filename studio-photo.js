@@ -96,8 +96,24 @@ function tintRock(px, k, G, w, x, y, z, d) {
   px[k + 2] = b * (1 - haze) + 169 * haze;
   px[k + 3] = 255;
 }
+// 원경은 약 62 m 간격이다. 음영은 저해상도 표고 기울기와 거리만 반영한다.
+function tintDistant(px,k,area,x,y,z,d) {
+  const j = Math.floor(x)+Math.floor(y)*area.w;
+  const east = (area.arr[j+1] - area.arr[j]) / 248;
+  const south = (area.arr[j+area.w] - area.arr[j]) / 248;
+  const light = clamp(.42 + .38*east + .68*south,0,1);
+  const haze = clamp(d/48000,0,.6);
+  const shade = light * 32 + noise(x*.89,y*.94)*4 + noise(x*5.37,y*3.11)*3;
+  const snow = clamp((z-2720)/700,0,1);
+  px[k] = 25 + shade + 139*haze + snow*53;
+  px[k+1] = 38 + shade*.84 + 114*haze + snow*72;
+  px[k+2] = 58 + shade*.68 + 97*haze + snow*91;
+  px[k+3] = 255;
+}
+
 export function mountain(p, l = 200, W = 1212) {
-  const key = [p.lat, p.lon, p.az, p.alt, p.ground, p.tripodM, p.patch?.x, p.patch?.y, p.patch?.w, l, W].join("/");
+  const area = p.surroundings ?? (!p.patch && dem.surroundings);
+  const key = [p.lat, p.lon, p.az, p.alt, p.ground, p.tripodM, p.patch?.x, p.patch?.y, p.patch?.w, !!area, l, W].join("/");
   if (peaks.has(key)) return peaks.get(key);
   const H = round((W * 2) / 3),
     c = surface(W, H),
@@ -113,12 +129,16 @@ export function mountain(p, l = 200, W = 1212) {
     sa = sin(a),
     ca = cos(a),
     eye = p.ground + (p.tripodM ?? 1.6);
-  const unit = 1 / ((cos(p.lat * rad) * TAU * R) / 2 ** 23),
-    cur = tan(p.lat * rad) / R;
+  // WGS84의 동서·남북 곡률 차이를 반영해 망원에서도 표고와 십자가 같은 점을 가리킨다.
+  const lat = p.lat * rad, e2 = .00669437999014, factor = 1 - e2 * sin(lat)**2;
+  const unit = 2 ** 23 / (cos(lat) * TAU * (p.patch ? 6378137 / Math.sqrt(factor) : R));
+  const northUnit = p.patch ? unit * factor / (1-e2) : unit;
+  const cur = tan(lat) / R;
   const baseX = p.pos[0] - x0,
     baseY = p.pos[1] - y0;
-  const start = p.patch ? max(2, p.distance - 5100) : max(5700, p.distance - 8700),
-    end = p.distance + (p.patch ? 4800 : 1410);
+  // 축소 격자보다 가까운 발밑 표고는 모의 카메라를 덮을 수 있어 원경만 겹친다.
+  const start = area ? max(2, p.distance*.38, p.distance-14500) : p.patch ? max(2, p.distance - 5100) : max(5700, p.distance - 8700),
+    end = p.distance + (area ? 15000 : p.patch ? 4800 : 1410);
   const fx = (W * l) / 36,
     perStep = max(2.8, (2.7 * 1500) / W);
   const ridge = new Float32Array(W);
@@ -130,20 +150,31 @@ export function mountain(p, l = 200, W = 1212) {
       oldX = 0,
       oldY = 0,
       oldD = 0,
-      memo = H + 1;
-    for (let d = start; d <= end; d += perStep) {
+      memo = H + 1, oldFar = false, step = perStep;
+    for (let d = start; d <= end; d += step) {
       const lateral = q * (cf * d + sf * delta);
       const east = d * sa + lateral * ca,
         north = d * ca - lateral * sa;
-      const u = baseX + unit * (east + east * north * cur),
-        v = baseY - unit * (north + (north * north - east * east) * cur * 0.5);
-      if (u < 10 || v < 10 || u >= w - 10 || v >= h - 10) continue;
-      const z = bilinear(G, w, u, v);
+      let u = baseX + unit * (east + east * north * cur),
+        v = baseY - northUnit * (north + (north * north - east * east) * cur * 0.5);
+      const far = u < 10 || v < 10 || u >= w - 10 || v >= h - 10;
+      let z;
+      if (!far) {
+        step = perStep;
+        z = bilinear(G,w,u,v);
+      } else {
+        if (!area) continue;
+        step = 28;
+        u = (u + x0 - area.x) / area.step;
+        v = (v + y0 - area.y) / area.step;
+        if (u<0 || v<0 || u>=area.w-1 || v>=area.h-1) continue;
+        z = bilinear(area.arr,area.w,u,v);
+      }
       if (!Number.isFinite(z)) continue;
       delta = z - eye - (d * d + lateral * lateral) / (2 * R);
       const line = H / 2 - (fx * (delta * cf - d * sf)) / (d * cf + delta * sf);
       // 첫 유효 표고가 프레임 안에서 시작하면 앞쪽 자료가 없는 영역을 같은 색으로 늘리지 않는다.
-      if (!oldD && p.patch && line < previous - 1) {
+      if (!oldD && (p.patch || area) && line < previous - 1) {
         while (previous > line && previous >= 0) {
           const k = (i + previous * W) * 4;
           const tone = 1 - previous/H;
@@ -156,8 +187,9 @@ export function mountain(p, l = 200, W = 1212) {
       }
       if (line <= previous + 0.5) {
         while (previous + 0.5 >= line && previous >= 0) {
-          const f = oldD && memo > line ? clamp((previous + 0.5 - line) / (memo - line), 0, 1) : 0;
-          tintRock(
+          const f = oldD && far === oldFar && memo > line ? clamp((previous + 0.5 - line) / (memo - line), 0, 1) : 0;
+          if (far) tintDistant(px,(i+previous*W)*4,area,u,v,z,d);
+          else tintRock(
             px,
             (i + previous * W) * 4,
             G,
@@ -172,6 +204,7 @@ export function mountain(p, l = 200, W = 1212) {
       }
       oldX = u;
       oldY = v;
+      oldFar = far;
       oldZ = z;
       oldD = d;
       memo = line;

@@ -180,6 +180,25 @@ class PlanProperties(BrowserCase):
             for key in ("frameX", "frameY"):
                 self.assertEqual(restored.get(key), axes.get(key, 50))
 
+    def test_vertical_lock_round_trip_and_invalid_offset(self) -> None:
+        self.settings()
+        self.q("#lensMm").fill("137")
+        self.q("#vertical").click()
+        original = json.loads(self.export_bytes())
+        self.assertIs(original["plan"]["verticalLock"], True)
+        self.q("#toRight").click()
+        self.upload(json.dumps(original).encode())
+        with self.page.expect_navigation():
+            self.q("#applyPlan").click()
+        expect(self.q("#vertical")).to_have_attribute("aria-pressed", "true")
+        expect(self.q("#lensMm")).to_have_value("137")
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        original["plan"]["offsetXDeg"] = 1
+        self.upload(json.dumps(original).encode())
+        expect(self.q("#fileStatus")).to_contain_text("일직선")
+        expect(self.q("#filePreview")).to_be_hidden()
+        self.assertEqual(saved, self.page.evaluate("localStorage.shootingPlan"))
+
     def test_axis_file_round_trip(self) -> None:
         self.settings()
         data = json.loads(self.export_bytes())

@@ -128,7 +128,7 @@ export function editor() {
     ${viewer()}
     <div class="row hint">
       <span>${ic("leftHand", 18)}달을 끌어 위치를 맞춰 보세요</span>
-      ${btn("precision", "tune", "각도 직접 입력", "link", "직접 입력")}
+      ${btn("precision", "tune", "각도와 초점거리 직접 입력", "link", (lenses.includes(S.lens) ? "각도·초점거리" : S.lens + " mm") + " 입력")}
     </div>
     <div class="pair">${axes()}</div>
     <div class="choices">${presets}</div>
@@ -136,7 +136,7 @@ export function editor() {
       ${n ? `<span>${ic("lens", 18)}가로 화각 ${fov(S.lens).toFixed(1)}°</span>` : `<span class="empty">일치 없음<br>${S.near ? shiftText(S.near.x, S.near.y) : "조건을 바꿔 보세요"}</span>`}
       ${next}
     </div>
-    <a class="advanced" data-plan href="plan.html">후지산 지도에서 전경 찍기 · 날짜 변경 ${ic("next", 15)}</a>
+    <a class="advanced" data-plan href="plan.html">후지산 지도에서 전경 찍기 · 날짜와 방향 변경 ${ic("next", 15)}</a>
   </div>`;
 }
 
@@ -226,7 +226,9 @@ export function precisionDialog() {
     <p>전경 기준점에서 달의 중심까지의 간격입니다. 오른쪽과 위쪽은 양수, 왼쪽과 아래쪽은 음수로 입력하세요.</p>
     <div class="pair"><label>좌우 (°)<input name="x" type="number" step="0.01" required value="${S.x}"></label>
     <label>상하 (°)<input name="y" type="number" step="0.01" required value="${S.y}"></label></div>
+    <label>초점거리 (18~600 mm)<input name="mm" type="number" inputmode="decimal" min="18" max="600" step="any" required value="${S.lens}"></label>
     <p class="failure" role="alert"></p>
+    <button type="button" class="cta" data-do="fitBody" hidden>간격 줄여 화면에 넣기</button>
     <button type="submit" class="cta">구도 적용</button>
   </form>`;
 }
