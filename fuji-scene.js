@@ -125,8 +125,11 @@ export function previewFor(plan, site, view = {}) {
   if (!site && (draft?.x !== x || draft.y !== y)) draft = { x,y,patch };
   const point = [plan.latitude,plan.longitude];
   const stored = !view.side && example?.point.latitude === plan.latitude && example.point.longitude === plan.longitude;
-  const available = examples.filter(p => displacement(point,[p.lat,p.lon]).metres > 2500);
-  const base = site ?? (stored ? example : examples.find(p => p.id === view.side)) ??
+  const range = p => displacement(point,[p.lat,p.lon]).metres;
+  const coincident = examples.find(p => range(p) < 1)?.id;
+  const preferred = stored && range(example) >= 1 ? example : examples.find(p => p.id === view.side && p.id !== coincident);
+  const available = examples.filter(p => range(p) > 2500);
+  const base = site ?? preferred ??
     available.sort((a,b) => {
       const side = p => {
         const north = p.lat - 35.3628, east = (p.lon - 138.7309)*.815;
@@ -154,7 +157,7 @@ export function previewFor(plan, site, view = {}) {
   const distance = displacement([lat,lon],point).metres;
   if (!(distance >= 1) || !Number.isFinite(altitude)) return;
   const sample = { lat, lon, ground, tripodM, pos:xy(lat,lon), az:bearing, alt:altitude, distance, patch:site ? patch : draft.patch, surroundings };
-  return { sample, name:site ? "선택 촬영지" : camera.name, estimated,
+  return { sample, name:site ? "선택 촬영지" : camera.name, estimated, coincident,
     behind: !site && !estimated && nearerRidge(plan,sample) };
 }
 

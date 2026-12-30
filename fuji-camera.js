@@ -88,6 +88,8 @@ export function setupCamera(form, points, current) {
       activeAngle = turn(az);
       el("viewLabel").textContent = bearing(az);
       el("viewNeedle").setAttribute("transform","rotate(" + az + " 16 16)");
+      for (const option of side.options) option.disabled = option.value === terrain.coincident;
+      if (terrain.coincident && view.side === terrain.coincident) view.side = undefined;
       side.value = view.az !== undefined ? "orbit" : view.side || "";
       const angle = view.az ?? activeAngle;
       dial.value = angle;
@@ -95,7 +97,8 @@ export function setupCamera(form, points, current) {
       if (degrees.valueAsNumber !== angle) degrees.value = angle;
       degrees.removeAttribute("aria-invalid");
       el("useDirection").disabled = false;
-      help.textContent = "모의 거리 " + (distance/1000).toFixed(1) + " km · " +
+      const range = distance < 1000 ? Math.round(distance) + " m" : (distance/1000).toFixed(1) + " km";
+      help.textContent = "모의 거리 " + range + " · " +
         (terrain.estimated ? "표고 범위 밖이라 기존 시점의 높이를 가정합니다." :
           "카메라 해발 약 " + Math.round(ground+tripodM) + " m") + " · 회전만으로 검색 방향은 바뀌지 않습니다.";
       el("ridgeWarning").hidden = !terrain.behind;

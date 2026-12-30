@@ -111,6 +111,24 @@ class FujiDeskTests(BrowserCase):
         self.assertNotIn("direction",self.page.evaluate(point))
 
     @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP") and os.getenv("FUJI_PAGES_DIST"), "후지산 공개본 필요")
+    def test_fuji_pack_same_point_keeps_view_controls(self):
+        q = self.q
+        self.page.goto(self.root + os.environ["FUJI_PAGES_DIST"] + "/plan.html")
+        expect(q("#mockSide")).to_be_visible(timeout=READY_MS)
+        self.choose("35.34204, 138.56142")
+        expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=READY_MS)
+        expect(q("#mockSide")).to_be_visible(timeout=READY_MS)
+        q("#mockSide summary").click()
+        west = q("#viewSide option[value=west]")
+        expect(west).to_have_js_property("disabled",True,timeout=READY_MS)
+        q("#viewDegrees").fill("90")
+        expect(q("#viewLabel")).to_contain_text("90°")
+        self.choose("35.345, 138.85")
+        expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=READY_MS)
+        expect(west).to_have_js_property("disabled",False,timeout=READY_MS)
+        expect(q("#viewSide option[value=east]")).to_have_js_property("disabled",True,timeout=READY_MS)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP") and os.getenv("FUJI_PAGES_DIST"), "후지산 공개본 필요")
     def test_fuji_pack_search_retains_camera_and_only_compares_on_request(self):
         q = self.q
         self.page.goto(self.root + os.environ["FUJI_PAGES_DIST"] + "/")
