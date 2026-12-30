@@ -20,6 +20,24 @@ class FujiDeskTests(BrowserCase):
         self.q("#fieldPair").fill(pair)
         self.q("#fieldPair").press("Enter")
 
+    def test_plan_load_error_can_retry_without_changing_saved_plan(self):
+        self.settings()
+        q = self.q
+        q("[data-mm='105']").click()
+        saved = self.page.evaluate("localStorage.shootingPlan")
+        self.assertEqual(json.loads(saved)["focalLengthMm"], 105)
+        self.page.route("**/fuji-point.js", lambda route: route.fulfill(status=503), times=1)
+        self.page.reload(wait_until="domcontentloaded", timeout=READY_MS)
+        self.errors.remove(f"503 {self.root}fuji-point.js")
+        expect(q("#planStartup")).to_contain_text("열지 못했습니다")
+        for item in ("#planNav", "#plan", "#pointEditor", "#tryFuji", "#savedBoard"):
+            expect(q(item)).to_be_hidden()
+        self.assertEqual(self.page.evaluate("localStorage.shootingPlan"), saved)
+        q("#planStartup a").click()
+        expect(q("#fieldMap .leaflet-map-pane")).to_be_attached(timeout=READY_MS)
+        expect(q("#planStartup")).to_be_hidden()
+        expect(q("[name=focalLengthMm]")).to_have_value("105")
+
     def test_no_tiles_and_invalid_pick_keep_previous_point(self):
         self.settings()
         q = self.q

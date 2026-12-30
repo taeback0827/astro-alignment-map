@@ -219,7 +219,8 @@ const query = new URLSearchParams(location.search);
 if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("scene")) &&
     !location.pathname.endsWith("/plan.html")) {
   location.replace("lake.html" + location.search + location.hash);
-} else if (form) {
+} else if (form && globalThis.L && globalThis.Astronomy) {
+  document.getElementById("planStartup")?.remove();
   const library = setupLibrary();
   lastCard(readPlan);
   window.addEventListener("storage", () => lastCard(readPlan));
