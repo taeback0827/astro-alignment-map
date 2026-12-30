@@ -1,7 +1,7 @@
 import { accessAt } from "./access.js";
 import { groundAt } from "./fuji-ground.js";
 import { alignment, blockingCell, moonTarget, terrain, viewpoint } from "./alignment.js";
-import { centerLimits, createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex, targetError } from "./alignment.mjs";
+import { centerLimits, createSearch, displacement, foregroundAngles, inDirection, localMinutes, minCandidateAltitude, minuteIndex, targetError } from "./alignment.mjs";
 import { fujiVerdict } from "./fuji-data.js";
 import { rankShot, shotOrder } from "./shot-search.js";
 
@@ -41,7 +41,8 @@ function layers(plan) {
   const step = Math.max(10, Math.min(100, top / 20));
   const result = [];
   for (let eye = 0; eye < top; eye += step) {
-    const model = createSearch({ ...plan, cameraM: eye, mode: "center" });
+    // 방위 제한은 가상의 고도가 아닌 실제 지면과 만나는 지점에서 판정한다.
+    const model = createSearch({ ...plan, cameraM: eye, mode: "center", direction: undefined, dateDirection: undefined });
     result.push({ eye, model });
   }
   if (!result.length) throw new Error("전경보다 낮은 촬영지를 탐색할 수 없습니다. 기준점 해발을 확인하세요.");
@@ -83,10 +84,11 @@ function intersections(line, height, tolerance) {
   return result;
 }
 
-export function separateShots(matches, gap = 125) {
-  // 같은 통과 등급에서 도로선이 가까운 표본을 대표로 고른다.
+export function separateShots(matches, gap = 125, precise = false) {
+  // 일직선 검색은 같은 통과 등급에서 0.001° 단위의 구도 오차를 먼저 비교한다.
   const road = shot => shot.guide?.roadM ?? Infinity;
-  const sorted = [...matches].sort((a,b) => a.rank-b.rank || road(a)-road(b) || shotOrder(a,b));
+  const error = shot => precise ? Math.floor(shot.error * 1000) : 0;
+  const sorted = [...matches].sort((a,b) => a.rank-b.rank || error(a)-error(b) || road(a)-road(b) || shotOrder(a,b));
   const shown = [];
   for (const shot of sorted) {
     if (shown.every(p => displacement(p.ll, shot.ll).metres >= gap)) shown.push(shot);
@@ -155,7 +157,7 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
     throw new Error("좌표와 지형 자료의 높이가 다릅니다. 지도에서 전경을 다시 선택하세요.");
   const tol = centerLimits(plan);
   const tolerance = Math.tan(Math.min(tol.y, 5) * Math.PI / 180);
-  const stats = { rays: 0, tested: 0, blocked: 0, missing: 0, outside: 0, excluded: 0, water: 0 };
+  const stats = { rays: 0, tested: 0, blocked: 0, missing: 0, outside: 0, direction: 0, excluded: 0, water: 0 };
   const matches = [], blocked = [];
   const reasons = { foreground:0, sky:0, building:0, heights:0, coverage:0, unknown:0 };
   let last = performance.now();
@@ -203,6 +205,15 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
     for (const [index, item] of candidates.entries()) {
       const { ll, minute } = item;
       const { time, label } = rows[minute];
+      if (plan.direction || plan.dateDirection) {
+        const { bearing } = foregroundAngles(plan, ...ll, height(...ll) + tripodM);
+        if (!inDirection(bearing, plan.direction, plan.dateDirection)) {
+          stats.tested++;
+          stats.direction++;
+          await step("촬영 방향 확인", index+1, candidates.length);
+          continue;
+        }
+      }
       const { site, answer } = await settle(height, () => {
         const site = viewpoint(scope, ...ll, height, tripodM);
         const answer = alignment(scope, site, time);
@@ -227,7 +238,8 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
         if (why.endsWith("높이 누락")) reasons.heights++;
         else if (why.endsWith("건물 구역 밖")) reasons.coverage++;
         else reasons.unknown++;
-      } else if (["partial","passed"].includes(state)) stats.excluded++;
+      } else if (answer.state === "방향 불일치") stats.direction++;
+      else if (["partial","passed"].includes(state)) stats.excluded++;
       else stats.outside++;
       await step("지형과 건물 가림 확인", index+1, candidates.length);
     }
@@ -241,7 +253,8 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
   const empty = explain && !matches.length;
   const example = empty ? exampleBlock(blocked,scope,ground,evidence) : undefined;
   const alternative = empty ? await visibleRidge(scope,blocked,height,signal) : undefined;
-  return { matches: separateShots(matches), stats, reasons, example, alternative, rows };
+  const precise = plan.offsetXDeg === 0 && tol.x <= .001;
+  return { matches: separateShots(matches,125,precise), stats, reasons, example, alternative, rows };
 }
 
 // 현지 달력의 다음 날부터 최대 일주일. 한 번에 하루만 계산하고 계획 변경은 호출자가 결정한다.

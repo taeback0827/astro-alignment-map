@@ -16,7 +16,7 @@ const labels = {
   sensorWidthMm: "센서 가로(mm)", sensorHeightMm: "센서 세로(mm)", focalLengthMm: "초점거리(mm)",
   rollDeg: "카메라 기울기(°)",
   frameX: "전경 가로(%)", frameY: "전경 세로(%)",
-  offsetXDeg: "좌우(°)", offsetYDeg: "상하(°)", toleranceDeg: "허용 오차(°)", mode: "포함 조건",
+  verticalLock: "일직선 고정", offsetXDeg: "좌우(°)", offsetYDeg: "상하(°)", toleranceDeg: "허용 오차(°)", mode: "포함 조건",
   toleranceXDeg: "좌우 허용 오차(°)", toleranceYDeg: "상하 허용 오차(°)",
   moonCriterion: "달 판정", contactToleranceDeg: "접촉 오차(°)",
 };
@@ -117,6 +117,8 @@ function transferPlan(input, form, validate) {
       input.stars.every(s => s && typeof s === "object"), "별 목록을 확인하세요.");
     if (input.stars.length) plan.stars = input.stars.map(s => pick(s, ["role", "targetName", "frameEpoch", "raUnit", "ra", "dec"]));
   }
+  check(plan.verticalLock === undefined || (plan.verticalLock === true && plan.offsetXDeg === 0),
+    "일직선 고정은 좌우 간격이 0°일 때만 사용할 수 있습니다.");
   if (plan.rollDeg === undefined) plan.rollDeg = 0;
   if (plan.frameX === undefined) plan.frameX = 50;
   if (plan.frameY === undefined) plan.frameY = 50;
@@ -171,7 +173,8 @@ function changes(before, after) {
     if (a !== b) rows.push(`${label}: ${a ?? "없음"} → ${b ?? "없음"}`);
   }
   for (const [key, label] of Object.entries(labels)) {
-    const text = value => key === "startOccurrence" ? (value === "2" ? "두 번째" : "첫 번째") : value;
+    const text = value => key === "verticalLock" ? (value ? "켬" : "끔") :
+      key === "startOccurrence" ? (value === "2" ? "두 번째" : "첫 번째") : value;
     compare(label, text(before[key]), text(after[key]));
   }
   const coordinate = v => v && `${v[0]}°, ${v[1]}° · ${v[2] === null ? "높이 미상" : `${v[2]} m`}`;

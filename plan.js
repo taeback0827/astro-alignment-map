@@ -1,8 +1,8 @@
 import { planEvidence } from "./access.js";
 import { hasPointTiles } from "./fuji-point.js";
-import { fujiPlan, studioTransfer } from "./studio-plan.js";
+import { fitBody, fujiPlan, studioTransfer } from "./studio-plan.js";
 import { planetFor } from "./planets.mjs";
-import { drawSketch } from "./composition.js";
+import { setupCamera } from "./fuji-camera.js";
 import { setupDesk } from "./fuji-desk.js";
 import { showForecast } from "./forecast.js";
 import { setupWorkspace, jumpTo } from "./workspace.js";
@@ -64,6 +64,7 @@ export function saveReference(plan, id, source, placement) {
     if (saved.options.editing === id) Object.assign(saved, { latitude, longitude, elevationM });
   }
   if (placement) {
+    delete saved.verticalLock;
     const { date, offsetXDeg, offsetYDeg, toleranceDeg, toleranceXDeg, toleranceYDeg } = plan;
     Object.assign(saved, { date, offsetXDeg, offsetYDeg, toleranceDeg, toleranceXDeg, toleranceYDeg, placement });
   }
@@ -229,7 +230,6 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   const frame = document.querySelector("#frame");
   const position = document.querySelector("#framePosition");
   const arrangement = document.querySelector("#arrangement");
-  const marker = document.querySelector("#marker");
   const box = document.querySelector("#tolerance");
   const angles = document.querySelector("#angles");
   const result = document.querySelector("#result");
@@ -243,6 +243,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   const saved = transfer ? structuredClone(transfer.plan) :
     fresh ? (hasPointTiles() ? fujiPlan() : null) : structuredClone(previous);
   const example = !query.has("new") && !query.has("import") && ["fuji-m31","fuji-moon"].includes(query.get("example"));
+  let locked = saved?.verticalLock === true && saved.offsetXDeg === 0;
   let preview = !!transfer || example || fresh && !!previous;
   let importError;
   if (query.get("import") === "lake") {
@@ -276,6 +277,9 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
       // 좌우 값은 공통 입력칸을 쓰지만 축별 계획에서는 별도 키로 복원한다.
       names.push("toleranceXDeg");
       const changed = names.filter(name => plan[name] !== base?.[name]);
+      // 좌우 간격과 일직선 고정 여부를 함께 복원한다.
+      if (changed.includes("offsetXDeg")) changed.push("verticalLock");
+      else if (plan.verticalLock !== base?.verticalLock) changed.push("verticalLock", "offsetXDeg");
       if (!same(plan.stars, base?.stars)) changed.push("stars");
       const lens = ["sensorWidthMm", "sensorHeightMm", "focalLengthMm"];
       // 상대 탭에서만 보정했더라도 계산값과 원래 장비를 섞지 않는다.
@@ -295,6 +299,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
       const values = [];
       if (keys.includes("stars")) values.push((plan.stars ?? []).map(s =>
         `${s.targetName} ${s.role === "required" ? "필수" : "참고"} ${s.ra} ${s.raUnit} / ${s.dec}°`).join(", ") || "추가 별 없음");
+      if (keys.includes("verticalLock")) values.push(plan.verticalLock ? "일직선 고정" : "일직선 해제");
       if (keys.includes("roofPin")) {
         values.push(plan.roofPin ? `촬영지 ${plan.roofPin.index + 1}번 고정` : "촬영지 고정 해제");
       }
@@ -611,6 +616,8 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
         }
       }
     }
+    if (plan.offsetXDeg !== 0) locked = false;
+    if (locked) plan.verticalLock = true;
     plan.options = points.state;
     if (roofPin && Array.isArray(roofPin.ll) && roofPin.ll.length === 2 &&
         roofPin.ll.every(Number.isFinite) && Number.isFinite(roofPin.cameraM)) plan.roofPin = roofPin;
@@ -631,10 +638,10 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     const halfX = angle(width / 2, focal);
     const halfY = angle(height / 2, focal);
     overlap.setAttribute("aria-pressed", x === 0 && y === 0);
-    vertical.setAttribute("aria-pressed", x === 0 && y > 0);
+    vertical.setAttribute("aria-pressed",locked);
     angles.textContent = `가로 ${(2 * halfX).toFixed(2)}° · 세로 ${(2 * halfY).toFixed(2)}°`;
     frame.style.aspectRatio = `${width} / ${height}`;
-    frame.style.width = `min(100%, calc(min(52svh, max(224px, 100svh - 510px)) * ${width / height}))`;
+    document.querySelector("#sketchFigure").style.width = `min(100%, calc(min(52svh, max(224px, 100svh - 510px)) * ${width / height}))`;
 
     for (const button of form.querySelectorAll("[data-roll]")) {
       button.setAttribute("aria-pressed", Number(button.dataset.roll) === plan.rollDeg);
@@ -645,14 +652,8 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     const lens = framing(plan);
     const point = lens.project(x, y);
     const inside = point && Math.abs(point[0]) <= width / 2 && Math.abs(point[1]) <= height / 2;
-    marker.hidden = !inside;
-    if (inside) {
-      marker.style.left = `${50 + 100 * point[0] / width}%`;
-      marker.style.top = `${50 + 100 * point[1] / height}%`;
-    }
-    drawTolerance(box, plan, { x, y });
+    drawTolerance(box, searchPlan(), { x, y });
     document.querySelector("#touchMoon").hidden = plan.target !== "moon";
-    drawSketch(plan, point, points.current);
 
     const name = targetLabel(plan);
     position.textContent = `${name} 중심 간격 · 좌우 ${x}° / 상하 ${y}°` +
@@ -677,15 +678,18 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
 
   const place = document.querySelector("#placeFront");
   const hint = document.querySelector("#frameHint");
-  const originalHint = hint.textContent;
-  const editHint = () => document.querySelector("#fieldShots").hidden ? originalHint :
-    "선택한 시각의 구도입니다. 천체를 끌면 새 구도로 바뀝니다.";
+  // 일직선은 편집 중 좌우를 고정하고 후지산 검색의 가로 오차만 좁힌다.
+  function searchPlan() {
+    if (!locked || !currentPlan) return currentPlan;
+    return { ...currentPlan, toleranceXDeg:Math.min(.001,currentPlan.toleranceXDeg ?? currentPlan.toleranceDeg),
+      moonCriterion:"center", placement:undefined };
+  }
+  const camera = setupCamera(form,points,searchPlan);
   place.onclick = () => {
+    if (frame.classList.contains("comparing")) document.querySelector("#showGoal").click();
     const placing = frame.classList.toggle("placing");
     place.setAttribute("aria-pressed", placing);
-    hint.textContent = placing
-      ? "십자를 놓을 곳을 누르세요. 천체와의 간격은 유지됩니다. 전경 옮기기를 다시 누르면 천체를 옮깁니다."
-      : editHint();
+    camera.describe();
   };
   document.querySelector("#resetFront").onclick = () => {
     form.elements.frameX.value = form.elements.frameY.value = 50;
@@ -706,7 +710,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
       const offsets = framing(currentPlan).offsets(horizontal * currentPlan.sensorWidthMm,
         -vertical * currentPlan.sensorHeightMm);
       if (!offsets) return;
-      form.elements.offsetXDeg.value = offsets[0].toFixed(5);
+      form.elements.offsetXDeg.value = locked ? "0" : offsets[0].toFixed(5);
       form.elements.offsetYDeg.value = offsets[1].toFixed(5);
     }
     update();
@@ -716,7 +720,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   }
 
   frame.addEventListener("pointerdown", event => {
-    if (!currentPlan || event.button !== 0 || drag) return;
+    if (!currentPlan || event.button !== 0 || drag || frame.classList.contains("comparing")) return;
     frame.setPointerCapture(event.pointerId);
     drag = {id:event.pointerId, rect:frame.getBoundingClientRect()};
     move(event);
@@ -725,7 +729,8 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   frame.addEventListener("lostpointercapture", event => {
     if (event.pointerId === drag?.id) drag = null;
   });
-  function center(y, x = 0) {
+  function center(y, x = 0, lock = false) {
+    locked = lock;
     form.elements.offsetXDeg.value = x;
     form.elements.offsetYDeg.value = y;
     update();
@@ -739,10 +744,23 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
       update();
     };
   }
+  document.querySelector("#fitBody").onclick = () => {
+    if (!currentPlan) return;
+    const { offsets, recenter } = fitBody(currentPlan);
+    if (!offsets) return;
+    if (recenter) form.elements.frameX.value = form.elements.frameY.value = 50;
+    center(offsets[1], offsets[0], locked);
+  };
   vertical.onclick = () => {
-    const lens = equipment();
-    const half = lens && angle(lens.sensorHeightMm / 2, lens.focalLengthMm);
-    center(half > 0 ? Math.min(2, half * 0.7).toFixed(5) : 2);
+    if (locked) {
+      locked = false;
+      update();
+      return;
+    }
+    const y = currentPlan?.offsetYDeg;
+    const gap = y > 0 ? y : 2;
+    const fit = currentPlan && fitBody(currentPlan,0,gap);
+    center(fit?.outside && !fit.recenter && fit.offsets ? fit.offsets[1] : gap,0,true);
   };
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -788,7 +806,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     }
   }
   form.addEventListener("input", event => {
-    if (!event.target.closest("#options,#quickPack,.pointOptions,#mockSide,#accessControls")) update(event);
+    if (!event.target.closest("#options,#quickPack,.pointOptions,#mockSide,.zoomControl,#accessControls")) update(event);
   });
   window.addEventListener("pageshow", event => {
     if (event.persisted && currentPlan && stored && !same(readStored(), expected)) location.reload();
@@ -799,22 +817,10 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   preview = false;
   try {
     setupDesk({
-      points, transfer, useFujiData, evidence, current: () => currentPlan,
-      draw(shot) {
-        if (!frame.classList.contains("placing")) hint.textContent = shot ? editHint() : originalHint;
-        if (!currentPlan || frame.hidden) return;
-        const x = shot?.answer.x ?? currentPlan.offsetXDeg;
-        const y = shot?.answer.y ?? currentPlan.offsetYDeg;
-        const point = framing(currentPlan).project(x,y);
-        if (point && !marker.hidden) {
-          marker.style.left = 50 + 100 * point[0] / currentPlan.sensorWidthMm + "%";
-          marker.style.top = 50 + 100 * point[1] / currentPlan.sensorHeightMm + "%";
-        }
-        drawSketch({ ...currentPlan, offsetXDeg:x, offsetYDeg:y }, point, points.current, shot);
-      },
+      points, transfer, useFujiData, evidence, current: searchPlan, draw: camera.show,
       open(shot) {
         const point = points.current;
-        const plan = { ...currentPlan, ...point, options: { ...points.state, points:[point] },
+        const plan = { ...searchPlan(), ...point, options: { ...points.state, points:[point] },
           startTime: shot.label.slice(0,5), startOccurrence: shot.label.includes("두 번째") ? "2" : "",
           cameraM:shot.site.eye };
         const view = { fieldShot:true, minute:shot.best, point:point.id, pin:shot.ll, center:shot.ll,

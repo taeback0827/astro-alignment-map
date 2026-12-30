@@ -1,3 +1,4 @@
+import { framing } from "./alignment.mjs";
 import { surveyGrid, samplePosition } from "./alignment.js";
 import { fujiExample, exampleCenter } from "./shot-search.js";
 
@@ -8,6 +9,7 @@ export const targets = [
 ];
 
 export const lenses = [105, 200, 300];
+export const validLens = l => Number.isFinite(l) && l >= 18 && l <= 600;
 export const formats = [
   [0, 2.3, "일직선"],
   [0, 0.28, "바짝 붙이기"],
@@ -40,9 +42,32 @@ export function unproject(u, v, l) {
   return [Math.atan(((u - 0.5) * 36) / l / den) / rad, Math.atan((a.sin + a.cos * h) / den) / rad];
 }
 
+// 화각을 바꿔도 목표 간격은 유지한다. 사용자가 요청하면 달 가장자리까지 넣는다.
+export function fitBody(plan, x = plan.offsetXDeg, y = plan.offsetYDeg) {
+  const { sensorWidthMm:w, sensorHeightMm:h, focalLengthMm:f } = plan;
+  const radius = plan.target === "moon" ? f*Math.tan(.29*Math.PI/180) : 0;
+  let lens = framing(plan);
+  const fits = (t, margin, size) => {
+    const q = lens.project(x*t,y*t);
+    return q && Math.abs(q[0]) + size <= w*margin && Math.abs(q[1]) + size <= h*margin;
+  };
+  const outside = !fits(1,.5,0);
+  if (!outside && fits(1,.5,radius)) return {outside};
+  if (radius >= .48*Math.min(w,h)) return {outside, tooLarge:true};
+  const recenter = !fits(0,.48,radius);
+  if (recenter) lens = framing({...plan,frameX:50,frameY:50});
+  let low = 0, high = 1;
+  for (let i=0; i<28; i++) {
+    const t = (low + high)/2;
+    if (fits(t,.48,radius)) low = t;
+    else high = t;
+  }
+  return {outside, recenter, offsets:[x,y].map(v => +(v*low).toFixed(5))};
+}
+
 export function fitAngle(x, y, l) {
   const [u, v] = project(x, y, l);
-  return Math.abs(x) < 30 && Math.abs(y) < 30 && u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  return Math.abs(x) < 90 && Math.abs(y) < 90 && u >= 0 && u <= 1 && v >= 0 && v <= 1;
 }
 
 export function linkToPlan(s, check = false) {
@@ -96,7 +121,7 @@ export function studioTransfer(query) {
   if (
     !Number.isInteger(target) ||
     !targets[target] ||
-    !lenses.includes(lens) ||
+    !validLens(lens) ||
     !Number.isInteger(minute) ||
     minute < 1050 ||
     minute > 1109 ||

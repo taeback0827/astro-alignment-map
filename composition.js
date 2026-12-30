@@ -1,4 +1,4 @@
-import { previewFor, scene } from "./fuji-scene.js";
+import { scene } from "./fuji-scene.js";
 import { targetEllipse } from "./alignment.js";
 import { targetLabel } from "./alignment.mjs";
 
@@ -44,11 +44,12 @@ export function tag(node, text, x, y, hide, gap = 16) {
   const left = x > 58;
   node.style.left = x+"%";
   node.style.top = y+"%";
-  const distance = left ? `calc(-100% - ${gap}px)` : `${gap}px`;
+  const gapCss = typeof gap === "number" ? gap + "px" : gap;
+  const distance = left ? `calc(-100% - ${gapCss})` : gapCss;
   node.style.transform = `translate(${distance}, -50%)`;
 }
 
-export function drawSketch(plan, point, reference, shot) {
+export function drawSketch(plan, point, reference, terrain, shot, quality) {
   const canvas = el("sceneSketch");
   const { sensorWidthMm:w, sensorHeightMm:h, focalLengthMm:f, frameX, frameY, rollDeg, offsetXDeg:x, offsetYDeg:y } = plan;
   const scale = 1000 / Math.max(w,h);
@@ -67,16 +68,15 @@ export function drawSketch(plan, point, reference, shot) {
   el("frontKey").textContent = front;
   el("bodyKey").textContent = target+" 중심";
   const rot = -(rollDeg || 0)*rad;
-  const terrain = reference && previewFor({...plan, shape:reference.shape,viewSide:el("viewSide").value}, shot?.site);
-  el("mockSide").hidden = !!shot || (!terrain && !el("viewSide").value) || building;
-  el("previewMode").textContent = terrain ? (shot ? shot.label + " · " : "") + terrain.name + " · 모의 구도" : "배치 예시";
+  const caption = terrain ? terrain.name + " · 모의 구도" : "배치 예시";
+  el("previewMode").textContent = shot ? shot.label + " · " + caption : caption;
   const frame = el("frame");
   frame.classList.toggle("moonPhoto", !!terrain && plan.target === "moon");
   if (terrain) {
     terrain.light = shot?.light || (plan.target === "M31" ? "밤" : "박명");
     const radius = shot?.answer.radiusDeg ?? .26;
     frame.style.setProperty("--moon-size", (200 * f * Math.tan(radius*rad) / w) + "%");
-    scene(ctx, plan, terrain, point, radius);
+    scene(ctx, plan, terrain, point, radius, quality);
     ctx.save();
     ctx.strokeStyle = "rgba(250,251,255,.35)";
     ctx.beginPath();
@@ -97,18 +97,29 @@ export function drawSketch(plan, point, reference, shot) {
 
   const tx = point ? 50 + point[0]/w*100 : -1, ty = point ? 50 + point[1]/h*100 : -1;
   const show = tx>=0 && tx<=100 && ty>=0 && ty<=100;
+  frame.classList.toggle("captionBelow",frameY >= 70 || show && ty >= 70);
   const dx = (tx-frameX)*canvas.width/100, dy = (ty-frameY)*canvas.height/100;
   const collision = Math.abs(ty-frameY)<14 && Math.abs(tx-frameX)<38;
+  const moon = terrain && plan.target === "moon";
+  const diameter = moon ? 2 * f * Math.tan((shot?.answer.radiusDeg ?? .26)*rad) / w : 0;
+  const bodyGap = moon ? "max(20px, calc(var(--moon-pixels) / 2 + 9px))" : plan.target==="M31" ? 48 : 20;
+  frame.style.setProperty("--moon-pixels", diameter*100 + "cqw");
+  frame.classList.toggle("tight", !!moon && Math.hypot(tx-frameX,ty-frameY)<6);
   tag(el("frontTag"),building ? "건물" : "전경",frameX,frameY,frameY<9 || frameY>91);
-  tag(el("bodyTag"),body,tx,ty,!show || collision || ty<9 || ty>91 || body.length>8, plan.target==="M31" ? 48 : 20);
-  if (!show || (terrain && plan.target === "moon")) return;
+  tag(el("bodyTag"),body,tx,ty,!show || collision || ty<9 || ty>91 || body.length>8,bodyGap);
+  if (!show) return;
   ctx.strokeStyle = "#fff9";
   ctx.setLineDash([7,7]);
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(px,py);
-  ctx.lineTo(px+dx,py+dy);
-  ctx.stroke();
+  const gap = terrain && plan.target === "moon" ? Math.max(12, f * scale * Math.tan((shot?.answer.radiusDeg ?? .26)*rad) + 6) : 0;
+  const length = Math.hypot(dx,dy);
+  if (length > gap + 10) {
+    ctx.moveTo(px+dx*10/length,py+dy*10/length);
+    ctx.lineTo(px+dx*(1-gap/length),py+dy*(1-gap/length));
+    ctx.stroke();
+  }
+  if (terrain && plan.target === "moon") return;
 
   const oval = targetEllipse(plan);
   if (!oval && plan.target !== "moon") return;

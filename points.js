@@ -185,6 +185,15 @@ export function editPoints(form, saved, update, getPack) {
   loadPoint();
   return {
     setPoint,
+    setDirection(direction) {
+      const point = current();
+      if (!point) return;
+      remember();
+      if (direction) point.direction = direction;
+      else delete point.direction;
+      render();
+      update();
+    },
     get state() { return state; },
     get current() { return current(); },
     sync(event) {

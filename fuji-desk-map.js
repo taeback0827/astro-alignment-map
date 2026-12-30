@@ -127,6 +127,12 @@ export function deskMap(select, selectShot) {
         icon:L.divIcon({className,iconSize:[14,14]})}).addTo(sight);
     }
   }
+  // 확대 글자에서 지도 안에 있는 전경도 상단 버튼이나 하단 안내에 가릴 수 있다.
+  function underControls(point) {
+    const bar = el("fieldAll").parentElement, tools = el("fieldCoord").parentElement;
+    const y = map.latLngToContainerPoint(point).y;
+    return y < bar.offsetTop + bar.offsetHeight + 24 || y > tools.offsetTop - 24;
+  }
   function showTarget(p, move = false, pending = false) {
     points.clearLayers();
     target = null;
@@ -137,7 +143,7 @@ export function deskMap(select, selectShot) {
       className: "fieldTarget" + (pending ? " pending" : ""), iconSize:[28,28],
       html:'<i></i><span>' + (pending ? '확인 중' : '전경') + '</span>',
     }) }).addTo(points);
-    if (move && (!map.getBounds().pad(-.22).contains(origin) || map.getZoom()<13)) center();
+    if (move && (!map.getBounds().pad(-.22).contains(origin) || map.getZoom()<13 || underControls(origin))) center();
     targetLabel();
   }
   function drawShots() {
@@ -229,7 +235,8 @@ export function deskMap(select, selectShot) {
     const keep = next && map.getBounds().contains(next);
     map.invalidateSize({animate:false, pan:true});
     if (beforeSight) return fitBlock();
-    if (keep && !map.getBounds().pad(shots.length ? -.04 : -.25).contains(next)) map.panTo(next,{animate:false});
+    if (keep && (!map.getBounds().pad(shots.length ? -.04 : -.25).contains(next) ||
+        (!shots.length && underControls(next)))) map.panTo(next,{animate:false});
   }).observe(canvas);
   drawLabels();
   return { showTarget, showShots, showBlock, center };

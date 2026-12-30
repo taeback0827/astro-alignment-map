@@ -10,6 +10,7 @@ import { importFujiPack } from "../fuji-pack.js";
 import { fujiVerdict } from "../fuji-data.js";
 import { readFujiPoint } from "../fuji-point.js";
 import { demPoint, findFujiShots, fujiBounds, inFuji, nextFujiDay, separateShots, shotWindow } from "../fuji-search.js";
+import { orbitCamera } from "../fuji-scene.js";
 import { fujiPlan } from "../studio-plan.js";
 
 globalThis.Astronomy = Astronomy;
@@ -33,6 +34,29 @@ test("가까운 시각의 지점도 거리와 자료 완전성 순으로 묶는�
   const b = {ll:[35.3,138.5703], rank:5, error:.0001};
   const c = {ll:[35.3,138.59], rank:1, error:.04};
   assert.deepEqual(separateShots([b,c,a]),[a,c]);
+});
+
+test("카메라에서 전경으로 보는 방위와 반경을 360도 회전 중 유지한다", () => {
+  const camera = {lat:35.225,lon:138.614,ground:122.9};
+  for (const point of [[35.3579237,138.7262321],[35.375,138.75],[35.54,138.812]]) {
+    const start = displacement([camera.lat,camera.lon],point);
+    for (const az of [...Array(361).keys(), 359.975, .001]) {
+      const p = orbitCamera(point,camera,az);
+      const view = displacement([p.lat,p.lon],point);
+      assert.ok(Math.abs(view.metres - start.metres) < .001);
+      assert.ok(Math.abs((view.bearing - az + 540) % 360 - 180) < .00001);
+    }
+  }
+  assert.equal(orbitCamera([camera.lat,camera.lon],camera,10),undefined);
+  assert.equal(orbitCamera([35.36,138.73],camera,NaN),undefined);
+});
+
+test("일직선은 같은 판정 등급에서 도로 거리보다 작은 구도 오차를 우선한다", () => {
+  const near = {ll:[35.3,138.57],rank:1,error:.08,guide:{roadM:1}};
+  const exact = {ll:[35.3,138.5703],rank:1,error:.0003,guide:{roadM:20}};
+  assert.deepEqual(separateShots([near,exact]),[near]);
+  assert.deepEqual(separateShots([near,exact],125,true),[exact]);
+  assert.deepEqual(separateShots([near,{...exact,rank:5}],125,true),[near]);
 });
 
 const ground = JSON.parse(gunzipSync(readFileSync(new URL("../examples/fuji/ground.bin",import.meta.url))));
@@ -71,6 +95,20 @@ test("실제 ZIP에서 예시에 없는 좌표의 전경, 촬영지와 분 단�
     await height.load();
     assert.deepEqual(point,demPoint(lat,lon,height(lat,lon),height.sourceAt(lat,lon)));
   }
+  await t.test("일직선 구도와 카메라 방위 제한을 모든 촬영지에 함께 적용한다",async () => {
+    const plan = {...base, focalLengthMm:105,offsetXDeg:0,offsetYDeg:1.934,toleranceXDeg:.001,
+      direction:{az:90,width:10}};
+    const {matches} = await findFujiShots({plan,pack,signal,ground});
+    assert.ok(matches.length>0);
+    for (const {site,answer} of matches) {
+      assert.ok(Math.abs(site.az-90)<=10);
+      assert.ok(Math.abs(answer.x)<=.001);
+      assert.ok(Math.abs(answer.y-1.934)<=.2);
+    }
+    const reverse = await findFujiShots({plan:{...plan,direction:{az:270,width:3}},pack,signal,ground});
+    assert.ok(reverse.stats.direction>0);
+    assert.ok(reverse.matches.every(p => Math.abs(p.site.az-270)<=3));
+  });
   await t.test("네 구역 모서리 16곳에서 원본 경계 표고와 시선 검사 높이를 일치시킨다", async () => {
     assert.deepEqual(pack.manifest.zones.map(z => z.bbox),fujiBounds);
     for (const [w,s,e,n] of fujiBounds) for (const lat of [s,n]) for (const lon of [w,e]) {

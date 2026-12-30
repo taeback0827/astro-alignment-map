@@ -1,6 +1,7 @@
 import { accessAt } from "./access.js";
 import { loadGround, roadLabel } from "./fuji-ground.js";
-import { framing } from "./alignment.mjs";
+import { fitBody } from "./studio-plan.js";
+import { setupZoom } from "./fuji-camera.js";
 import { readFujiPoint, hasPointTiles } from "./fuji-point.js";
 import { findFujiShots, inFuji, nextFujiDay, shotWindow } from "./fuji-search.js";
 import { fujiRelease } from "./fuji-pack.js";
@@ -61,10 +62,13 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       panel.hidden ? "촬영지 찾기" : "후보 보기") : "추정 지도";
     el("calculate").textContent = available ? "카메라 해발을 고정한 추정 지도" : "시간별 촬영지 계산";
     const needs = !ready && !local && data.available !== "cached";
-    const preview = plan && framing(plan).project(plan.offsetXDeg,plan.offsetYDeg);
-    const outside = plan && (!preview || Math.abs(preview[0]) > plan.sensorWidthMm/2 ||
-      Math.abs(preview[1]) > plan.sensorHeightMm/2);
-    const failed = !plan || !isFuji || !point.active || advanced || outside || !el("conflict").hidden;
+    const fit = plan && fitBody(plan);
+    const outside = fit?.outside;
+    const invalidLens = el("lensMm").hasAttribute("aria-invalid");
+    el("fitBody").hidden = !fit?.offsets;
+    el("fitBody").textContent = fit?.recenter ? "전경을 중앙에 놓고 간격 맞추기" :
+      outside ? "간격 줄여 화면에 넣기" : "간격 줄여 달 전체 넣기";
+    const failed = invalidLens || !plan || !isFuji || !point.active || advanced || outside || !el("conflict").hidden;
     el("lookupElevation").disabled = !isFuji;
     el("fieldLocate").disabled = !isFuji;
     el("pendingChoice").hidden = !waiting || !!pointRequest;
@@ -79,6 +83,7 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     search.disabled = !!(failed || waiting || pointRequest || task || data.busy);
     stop.hidden = !task;
     otherDay.disabled = !task && search.disabled;
+    el("retryAllDirections").disabled = search.disabled;
     el("tryRidge").disabled = search.disabled;
     restoreDay.hidden = !previousDay || !!task || !!waiting;
     if (previousDay) restoreDay.textContent = "원래 날짜로 복귀 · " + previousDay.date;
@@ -93,6 +98,7 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       waiting && !inRange ? "자료 범위 안의 전경을 고르거나 원래 전경을 유지하세요." :
       waiting ? "선택한 전경의 표고를 다시 확인하거나 원래 전경을 유지하세요." :
       !el("conflict").hidden ? "다른 탭의 변경 내용을 확인하세요." :
+      invalidLens ? "초점거리를 18~600 mm로 입력하세요." :
       !plan ? "입력 오류를 수정하면 촬영지를 찾을 수 있습니다." :
       !isFuji ? "후지산 한 점을 선택하세요. 건물과 선·면은 아래의 상세 설정에서 계산합니다." :
       advanced ? "추가 별과 윤곽 접촉은 후지산 정렬 지도에서 확인하세요." :
@@ -101,11 +107,13 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       (needs ? "첫 검색은 지도 자료 3.1 MB도 읽습니다. " : "") +
       (fileOnly ? "후지산 원본 ZIP이 필요합니다. " : "") +
       "선택한 전경 · 현지 하루 · 반경 " + plan.radiusKm + " km · 지상 1.6 m";
+    if (!failed && !task && !waiting && !pointRequest) {
+      if (el("vertical").getAttribute("aria-pressed") === "true") help.textContent += " · 좌우 ±" + plan.toleranceXDeg + "°";
+      if (point.direction) help.textContent += " · 방위 " + point.direction.az + "° ±" + point.direction.width + "°";
+    }
+    if (fit?.tooLarge) help.textContent += " · 달 전체를 담으려면 더 짧은 초점거리를 선택하세요.";
     if (evidence.records.length) help.textContent += " · 현장 근거 " + evidence.records.length + "건 적용";
     el("quickPack").hidden = !fileOnly && !el("quickPack").hasAttribute("data-failed");
-    for (const b of form.querySelectorAll("[data-mm]")) {
-      b.setAttribute("aria-pressed", String(+b.dataset.mm === plan?.focalLengthMm));
-    }
   }
 
   function abort() {
@@ -243,7 +251,7 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     const access = accessAt(evidence.records,chosen.ll,chosen.time);
     const warning = current()?.target === "M31" && light !== "밤" ? " · 하늘이 밝아 M31 관측이 어렵습니다" : "";
     el("shotDetail").textContent = light + warning + " · " + coords(site.lat,site.lon) +
-      " · 전경까지 " + metric(site.distance) + " · 오차 " + (answer.error < .0005 ? "0.001° 미만" : answer.error.toFixed(3) + "°") +
+      " · 촬영 방위 " + (+site.az.toFixed(2) % 360) + "° · 전경까지 " + metric(site.distance) + " · 오차 " + (answer.error < .0005 ? "0.001° 미만" : answer.error.toFixed(3) + "°") +
       (partial ? " · 원거리 미확인" : " · 지형·건물 통과") + " · " + roadLabel(guide) + " · " + (access.label || "출입 미확인");
     draw(chosen);
   }
@@ -258,13 +266,14 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       const causes = [
         [foreground,"지형에 의한 전경 가림"], [sky,"지형에 의한 천체 가림"], [building,"건물 가림"],
         [heights,"건물 높이 누락"], [coverage,"건물 자료 구역 밖"], [unknown,"자료 부족"],
-        [stats.outside,"구도·조건 밖"], [stats.water,"지도상 수면"], [stats.excluded,"출입 제한"],
+        [stats.direction,"촬영 방향 밖"], [stats.outside,"구도·조건 밖"], [stats.water,"지도상 수면"], [stats.excluded,"출입 제한"],
       ].filter(([count]) => count).sort((a,b) => b[0]-a[0]);
       const why = causes.length ? causes[0][1] + " " + causes[0][0] + "건" :
         "자료 범위에서 이 구도와 만나는 지점을 찾지 못했습니다.";
       const restricted = stats.excluded && causes[0]?.[1] !== "출입 제한";
       indicate(fields.date.value + " · 촬영지 0곳 · " + why + (restricted ? " · 출입 제한 " + stats.excluded + "건 제외" : ""));
       empty.hidden = false;
+      el("retryAllDirections").hidden = !points.current?.direction;
       exclusions.hidden = !stats.tested;
       example = result.example;
       el("exclusionTitle").textContent = "검사 " + stats.tested + "건의 제외 사유" + (example ? "와 가림 지도" : "");
@@ -292,7 +301,7 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
       button.onclick = () => chooseShot(i);
       return button;
     }));
-    indicate((previousDay ? fields.date.value + " · " : "") + "시각을 눌러 구도를 보세요. 125 m 안의 후보는 묶었습니다." +
+    indicate((previousDay ? fields.date.value + " · " : "") + "시각을 고르고 ‘촬영지 시점’으로 비교하세요. 125 m 안의 후보는 묶었습니다." +
       (excluded ? " " + excluded : ""));
     chooseShot(matches.indexOf(first),true);
   }
@@ -375,6 +384,11 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
   restoreDay.onclick = () => {
     if (!task && previousDay) applyDay(previousDay.date,previousDay.occurrence);
   };
+  el("retryAllDirections").onclick = () => {
+    if (task || empty.hidden || !points.current?.direction) return;
+    points.setDirection();
+    if (!search.disabled) run();
+  };
   otherDay.onclick = async () => {
     if (empty.hidden) return;
     if (task) return stop.click();
@@ -413,13 +427,7 @@ export function setupDesk({ current, transfer, points, useFujiData, evidence, dr
     }
   };
 
-  for (const button of form.querySelectorAll("[data-mm]")) {
-    button.onclick = () => {
-      fields.focalLengthMm.value = button.dataset.mm;
-      fields.focalLengthMm.dispatchEvent(new Event("input", { bubbles:true }));
-    };
-  }
-  el("viewSide").onchange = () => draw(chosen);
+  setupZoom(form, controls);
   form.addEventListener("planchange", refresh);
   el("toFrame").onclick = () => jumpTo("frameBlock");
   el("adjustFrame").onclick = () => jumpTo("precisionBlock");

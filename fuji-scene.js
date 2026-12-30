@@ -1,9 +1,9 @@
-import { displacement, foregroundAngles, framing } from "./alignment.mjs";
-import { pixel } from "./alignment.js";
+import { chordPoint, displacement, foregroundAngles, framing } from "./alignment.mjs";
+import { pixel, rayPosition } from "./alignment.js";
 import { hasPointTiles, pointTile } from "./fuji-point.js";
 import { inFuji, fujiBounds } from "./fuji-search.js";
 import { axis, rad } from "./studio-plan.js";
-import { initData, dem, db } from "./studio-model.js";
+import { initData, dem, db, surroundings } from "./studio-model.js";
 import { mountain, paintSky, disk } from "./studio-photo.js";
 
 const examples = [
@@ -17,7 +17,7 @@ const xy = (lat, lon) => [
   (lon + 180) / 360 * width,
   (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) * width / 2,
 ];
-let patch, example, controller, initial;
+let patch, draft, example, controller, initial;
 const tiles = fujiBounds.map(([w,s,e,n]) => [...pixel(n,w,15), ...pixel(s,e,15)]);
 
 // 정상부는 시작 화면의 표고를 공유한다. 그 밖은 선택점 주변 자료만 조합한다.
@@ -59,6 +59,8 @@ export async function prepareSketch(plan, pack, transfer, refresh) {
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
   const [x,y] = xy(plan.latitude,plan.longitude);
   const margin = pack ? 1030 : 300;
+  // 검색용 자료가 넓어져도 이미 그린 목표 구도의 DEM 범위 유지
+  if (draft && (draft.x !== x || draft.y !== y)) draft = undefined;
   if (contains(patch, x, y, margin)) return;
   try {
     if (!initial) initial = initData(AbortSignal.timeout(20000)).catch(() => { initial = null; });
@@ -82,13 +84,52 @@ export async function prepareSketch(plan, pack, transfer, refresh) {
   refresh();
 }
 
-export function previewFor(plan, site) {
+// 기준점에서의 역방위와 카메라에서 보는 방위는 자오선 수렴만큼 다르다.
+export function orbitCamera(point, camera, az) {
+  const distance = displacement([camera.lat,camera.lon],point).metres;
+  if (!(distance >= 1) || !Number.isFinite(az)) return;
+  let back = az + 180;
+  for (let i=0; i<4; i++) {
+    const ll = chordPoint(point,back,distance);
+    if (!ll) return;
+    const delta = (displacement(ll,point).bearing - az + 540) % 360 - 180;
+    if (Math.abs(delta) < .00001)
+      return { ...camera, lat:ll[0], lon:ll[1], name:"직접 회전" };
+    back -= delta;
+  }
+}
+
+// 선택점 부근의 능선이 시선보다 뚜렷이 높을 때만 주의 표시. 후보 판정에는 쓰지 않는다.
+function nearerRidge(plan, sample) {
+  const { lat, lon, distance, ground, tripodM, patch } = sample;
+  const target = {lat:plan.latitude,lon:plan.longitude};
+  const phi = target.lat*rad, to = lat*rad, delta = (lon-target.lon)*rad;
+  const bearing = Math.atan2(Math.sin(delta)*Math.cos(to),
+    Math.cos(phi)*Math.sin(to)-Math.sin(phi)*Math.cos(to)*Math.cos(delta));
+  const earth = 6371000;
+  for (let d=16; d<distance-16; d+=8) {
+    const p = rayPosition(target,bearing,d/earth);
+    const [x,y] = xy(p.lat,p.lon);
+    if (!contains(patch,x,y,1)) break;
+    const z = patch.arr[Math.round(y-patch.y)*patch.w + Math.round(x-patch.x)]/4;
+    const line = plan.elevationM + (ground+tripodM-plan.elevationM)*d/distance - d*(distance-d)/(2*earth);
+    if (z > line+12) return true;
+  }
+  return false;
+}
+
+export function previewFor(plan, site, view = {}) {
   if (plan.foreground !== "mountain" || plan.shape || !inFuji(plan.latitude,plan.longitude)) return;
-  if (!contains(patch, ...xy(plan.latitude,plan.longitude), 20)) return;
+  const [x,y] = xy(plan.latitude,plan.longitude);
+  if (!contains(patch, x,y, 20)) return;
+  if (!site && (draft?.x !== x || draft.y !== y)) draft = { x,y,patch };
   const point = [plan.latitude,plan.longitude];
-  const stored = !plan.viewSide && example?.point.latitude === plan.latitude && example.point.longitude === plan.longitude;
-  const available = examples.filter(p => displacement(point,[p.lat,p.lon]).metres > 2500);
-  const camera = site ?? (stored ? example : examples.find(p => p.id === plan.viewSide)) ??
+  const stored = !view.side && example?.point.latitude === plan.latitude && example.point.longitude === plan.longitude;
+  const range = p => displacement(point,[p.lat,p.lon]).metres;
+  const coincident = examples.find(p => range(p) < 1)?.id;
+  const preferred = stored && range(example) >= 1 ? example : examples.find(p => p.id === view.side && p.id !== coincident);
+  const available = examples.filter(p => range(p) > 2500);
+  const base = site ?? preferred ??
     available.sort((a,b) => {
       const side = p => {
         const north = p.lat - 35.3628, east = (p.lon - 138.7309)*.815;
@@ -96,13 +137,28 @@ export function previewFor(plan, site) {
       };
       return side(b)-side(a);
     })[0];
+  const camera = !site && base && Number.isFinite(view.az) ? orbitCamera(point,base,view.az) : base;
   if (!camera || !Number.isFinite(camera.ground)) return;
-  const {lat, lon, ground, tripodM = 1.6} = camera;
+  const {lat, lon, tripodM = 1.6} = camera;
+  let ground = camera.ground;
+  const orbit = !site && Number.isFinite(view.az);
+  let estimated = orbit;
+  if (orbit && surroundings) {
+    const [x,y] = xy(lat,lon);
+    const col = Math.round((x-surroundings.x)/surroundings.step);
+    const row = Math.round((y-surroundings.y)/surroundings.step);
+    const z = surroundings.arr[row*surroundings.w+col];
+    if (col>=0 && col<surroundings.w && row>=0 && row<surroundings.h && Number.isFinite(z)) {
+      ground = z/4;
+      estimated = false;
+    }
+  }
   const {bearing, altitude} = foregroundAngles(plan,lat,lon,ground+tripodM);
   const distance = displacement([lat,lon],point).metres;
   if (!(distance >= 1) || !Number.isFinite(altitude)) return;
-  const sample = { lat, lon, ground, tripodM, pos:xy(lat,lon), az:bearing, alt:altitude, distance, patch };
-  return { sample, name:site ? "선택 촬영지" : camera.name };
+  const sample = { lat, lon, ground, tripodM, pos:xy(lat,lon), az:bearing, alt:altitude, distance, patch:site ? patch : draft.patch, surroundings };
+  return { sample, name:site ? "선택 촬영지" : camera.name, estimated, coincident,
+    behind: !site && !estimated && nearerRidge(plan,sample) };
 }
 
 // 전경에서 벗어난 광축과 카메라 회전을 센서 좌표와 같은 변환으로 계산한다.
