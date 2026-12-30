@@ -23,6 +23,7 @@ import { jumpTo, revealMap } from "./workspace.js";
 
 const el = id => document.getElementById(id);
 const coords = ll => ll.map(x => x.toFixed(6)).join(", ");
+const cameraHeight = plan => +plan.cameraM.toPrecision(12) + " m";
 const compass = bearing => ["북쪽","북동쪽","동쪽","남동쪽","남쪽","남서쪽","서쪽","북서쪽"][Math.round(bearing/45)%8];
 const world = lon => lon >= -180 && lon < 180 ? lon : ((lon % 360 + 540) % 360) - 180;
 let savedCamera, disposeField;
@@ -357,7 +358,7 @@ export function showForecast(settings, useFujiData, sharedEvidence, viewState, o
       for (const d of days) d.button.setAttribute("aria-pressed", d === day);
       const limits = centerLimits(plan);
       el("mapContext").textContent = `${detail.label} × ${body} · ${plan.date} · ${plan.focalLengthMm}\u00a0mm`;
-      el("summary").textContent = `${detail.label} · ${plan.date} · ${zoneLabel(plan.timeZone, day.rows[0]?.time ?? new Date(plan.date))}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${plan.cameraM} m` +
+      el("summary").textContent = `${detail.label} · ${plan.date} · ${zoneLabel(plan.timeZone, day.rows[0]?.time ?? new Date(plan.date))}  |  ${name} × ${body} · ${mode} · 오차 좌우 ±${limits.x}° · 상하 ±${limits.y}° · ${plan.focalLengthMm} mm · 카메라 해발 ${cameraHeight(plan)}` +
         (plan.foreground === "mountain" ? ` · 전경 ${plan.latitude}°, ${plan.longitude}° / ${plan.elevationM} m` : "") +
         (direction ? ` · 전경 방위 ${direction.az}° ±${direction.width}°` : "");
       draw(i);
@@ -1326,16 +1327,16 @@ export function showForecast(settings, useFujiData, sharedEvidence, viewState, o
         const estimate = mismatch(plan) || (model.matches(sky,pin) ? "구도 일치" : "구도 밖");
         const [symbol,,state] = sampleVerdict(fixed,result);
         el("pinText").textContent = `고정 위치 ${coords(pin)} · ${symbol} ${state} · ${accessAt(evidence,pin,time).text} · ` +
-          `기하 추정(해발 ${plan.cameraM} m) ${estimate} · ${fixed.height.sourceAt || result.far ? "전경 지형 " : ""}${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
+          `기하 추정(해발 ${cameraHeight(plan)}) ${estimate} · ${fixed.height.sourceAt || result.far ? "전경 지형 " : ""}${fixed.trace?.reason ?? fixed.trace?.state ?? "지형 미확인"} · ` +
           `${buildingText(result.buildings,fixed,result)} · 검사 일치 시간대`;
       } else if (pin) {
         dot(display(pin),"white",5,"#6a2ead");
         const hit = model.matches(sky,pin);
         const estimate = mismatch(plan) || (hit ? "현재 구도 일치" : "현재 구도 밖");
         el("pinText").textContent = `고정 위치 ${coords(pin)} · ○ 지형 미검사 · ${accessAt(evidence,pin,time).text} · ` +
-          `${compare ? detail.label + (detail.visible ? " · " : " (숨김) · ") : ""}기하 추정(해발 ${plan.cameraM} m) · ${estimate} · 일치 시간대`;
+          `${compare ? detail.label + (detail.visible ? " · " : " (숨김) · ") : ""}기하 추정(해발 ${cameraHeight(plan)}) · ${estimate} · 일치 시간대`;
       } else {
-        el("pinText").textContent = `기하 추정(해발 ${plan.cameraM} m) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
+        el("pinText").textContent = `기하 추정(해발 ${cameraHeight(plan)}) · 고정 위치 없음 · 지도에서 한 곳을 누르면 그 자리의 일치 시간대를 확인합니다.`;
       }
       if (!planetNow.hidden) {
         planetNow.replaceChildren(`전경 기준 · ${planetDirection(body, sky)} · 굴절 제외`);
