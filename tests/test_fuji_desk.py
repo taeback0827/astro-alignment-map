@@ -26,9 +26,19 @@ class FujiDeskTests(BrowserCase):
         q("[data-mm='105']").click()
         saved = self.page.evaluate("localStorage.shootingPlan")
         self.assertEqual(json.loads(saved)["focalLengthMm"], 105)
-        self.page.route("**/fuji-point.js", lambda route: route.fulfill(status=503), times=1)
+        failed = []
+
+        def unavailable(route):
+            route.fulfill(status=503, content_type="text/plain", body="Service Unavailable")
+            failed.append(route.request.url)
+
+        self.page.route("**/fuji-point.js", unavailable, times=1)
         self.page.reload(wait_until="domcontentloaded", timeout=READY_MS)
-        self.errors.remove(f"503 {self.root}fuji-point.js")
+        # Firefox는 모듈을 거부할 때 response 이벤트를 생략할 수 있다.
+        self.assertEqual(failed, [self.root + "fuji-point.js"])
+        expected = f"503 {failed[0]}"
+        if expected in self.errors:
+            self.errors.remove(expected)
         expect(q("#planStartup")).to_contain_text("열지 못했습니다")
         for item in ("#planNav", "#plan", "#pointEditor", "#tryFuji", "#savedBoard"):
             expect(q(item)).to_be_hidden()
