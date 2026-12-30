@@ -50,7 +50,8 @@ jobs:
   ui:
     name: 지도와 화면 · ${{ matrix.browser }} · ${{ matrix.suite }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    # 브라우저 설치와 지도 회귀 검사 시간을 모두 포함
+    timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:

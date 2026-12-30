@@ -13,7 +13,7 @@ const regionNames = [
 export function deskMap(select, selectShot) {
   const L = globalThis.L;
   const map = L.map("fieldMap", {
-    minZoom: 10, maxZoom: 17, zoomSnap: .125, zoomControl: false, zoomAnimation: false, fadeAnimation: false,
+    minZoom: 8.5, maxZoom: 17, zoomSnap: .125, zoomControl: false, zoomAnimation: false, fadeAnimation: false,
     scrollWheelZoom: false, maxBounds: [[35.105,138.44],[35.605,139.02]],
     maxBoundsViscosity: 1, attributionControl: false,
   }).setView(summit, 15);
@@ -31,7 +31,7 @@ export function deskMap(select, selectShot) {
     const {x,y} = map.latLngToContainerPoint(origin);
     const size = map.getSize();
     element.classList.toggle("edge", x < 13 || y < 14 || x > size.x-13 || y > size.y-14);
-    element.classList.toggle("flip", x > size.x-100);
+    element.classList.toggle("flip", x > size.x-100 || (x > size.x/2 && map.getZoom()<12));
   }
   const bounds = L.latLngBounds(fujiBounds.flatMap(([w,s,e,n]) => [[s,w],[n,e]]));
   // 네 구역은 각 경도에서 한 구간으로 이어진다. 내부 접합선은 표시하지 않는다.
@@ -50,11 +50,15 @@ export function deskMap(select, selectShot) {
   }).addTo(map);
   function drawLabels() {
     labels.clearLayers();
+    canvas.classList.toggle("regional", map.getZoom() < 12);
     if (map.getZoom() <= 13) {
       for (const [label, lat, lon] of regionNames) {
         const xy = map.latLngToLayerPoint([lat,lon]);
-        if (origin && map.latLngToLayerPoint(origin).distanceTo(xy)<80 ||
-            shots.some(p => map.latLngToLayerPoint(p.ll).distanceTo(xy)<82)) continue;
+        if (origin) {
+          const point = map.latLngToLayerPoint(origin);
+          if (Math.abs(point.y-xy.y)<34 && Math.abs(point.x-xy.x)<120) continue;
+        }
+        if (shots.some(p => map.latLngToLayerPoint(p.ll).distanceTo(xy)<82)) continue;
         L.marker([lat, lon], { interactive:false, keyboard:false, icon:L.divIcon({
           html:label, className:"regionName", iconSize:[94,24],
         }) }).addTo(labels);
@@ -69,7 +73,17 @@ export function deskMap(select, selectShot) {
     el("fieldIn").disabled = map.getZoom() === map.getMaxZoom();
     el("fieldOut").disabled = map.getZoom() === map.getMinZoom();
   }
-  const overview = () => map.fitBounds(bounds, { padding: [16, 16], maxZoom: 12, animate: false });
+  function overview() {
+    const bar = el("fieldAll").parentElement;
+    const coord = el("fieldCoord");
+    const height = map.getSize().y;
+    // 좁은 화면과 확대 글자에서도 남북 끝 전경을 조작부 사이에 둔다.
+    const tools = coord.parentElement;
+    const bottom = height - tools.offsetTop - tools.offsetHeight + coord.offsetHeight;
+    const labelHeight = target?.getElement()?.querySelector("span").offsetHeight || 28;
+    const margin = Math.max(bar.offsetTop + bar.offsetHeight + labelHeight/2 + 5, bottom + 5);
+    map.fitBounds(bounds, { padding:[32, Math.min(height*.34, margin)], maxZoom:12, animate:false });
+  }
   function center() {
     if (origin) map.setView(origin, map.getSize().x < 500 ? 15 : 16, { animate: false });
     else map.setView(summit, 15, { animate: false });

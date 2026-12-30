@@ -72,6 +72,7 @@ main:has(> #editor:not([hidden])) {
 #fieldDesk #fieldCanvas .fieldBar button:last-child {border-radius:0 10px 10px 0}
 #fieldCanvas .fieldTools {inset:auto 18px max(36px,1.8rem);gap:10px;pointer-events:none}
 #fieldCanvas .fieldTools button {pointer-events:auto}
+#fieldMap.regional ~ .fieldTools #pickHelp {display:none}
 #fieldCanvas #fieldRay {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 #fieldCanvas #fieldRay svg {flex:none}
 #fieldCanvas #pickHelp {box-sizing:border-box;padding:10px 14px;font-weight:620;font-size:.92rem;text-wrap:pretty}
@@ -89,6 +90,7 @@ main:has(> #editor:not([hidden])) {
   text-shadow:-1px 1px 1px #fffaee,1px -1px 1px #fffaee,1px 1px 1px #fffaee,-1px -1px 1px #fffaee;
   border:none;background:transparent;box-shadow:none;
 }
+#fieldMap .regionName {display:grid;place-items:center;font-size:min(.92rem,18px);white-space:nowrap}
 #fieldMap .peakName::before {display:none}
 #fieldMap .fieldTarget {display:grid;place-items:center;pointer-events:none}
 .fieldTarget i {width:16px;height:16px;transform:rotate(45deg);background:#07533a;border:3px solid white;box-shadow:0 2px 10px #18261fb3}

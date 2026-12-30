@@ -246,6 +246,25 @@ class FujiDeskTests(BrowserCase):
         self.page.on("request", lambda r: downloads.append(r.url) if r.url.endswith(".zip") else None)
         self.page.goto(url)
         expect(q("#fieldMap")).to_be_visible(timeout=READY_MS)
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.choose("35.225, 138.614")
+        expect(q("#fieldInput")).to_be_hidden(timeout=READY_MS)
+        self.assertEqual(self.coordinates(),[35.225,138.614,122.9])
+        q("#fieldAll").click()
+        expect(q(".fieldTarget")).to_be_visible()
+        self.assertTrue(q("#fieldCanvas").evaluate("""el => {
+            const area = el.getBoundingClientRect();
+            const tools = [...el.querySelectorAll(".fieldBar,.mapKeys,#pickHelp,#fieldCoord")]
+                .filter(control => control.offsetWidth).map(control => control.getBoundingClientRect());
+            return [...el.querySelectorAll(".fieldTarget,.fieldTarget span")].every(pin => {
+                const box = pin.getBoundingClientRect();
+                return box.left >= area.left && box.right <= area.right &&
+                    box.top >= area.top && box.bottom <= area.bottom &&
+                    tools.every(t => t.right <= box.left || t.left >= box.right ||
+                        t.bottom <= box.top || t.top >= box.bottom);
+            });
+        }"""))
+        q("#fieldPeak").click()
         self.choose("35.4, 138.55")
         expect(q("#fieldFeedback")).to_contain_text("선택했습니다",timeout=READY_MS)
         self.assertEqual(self.coordinates(),[35.4,138.55,923.7])
@@ -254,7 +273,6 @@ class FujiDeskTests(BrowserCase):
         expect(q("#previewMode")).to_contain_text("모의 구도",timeout=READY_MS)
         self.assertEqual(self.coordinates()[:2],[35.368984,138.743182])
         self.assertEqual(downloads,[])
-        self.page.set_viewport_size({"width":390,"height":844})
         q("#goCalculate").click()
         expect(q("#fieldActions")).to_be_in_viewport()
         expect(q("#forecast")).to_be_hidden()

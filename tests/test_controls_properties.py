@@ -194,6 +194,8 @@ class ControlsProperties(BrowserCase):
             self.page.goto(self.root + "fuji.html" + suffix)
             self.q('a[href="plan.html#optionsTitle"]').press("Enter")
             expect(self.q("#optionsTitle")).to_be_focused()
+            # Firefox는 모듈의 focus() 직후 DOMContentLoaded보다 먼저 반환할 수 있다.
+            self.page.wait_for_load_state("domcontentloaded")
             self.assertEqual(self.page.evaluate("window.initialFocus"), "optionsTitle")
 
     def test_compare_reasons(self) -> None:
