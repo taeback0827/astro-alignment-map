@@ -32,8 +32,9 @@ async function openArchive(bytes) {
     const data = compressed.get(path);
     if (!data) return null;
     try {
-      const stream = new Blob([data]).stream();
-      const result = await new Response(stream.pipeThrough(new DecompressionStream("deflate-raw"))).json();
+      // 화면을 떠나도 Blob URL에 의존하지 않고 선택한 건물 타일만 해제한다.
+      const stream = new Response(data).body.pipeThrough(new DecompressionStream("deflate-raw"), { signal });
+      const result = await new Response(stream).json();
       signal?.throwIfAborted();
       return result;
     } catch {
@@ -135,16 +136,19 @@ function cache(mode, action, signal) {
   });
 }
 
-export async function readFujiPack(file, onProgress, signal) {
+async function verifiedArchive(file, onProgress, signal, restore = false) {
   signal?.throwIfAborted();
-  if (!(file instanceof Blob) || file.size !== fujiRelease.bytes) {
+  const cachedBytes = restore && file instanceof ArrayBuffer;
+  const validSize = cachedBytes ? file.byteLength === fujiRelease.bytes :
+    file instanceof Blob && file.size === fujiRelease.bytes;
+  if (!validSize) {
     throw new Error(`파일 크기가 맞지 않습니다. ${name} 원본을 선택하세요.`);
   }
   if (!globalThis.crypto?.subtle) throw new Error("SHA-256 검증에는 HTTPS 또는 localhost가 필요합니다.");
   onProgress?.("후지산 ZIP 읽는 중", 5);
   let bytes;
   try {
-    bytes = new Uint8Array(await file.arrayBuffer());
+    bytes = new Uint8Array(cachedBytes ? file : await file.arrayBuffer());
   } catch {
     throw new Error("후지산 ZIP을 읽을 수 없습니다. 파일을 다시 선택하세요.");
   }
@@ -163,17 +167,33 @@ export async function readFujiPack(file, onProgress, signal) {
   onProgress?.("구역과 지형·건물 색인 읽는 중", 65);
   const pack = await openArchive(bytes);
   signal?.throwIfAborted();
+  return { pack, buffer: bytes.buffer };
+}
+
+export async function readFujiPack(file, onProgress, signal) {
+  const { pack } = await verifiedArchive(file, onProgress, signal);
   return pack;
 }
 
+async function saveArchive(file, buffer, signal) {
+  const put = value => cache("readwrite", store => store.put(value, name), signal);
+  try {
+    await put(file);
+  } catch (error) {
+    signal?.throwIfAborted();
+    // 일부 WebKit은 Blob 저장을 거부한다. 원본을 다시 읽지 않고 확인한 바이트만 저장한다.
+    if (!["UnknownError", "DataCloneError"].includes(error?.name)) throw error;
+    await put(buffer);
+  }
+}
+
 async function load(file, restore, onProgress, signal) {
-  const pack = await readFujiPack(file, onProgress, signal);
+  const { pack, buffer } = await verifiedArchive(file, onProgress, signal, restore);
   let warning = "";
   if (!restore) {
     onProgress?.("브라우저에 저장 중", 85);
     try {
-      // 원본 Blob을 그대로 저장한다. 읽은 뒤 파일이 바뀌거나 지워지면 넣기 오류 또는 복원 해시로 걸린다.
-      await cache("readwrite", store => store.put(file, name), signal);
+      await saveArchive(file, buffer, signal);
     } catch {
       signal?.throwIfAborted();
       warning = "브라우저에 저장하지 못해 현재 화면에서만 사용합니다. 저장 공간과 사이트 설정을 확인하세요.";

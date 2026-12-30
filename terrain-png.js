@@ -27,8 +27,14 @@ async function decodeRgbPng(bytes, signal, invalid) {
       view.getUint32(offset + 4) !== 0x49454e44) throw invalid;
 
   const rows = new Uint8Array((stride + 1) * 256);
-  const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"), { signal });
-  const reader = stream.getReader();
+  // 페이지 전환 중에도 임시 Blob URL 없이 표고 타일 조각을 순서대로 전달한다.
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(part);
+      controller.close();
+    },
+  });
+  const reader = stream.pipeThrough(new DecompressionStream("deflate"), { signal }).getReader();
   let length = 0;
   while (true) {
     const { value, done } = await reader.read();

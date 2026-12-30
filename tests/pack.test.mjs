@@ -116,9 +116,63 @@ test("공식 ZIP의 구역·정상 타일을 불러오고 복원과 삭제를 �
   assert.equal(await restoreFujiPack(), null);
 });
 
-test("저장 용량이 부족해도 검증된 ZIP은 현재 화면에서 유지한다", { skip: !zip }, async t => {
-  const records = storage(t, undefined, true);
+test("Blob 저장을 거부하면 이미 검증한 바이트로 한 번만 저장하고 복원 때도 검사한다", { skip: !zip }, async t => {
+  const file = await openAsBlob(zip);
+  const writes = [];
+  const records = storage(t, undefined, false, value => {
+    writes.push(value);
+    if (value instanceof Blob) throw new DOMException("blob", "UnknownError");
+    return value;
+  });
+  const pack = await importFujiPack(file);
+  assert.equal(pack.saved, true);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0], file);
+  const buffer = records.get(fujiRelease.name);
+  assert.ok(buffer instanceof ArrayBuffer);
+  assert.equal(buffer.byteLength, fujiRelease.bytes);
+  const restored = await restoreFujiPack();
+  assert.deepEqual(await restored.readTerrain(29011, 12939), await pack.readTerrain(29011, 12939));
+  assert.equal(writes.length, 2);
+  new Uint8Array(buffer)[5000] ^= 1;
+  await assert.rejects(restoreFujiPack(), /SHA-256이 일치하지 않습니다/);
+  await deleteFujiPack();
+  assert.equal(await restoreFujiPack(), null);
+});
+
+test("바이트 저장도 실패하면 이전 자료를 남기고 현재 화면에서만 새 자료를 사용한다", { skip: !zip }, async t => {
+  const previous = new Blob(["previous"]);
+  let attempts = 0;
+  const records = storage(t, previous, false, value => {
+    attempts++;
+    throw new DOMException("denied", value instanceof Blob ? "DataCloneError" : "QuotaExceededError");
+  });
   const pack = await importFujiPack(await openAsBlob(zip));
+  assert.equal(attempts, 2);
+  assert.equal(records.get(fujiRelease.name), previous);
+  assert.equal(pack.saved, false);
+  assert.match(pack.warning, /현재 화면/);
+  assert.ok(await pack.readTerrain(29011, 12939));
+});
+
+test("Blob 저장이 중단되면 바이트로 재시도하지 않는다", { skip: !zip }, async t => {
+  const controller = new AbortController();
+  let attempts = 0;
+  const records = storage(t, undefined, false, () => {
+    attempts++;
+    controller.abort();
+    throw new DOMException("blob", "UnknownError");
+  });
+  await assert.rejects(importFujiPack(await openAsBlob(zip), undefined, controller.signal), { name: "AbortError" });
+  assert.equal(attempts, 1);
+  assert.equal(records.size, 0);
+});
+
+test("저장 용량이 부족해도 검증된 ZIP은 현재 화면에서 유지한다", { skip: !zip }, async t => {
+  let attempts = 0;
+  const records = storage(t, undefined, true, () => { attempts++; });
+  const pack = await importFujiPack(await openAsBlob(zip));
+  assert.equal(attempts, 1);
   assert.equal(records.size, 0);
   assert.equal(pack.saved, false);
   assert.match(pack.warning, /현재 화면/);
