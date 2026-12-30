@@ -384,8 +384,23 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     }
     location.assign(`fuji.html?point=${points.current.id}`);
   };
-  import("./roof-map.js").catch(() => {
-    document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
+  // 후지산 계획은 델프트 지붕 편집기를 받지 않는다.
+  const foreground = form.elements.foreground;
+  let roofMap;
+  function prepareRoof() {
+    if (foreground.disabled || foreground.value !== "building") return;
+    return roofMap ??= import("./roof-map.js").catch(() => {
+      document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
+    });
+  }
+  form.addEventListener("planchange", prepareRoof);
+  foreground.addEventListener("change", async () => {
+    const pending = prepareRoof();
+    if (!pending) return;
+    const from = document.activeElement;
+    await pending;
+    const panel = document.querySelector("#roofs");
+    if (!panel.hidden && document.activeElement === from) panel.scrollIntoView();
   });
 
   function showReference(option) {

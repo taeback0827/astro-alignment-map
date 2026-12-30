@@ -10,11 +10,12 @@ export function pointLabel(point) {
 }
 
 function updateName(point, next) {
-  if (next.foreground !== "mountain" || next.shape || !point) return;
+  if (next.shape || !point || point.foreground !== "mountain" && next.foreground !== "mountain") return;
   const known = p => targets.find(t => t.latitude === p.latitude && t.longitude === p.longitude);
   if (point.name && point.name !== known(point)?.name &&
       !["후지산 남동 능선","후지산 선택점","후지산 검봉"].includes(point.name)) return;
-  if (next.source?.startsWith("후지산 DEM")) point.name = known(next)?.name ?? "후지산 선택점";
+  if (next.foreground !== "mountain") point.name = "";
+  else if (next.source?.startsWith("후지산 DEM")) point.name = known(next)?.name ?? "후지산 선택점";
   else if (point.latitude !== next.latitude || point.longitude !== next.longitude) point.name = "";
 }
 
@@ -84,7 +85,7 @@ export function editPoints(form, saved, update, getPack) {
       button.textContent = pointLabel(p);
       const detail = document.createElement("small");
       detail.textContent = p.shape
-        ? `${p.shape.type === "area" ? "면" : "선"} · ${({ manual: "직접 입력", dem: "DEM", "3dbag": "3DBAG" })[p.shape.source]}`
+        ? `${p.shape.type === "area" ? "면" : "선"} · ${({ manual: "직접 입력", dem: "DEM", "3dbag": "3DBAG" })[p.shape.source] ?? "출처 미확인"}`
         : `${p.elevationM}\u00a0m · ${p.source} · ${p.manual ? "확정" : "미확정"}`;
       if (p.direction) detail.textContent += ` · ${p.direction.az}° ±${p.direction.width}°`;
       button.append(detail);

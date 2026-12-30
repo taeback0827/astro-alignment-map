@@ -461,7 +461,4 @@ function update() {
 }
 
 form.addEventListener("planchange", update);
-fields.foreground.addEventListener("change", () => {
-  if (!panel.hidden) panel.scrollIntoView();
-});
 update();
