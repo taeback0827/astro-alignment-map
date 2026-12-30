@@ -1,4 +1,5 @@
 """후지산에서 임의 전경을 찍고 같은 구도와 시간으로 이어가는 흐름."""
+import json
 import os
 import unittest
 from zipfile import ZipFile
@@ -227,6 +228,54 @@ class FujiDeskTests(BrowserCase):
         expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
         expect(q("#quickPack")).to_be_hidden()
         self.assertEqual(self.coordinates(),original)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_access_window_shared_with_detail(self):
+        self.pages()
+        q = self.q
+        closed = {"kind":"closed", "source":"일시 통제 시험", "zone":"네 구역",
+                  "points":[[35,138],[36,138],[36,139],[35,139]],
+                  "from":"2027-02-20T00:00+09:00","until":"2027-02-21T00:00+09:00"}
+        upload = {"name":"closed.json","mimeType":"application/json",
+                  "buffer":json.dumps([closed],ensure_ascii=False).encode()}
+        q("#searchFuji").click()
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        q("#openShot").click()
+        expect(q("#pinText")).to_contain_text("지형 통과",timeout=45000)
+        q("#accessFile").set_input_files(upload)
+        expect(q("#pinText")).to_contain_text("추천 제외 · 출입 통제")
+        q("#edit").click()
+        expect(q("#fieldShots")).to_be_hidden()
+        expect(q("#searchHelp")).to_contain_text("현장 근거 1건")
+        q("#planAccess summary").click()
+        expect(q("#accessFile")).to_be_visible()
+        q("#accessFile").set_input_files({**upload, "buffer":b"invalid"})
+        expect(q("#accessStatus")).to_contain_text("이전 근거 1건 유지")
+        q("#searchFuji").click()
+        expect(q("#fieldFeedback")).to_contain_text("출입 제한",timeout=60000)
+        expect(q("#fieldShots")).to_be_hidden()
+        q("#clearAccess").click()
+        expect(q("#searchHelp")).not_to_contain_text("현장 근거")
+        q("#searchFuji").click()
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        self.assertNotIn("일시 통제 시험",self.page.evaluate("JSON.stringify(localStorage)"))
+        self.assertEqual(len(self.downloads),1)
+
+    @unittest.skipUnless(os.getenv("FUJI_PACK_ZIP"), "후지산 배포 자료 필요")
+    def test_fuji_pack_m31_daylight_is_not_dark_sky(self):
+        self.pages()
+        q = self.q
+        self.choose("35.3592187,138.7314677")
+        expect(q("#fieldInput")).to_be_hidden()
+        q("[name=target]").select_option("M31")
+        q("[name=date]").fill("2027-08-10")
+        q("[name=focalLengthMm]").fill("135")
+        q("[name=offsetXDeg]").fill("0.27")
+        q("[name=offsetYDeg]").fill("-0.1")
+        q("[name=frameY]").fill("60")
+        q("#searchFuji").click()
+        expect(q("#shotTime")).to_contain_text("일치",timeout=60000)
+        expect(q("#shotDetail")).to_contain_text("하늘이 밝아 M31 관측이 어렵습니다")
 
     @unittest.skipUnless(os.getenv("FUJI_PAGES_DIST"), "정적 배포 파일 필요")
     def test_fuji_pack_published_routes_and_height_tiles(self):

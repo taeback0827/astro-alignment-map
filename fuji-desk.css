@@ -30,7 +30,7 @@ main:has(> #editor:not([hidden])) {
   grid-column:1/-1;margin-inline:calc(-1 * var(--inner));max-width:none;
   width:100cqi;align-items:stretch;background:var(--panel);border-bottom:1px solid var(--rule);
 }
-#editor #fieldDesk #options {
+#editor #fieldDesk #options:not([hidden]) {
   display:flex;flex-direction:column;background:var(--panel);min-width:0;margin:0;
   padding:0;border-radius:0;border-left:1px solid var(--rule);
 }
@@ -219,6 +219,14 @@ main:has(> #editor:not([hidden])) {
 #plan .pointOptions p {font-size:.92rem;margin:6px 0;color:var(--muted)}
 #plan .pointOptions h2 {font-size:1.125rem;margin:0 auto 0 0}
 #editor #plan :is(#settingsBlock,#precisionBlock) {min-width:0}
+#planAccess {padding-block:12px;border-top:1px solid var(--rule)}
+#planAccess summary {cursor:pointer;font-weight:660}
+#planAccess .hint {margin:10px 0}
+#accessControls {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;overflow-wrap:anywhere}
+#accessControls label {min-width:0;max-width:100%}
+#accessControls input {display:block;box-sizing:border-box;max-width:100%;min-width:0}
+#accessControls button {min-height:44px}
+#accessStatus {font-size:.9rem}
 #editor #tryFuji {margin:30px var(--inner)}
 @media (max-width:900px) {
   #editor #plan #fieldDesk {grid-template-columns:minmax(0,1fr)}

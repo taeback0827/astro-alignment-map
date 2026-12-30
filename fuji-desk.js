@@ -1,3 +1,4 @@
+import { accessAt } from "./access.js";
 import { loadGround, roadLabel } from "./fuji-ground.js";
 import { framing } from "./alignment.mjs";
 import { readFujiPoint, hasPointTiles } from "./fuji-point.js";
@@ -11,7 +12,7 @@ const el = id => document.getElementById(id);
 const coords = (lat,lon) => lat.toFixed(7) + ", " + lon.toFixed(7);
 const metric = m => m < 1000 ? Math.round(m) + " m" : (m/1000).toFixed(1) + " km";
 
-export function setupDesk({ current, transfer, points, useFujiData, draw, open }) {
+export function setupDesk({ current, transfer, points, useFujiData, evidence, draw, open }) {
   const form = el("plan"), fields = form.elements;
   const feedback = el("fieldFeedback"), search = el("searchFuji"), stop = el("stopFuji");
   const file = el("fieldZip"), help = el("searchHelp");
@@ -84,6 +85,7 @@ export function setupDesk({ current, transfer, points, useFujiData, draw, open }
       (needs ? "첫 검색은 지도 자료 3.1 MB도 읽습니다. " : "") +
       (fileOnly ? "후지산 원본 ZIP이 필요합니다. " : "") +
       "선택한 전경 · 현지 하루 · 반경 " + plan.radiusKm + " km · 지상 1.6 m";
+    if (evidence.records.length) help.textContent += " · 현장 근거 " + evidence.records.length + "건 적용";
     el("quickPack").hidden = !fileOnly && !el("quickPack").hasAttribute("data-failed");
     for (const b of form.querySelectorAll("[data-mm]")) {
       b.setAttribute("aria-pressed", String(+b.dataset.mm === plan?.focalLengthMm));
@@ -189,7 +191,7 @@ export function setupDesk({ current, transfer, points, useFujiData, draw, open }
     time.textContent = shot.label + " · 앞뒤 시각 확인 중";
     try {
       const plan = {...current(), ...points.current, demSurface:true};
-      const span = await shotWindow(plan,shot,rows,controller.signal);
+      const span = await shotWindow(plan,shot,rows,controller.signal,evidence.records);
       if (!controller.signal.aborted) time.textContent = "촬영지 " + (matches.indexOf(shot)+1) +
         " · 일치 " + span.label + (span.start === span.end ? " (1분 표본)" : " · 선택 " + shot.label);
     } catch {
@@ -221,9 +223,11 @@ export function setupDesk({ current, transfer, points, useFujiData, draw, open }
     revealTime();
     const {site, light, partial, answer, guide} = chosen;
     showTime(chosen);
-    el("shotDetail").textContent = light + " · " + coords(site.lat,site.lon) +
+    const access = accessAt(evidence.records,chosen.ll,chosen.time);
+    const warning = current()?.target === "M31" && light !== "밤" ? " · 하늘이 밝아 M31 관측이 어렵습니다" : "";
+    el("shotDetail").textContent = light + warning + " · " + coords(site.lat,site.lon) +
       " · 전경까지 " + metric(site.distance) + " · 오차 " + (answer.error < .0005 ? "0.001° 미만" : answer.error.toFixed(3) + "°") +
-      (partial ? " · 원거리 미확인" : " · 지형·건물 통과") + " · " + roadLabel(guide) + " · 출입 미확인";
+      (partial ? " · 원거리 미확인" : " · 지형·건물 통과") + " · " + roadLabel(guide) + " · " + (access.label || "출입 미확인");
     draw(chosen);
   }
   function showResult(result) {
@@ -298,7 +302,7 @@ export function setupDesk({ current, transfer, points, useFujiData, draw, open }
       report("수면과 길 확인 중");
       const ground = await loadGround(signal);
       const answer = await findFujiShots({
-        plan, pack:data.pack, signal, ground,
+        plan, pack:data.pack, signal, ground, evidence:evidence.records,
         progress: (name,done,total) => report(name + " " + done + "/" + total),
       });
       signal.throwIfAborted();

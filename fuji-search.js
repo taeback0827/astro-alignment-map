@@ -1,3 +1,4 @@
+import { accessAt } from "./access.js";
 import { groundAt } from "./fuji-ground.js";
 import { alignment, blockingCell, moonTarget, terrain, viewpoint } from "./alignment.js";
 import { centerLimits, createSearch, displacement, localMinutes, minCandidateAltitude, minuteIndex } from "./alignment.mjs";
@@ -214,7 +215,7 @@ export async function findFujiShots({ plan, pack, signal, progress = () => {}, e
 }
 
 // 같은 지점의 앞뒤 분을 별도로 재검사한다. 다른 촬영지의 시각을 이어 붙이지 않는다.
-export async function shotWindow(plan, shot, rows, signal) {
+export async function shotWindow(plan, shot, rows, signal, evidence = []) {
   const {site, best, partial} = shot;
   const required = partial ? "partial" : "passed";
   let last = performance.now();
@@ -222,6 +223,8 @@ export async function shotWindow(plan, shot, rows, signal) {
     let minute = best;
     while (rows[minute + step]) {
       const row = rows[minute + step];
+      const access = accessAt(evidence, shot.ll, row.time);
+      if (access.excluded || !!access.open !== !!shot.open) break;
       const answer = await settle(site.height, () => alignment(plan,site,row.time), signal);
       if (fujiVerdict(site,answer)[1] !== required) break;
       minute += step;

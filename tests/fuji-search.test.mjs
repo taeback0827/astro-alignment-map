@@ -105,6 +105,15 @@ test("실제 ZIP에서 예시에 없는 좌표의 전경, 촬영지와 분 단�
       } while (await height.load());
       assert.equal(state === expected, j >= start && j <= end);
     }
+    const closed = {kind:"closed",points:[[35,138],[36,138],[36,139],[35,139]]};
+    const timed = matches.find(s => s.label === "04:25");
+    assert.ok(timed);
+    const openSpan = await shotWindow(plan,timed,rows,signal);
+    assert.ok(openSpan.end > timed.best);
+    const since = +rows[timed.best+1].time;
+    const gated = await shotWindow(plan,timed,rows,signal,[{...closed,start:since,end:since+60000}]);
+    assert.equal(gated.end,timed.best);
+    assert.equal(gated.start,openSpan.start);
     const bad = {...plan, elevationM:plan.elevationM+1};
     await assert.rejects(findFujiShots({plan:bad,pack,signal}), /높이가 다릅니다/);
   });

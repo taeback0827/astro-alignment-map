@@ -174,7 +174,7 @@
         </div>
       </footer>
     </dialog>
-    <form id="plan" autocomplete="off" novalidate>
+    <form id="plan" autocomplete="off" novalidate inert>
       <div id="fieldDesk">
         <section id="options" tabindex="-1" hidden aria-labelledby="optionsTitle">
           <div id="fieldCanvas">
@@ -345,6 +345,15 @@
             <input name="timeZone" aria-labelledby="zoneLabel" aria-describedby="zoneHint" required value="Asia/Tokyo">
           </label>
         </fieldset>
+        <details id="planAccess">
+          <summary>보행로와 출입 제한</summary>
+          <p class="hint">이 탭에서 불러온 근거를 촬영지 찾기와 시간별 상세 지도에 함께 적용합니다. 파일은 저장하지 않습니다.</p>
+          <div id="accessControls">
+            <label>현장 근거 JSON <input type="file" id="accessFile" accept=".json"></label>
+            <button type="button" id="clearAccess">근거 지우기</button>
+            <span id="accessStatus" role="status"></span>
+          </div>
+        </details>
         <p id="planetHint" class="hint" hidden>금성·목성은 현지 날짜 1900~2100년의 중심만 계산합니다. 대기 굴절은 제외하며 원반·고리·위성, 실제 밝기와 촬영 가능 여부는 판정하지 않습니다.</p>
         <fieldset id="customTarget" hidden disabled>
           <legend>별·성운·은하의 적도 좌표</legend>
@@ -830,9 +839,7 @@
             </p>
             <details id="accessPanel">
               <summary>보행로와 출입 근거</summary>
-              <label>현장 근거 JSON <input type="file" id="accessFile" accept=".json"></label>
-              <button type="button" id="clearAccess">근거 지우기</button>
-              <span id="accessStatus" role="status"></span>
+              <div id="forecastAccess"></div>
               <p class="hint">현재 전경의 예상 구역 안에서만 표시합니다. 진한 실선은 야간 개방 확인, 점선은 미확인, 붉은 선은 추천 제외입니다. 구간을 누르면 중점을 고정합니다.</p>
               <div id="accessPaths"></div>
             </details>

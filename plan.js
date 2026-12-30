@@ -1,3 +1,4 @@
+import { planEvidence } from "./access.js";
 import { hasPointTiles } from "./fuji-point.js";
 import { fujiPlan, studioTransfer } from "./studio-plan.js";
 import { planetFor } from "./planets.mjs";
@@ -233,6 +234,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   const angles = document.querySelector("#angles");
   const result = document.querySelector("#result");
   const problem = document.querySelector("#problem");
+  const evidence = planEvidence(form);
   const overlap = document.querySelector("#overlap");
   const vertical = document.querySelector("#vertical");
   const previous = readStored();
@@ -373,7 +375,6 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
     return fujiData;
   }
   summitPicker(points, useFujiData);
-  if (location.hash === "#optionsTitle") document.querySelector("#optionsTitle").focus();
   const shapeResults = document.querySelector("#shapeResults");
   const editShape = document.querySelector("#editShape");
   editShape.onclick = () => {
@@ -736,23 +737,24 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   });
   function calculate(selected, view) {
     try {
-      showForecast({ ...currentPlan, options: { ...points.state, points: selected } }, useFujiData, view, expected);
+      showForecast({ ...currentPlan, options: { ...points.state, points: selected } }, useFujiData, evidence, view, expected);
     } catch (error) {
       problem.textContent = error.message || "지도와 계산 설정을 확인하세요.";
     }
   }
   form.addEventListener("input", event => {
-    if (!event.target.closest("#options,#quickPack,.pointOptions,#mockSide")) update(event);
+    if (!event.target.closest("#options,#quickPack,.pointOptions,#mockSide,#accessControls")) update(event);
   });
   window.addEventListener("pageshow", event => {
     if (event.persisted && currentPlan && stored && !same(readStored(), expected)) location.reload();
   });
   update();
+  form.inert = false;
   if (importError) problem.textContent = importError;
   preview = false;
   try {
     setupDesk({
-      points, transfer, useFujiData, current: () => currentPlan,
+      points, transfer, useFujiData, evidence, current: () => currentPlan,
       draw(shot) {
         if (!frame.classList.contains("placing")) hint.textContent = shot ? editHint() : originalHint;
         if (!currentPlan || frame.hidden) return;
@@ -773,7 +775,7 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
         const view = { fieldShot:true, minute:shot.best, point:point.id, pin:shot.ll, center:shot.ll,
           zoom:14, follow:false };
         try {
-          showForecast(plan, useFujiData, view, expected);
+          showForecast(plan, useFujiData, evidence, view, expected);
         } catch (error) {
           document.querySelector("#fieldFeedback").textContent = error.message;
         }
@@ -795,13 +797,15 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   planFiles(form, key, readStored, saveOptions, () => stored && currentPlan, library);
   function openExample(target, shot) {
     try {
-      showForecast(shot?.plan ?? fujiExample(target), useFujiData, undefined, undefined, true, shot?.center);
+      showForecast(shot?.plan ?? fujiExample(target), useFujiData, evidence, undefined, undefined, true, shot?.center);
     } catch (error) {
       problem.textContent = error.message || "후지산 예시를 열 수 없습니다.";
     }
   }
   document.querySelector("#openFujiExample").onclick = () => openExample("M31");
   document.querySelector("#openMoonExample").onclick = () => openExample("moon");
+  // 입력 처리와 첫 저장이 모두 준비된 뒤 전경으로 돌아간다.
+  if (!view && !example && location.hash === "#optionsTitle") document.querySelector("#optionsTitle").focus();
   if (!view && !example && ["settingsBlock","options","frameBlock"].includes(transferredSection)) requestAnimationFrame(() => jumpTo(transferredSection));
   if (!view && example) openExample(query.get("example") === "fuji-m31" ? "M31" : "moon", transfer);
 }

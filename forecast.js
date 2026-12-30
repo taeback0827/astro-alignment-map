@@ -5,7 +5,7 @@ import { planetDateError, planetDirection, planetFor } from "./planets.mjs";
 import { pointLabel } from "./points.js";
 import { shootingRecords } from "./shooting-records.js";
 import { inFuji } from "./fuji-search.js";
-import { accessAt, evidenceInput, walkwaySections } from "./access.js";
+import { accessAt, walkwaySections } from "./access.js";
 import { skyPanel } from "./m31-sky.js";
 import { dateProgress, dateSearch, zoneLabel } from "./dates.js";
 import { alignment, buildingText, coverage, sampleAt, samplePosition, surveyGrid, surveyNeighbors, skyPosition, terrain, viewpoint } from "./alignment.js";
@@ -77,7 +77,7 @@ function drawGrid(L, map, grid) {
   ticks(s,n,y,lat => line([lat,w],[lat,e],[lat,map.containerPointToLatLng([half+1,0]).lng],lat));
 }
 
-export function showForecast(settings, useFujiData, viewState, originalPlan, demo = false, studioCenter) {
+export function showForecast(settings, useFujiData, sharedEvidence, viewState, originalPlan, demo = false, studioCenter) {
   const L = globalThis.L;
   if (!L) throw new Error("지도 파일을 읽을 수 없습니다.");
   disposeField?.();
@@ -226,6 +226,7 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
     // 크기 변경 뒤 지연된 moveend가 닫힌 지도를 다시 그리지 않게 한다.
     map?.off();
     el("forecast").hidden = true;
+    sharedEvidence.showEditor();
     el("editor").hidden = false;
     if (demo) {
       el(lakeExample ? "openMoonExample" : "openFujiExample").focus({preventScroll: true});
@@ -309,13 +310,13 @@ export function showForecast(settings, useFujiData, viewState, originalPlan, dem
       map.setView(ll, Math.max(14, map.getZoom()), {animate:false});
       jumpTo("mapBoard");
     }, pause, sampleVerdict);
-    let evidence = [];
-    evidenceInput(records => {
+    let evidence = sharedEvidence.records;
+    sharedEvidence.showMap(records => {
       evidence = records;
       el("surveyAccess").textContent = records.length ? "접근은 표본별 별도 판정" : "접근 미확인";
       draw(index());
     });
-    el("surveyAccess").textContent = "접근 미확인";
+    el("surveyAccess").textContent = evidence.length ? "접근은 표본별 별도 판정" : "접근 미확인";
     const here = () => rows[index()].c;
     const fit = points => map.fitBounds(points,{padding:[42,48],maxZoom:20,animate:false});
     function near() {
