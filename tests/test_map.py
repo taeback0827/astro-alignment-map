@@ -3103,6 +3103,15 @@ class MapTests(BrowserCase):
         expect(self.q("#bearing")).to_have_value("72")
 
     def test_late_roof_restore_keeps_foreground_button_under_pointer(self):
+        self.check_late_roof_restore()
+
+    def test_late_roof_restore_after_scroll_reset(self):
+        self.check_late_roof_restore(reset=True)
+
+    def test_late_roof_restore_respects_wheel_input(self):
+        self.check_late_roof_restore(reset=True, wheel=True)
+
+    def check_late_roof_restore(self, *, reset=False, wheel=False):
         self.settings()
         self.q('[name="foreground"]').select_option("building")
         self.q("#corners button").first.click()
@@ -3121,12 +3130,23 @@ class MapTests(BrowserCase):
         self.page.mouse.down()
         try:
             self.assertEqual(len(pending), 1)
+            if wheel:
+                edit.dispatch_event("wheel", {"deltaY": -120})
+            if reset:
+                # 지붕 모듈이 도착하기 전에 스크롤이 맨 위로 돌아간 상황
+                self.page.evaluate("window.scrollTo(0, 0)")
             pending[0].continue_()
             expect(self.q("#precision")).to_contain_text("LoD2.2")
-            self.assertAlmostEqual(edit.bounding_box()["y"], before["y"], delta=1)
+            if wheel:
+                self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+            else:
+                self.assertAlmostEqual(edit.bounding_box()["y"], before["y"], delta=1)
         finally:
             self.page.mouse.up()
-        expect(self.q("#directionState")).to_have_text("방향 제한 없음", timeout=READY_MS)
+        if wheel:
+            expect(self.q("#roofs")).to_be_visible()
+        else:
+            expect(self.q("#directionState")).to_have_text("방향 제한 없음", timeout=READY_MS)
 
     def test_direction_saved_by_foreground_id(self):
         self.settings()

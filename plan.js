@@ -388,11 +388,34 @@ if (form && hasPointTiles() && (query.get("example") === "lake" || query.has("sc
   // 후지산 계획은 델프트 지붕 편집기를 받지 않는다.
   const foreground = form.elements.foreground;
   let roofMap;
+  // 지붕 지도와 브라우저 스크롤의 복원 순서가 달라도 누른 버튼의 위치를 유지한다.
+  function holdPointTool(event) {
+    const button = event.target.closest("button");
+    if (!button || !event.isPrimary || event.button !== 0) return;
+    const top = button.getBoundingClientRect().top;
+    const press = new AbortController();
+    const options = { signal: press.signal, passive: true };
+    const release = () => press.abort();
+    for (const name of ["pointerup", "pointercancel", "wheel", "keydown", "blur", "pagehide"]) {
+      window.addEventListener(name, release, options);
+    }
+    function restore() {
+      if (press.signal.aborted || !button.getClientRects().length) return;
+      const drift = button.getBoundingClientRect().top - top;
+      if (Math.abs(drift) > 1) window.scrollBy({ top: drift, behavior: "instant" });
+    }
+    window.addEventListener("pageshow", restore, options);
+    roofMap.then(restore);
+  }
   function prepareRoof() {
     if (foreground.disabled || foreground.value !== "building") return;
-    return roofMap ??= import("./roof-map.js").catch(() => {
+    if (roofMap) return roofMap;
+    const tools = document.querySelector("#pointTools");
+    tools.addEventListener("pointerdown", holdPointTool);
+    roofMap = import("./roof-map.js").catch(() => {
       document.querySelector("#pointHint").textContent += " 델프트 지도 파일을 읽을 수 없습니다.";
-    });
+    }).finally(() => tools.removeEventListener("pointerdown", holdPointTool));
+    return roofMap;
   }
   form.addEventListener("planchange", prepareRoof);
   foreground.addEventListener("change", async () => {
